@@ -94,8 +94,11 @@ export async function createUserProfile(
   const userRef = db.collection(Collections.users).doc(uid);
   if ((await userRef.get()).exists) throw new AuthError(`User ${uid} already has a profile`);
 
-  await authService().setCustomUserClaims(uid, { role, grants: [] });
-
+  // Firestore FIRST, then the Firebase role claim. If the order is
+  // flipped and the Firestore write fails, we're left with a Firebase
+  // user carrying a role claim that passes the RolesGuard but then
+  // the controller can't find a profile doc and the user is stuck.
+  // Audit 5.2, 28 Nov 2026.
   const userDoc: UserDoc = {
     firebaseUid: uid,
     role,
@@ -123,6 +126,26 @@ export async function createUserProfile(
       tier3FirstSale: false,
     };
     await db.collection(Collections.publicProfiles).doc(uid).set(publicProfile);
+  }
+
+  // Role claim LAST. If this throws, the user has a profile but no
+  // claim — next login still works (RolesGuard reads the role from
+  // the user doc too), only admin-grant features would be unavailable
+  // until an admin re-stamps the claim.
+  try {
+    await authService().setCustomUserClaims(uid, { role, grants: [] });
+  } catch (err) {
+    // Roll the Firestore writes back so we don't leave a profile with
+    // no claim. Delete is safe — this helper is only called inside
+    // registerUser/bootstrap where the user doc didn't exist a moment
+    // ago (checked above).
+    try {
+      await userRef.delete();
+      if (role === "artist") {
+        await db.collection(Collections.publicProfiles).doc(uid).delete();
+      }
+    } catch {}
+    throw err;
   }
 }
 

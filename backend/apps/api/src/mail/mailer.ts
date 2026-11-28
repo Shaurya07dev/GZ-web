@@ -48,12 +48,24 @@ const tagValue = (s: string): string => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(
 /** Idempotency keys can hold an address (password resets); logs should not. */
 const logLabel = (key: string): string => (key.startsWith("password-reset/") ? "password-reset" : key);
 
+/** Per-recipient throttle (audit 6.3). The API-level throttle is per-IP;
+ *  this stops a bad caller from sending the same template to the same
+ *  address 100 times in a loop (common for OTP-resend abuse). */
+const PER_RECIPIENT_MAX = 3;
+const PER_RECIPIENT_WINDOW_MS = 5 * 60 * 1000;
+
 @Injectable()
 export class Mailer {
   private readonly logger = new Logger(Mailer.name);
   private readonly client: Resend | null;
   private readonly from: string;
   private readonly replyTo: string | undefined;
+  /** key = `${templateTag}:${recipient}`, value = array of send-at
+   *  timestamps in the current window. Pruned per-call. Lives in
+   *  memory per-process; good enough for one-Railway-instance abuse,
+   *  for multi-instance the Resend provider's own rate-limit kicks in
+   *  as the backstop. */
+  private readonly recentSends = new Map<string, number[]>();
 
   constructor() {
     const key = process.env.RESEND_API_KEY;
@@ -61,6 +73,32 @@ export class Mailer {
     this.from = process.env.EMAIL_FROM || "GalleryZone <onboarding@resend.dev>";
     this.replyTo = process.env.EMAIL_REPLY_TO || undefined;
     this.checkSetup();
+  }
+
+  /** Returns true if `recipient` has already received MAX_PER_RECIPIENT
+   *  copies of this template within the window — caller should skip. */
+  private throttled(tag: string | undefined, recipient: string): boolean {
+    if (!tag) return false;
+    const now = Date.now();
+    const key = `${tag}:${recipient}`;
+    const stamps = (this.recentSends.get(key) ?? []).filter(
+      (t) => now - t < PER_RECIPIENT_WINDOW_MS,
+    );
+    if (stamps.length >= PER_RECIPIENT_MAX) {
+      this.recentSends.set(key, stamps);
+      return true;
+    }
+    stamps.push(now);
+    this.recentSends.set(key, stamps);
+    // Opportunistic prune so the map doesn't grow forever.
+    if (this.recentSends.size > 10_000) {
+      for (const [k, v] of this.recentSends) {
+        const kept = v.filter((t) => now - t < PER_RECIPIENT_WINDOW_MS);
+        if (kept.length === 0) this.recentSends.delete(k);
+        else this.recentSends.set(k, kept);
+      }
+    }
+    return false;
   }
 
   get enabled(): boolean {
@@ -111,6 +149,21 @@ export class Mailer {
     if (!this.client) {
       this.logger.log(`[dry-run] to=${logLabel(mail.idempotencyKey) === "password-reset" ? "(hidden)" : to.join(",")} subject="${mail.subject}" key=${label}`);
       return null;
+    }
+    // Per-recipient per-template throttle (audit 6.3). Skip the send
+    // (don't throw — the caller's code treats the send as fire-and-
+    // forget). Logged so abuse shows up in logs without breaking the
+    // path that called us.
+    const throttledRecipients = to.filter((r) => this.throttled(mail.tag, r));
+    if (throttledRecipients.length > 0) {
+      this.logger.warn(
+        `per-recipient throttle (${mail.tag ?? "untagged"}): skipped ${throttledRecipients.join(",")}`,
+      );
+      // Remove throttled recipients from the real send; if nothing left, bail.
+      const remaining = to.filter((r) => !throttledRecipients.includes(r));
+      if (remaining.length === 0) return null;
+      // Rewrite the recipient list to just the un-throttled ones.
+      mail = { ...mail, to: remaining };
     }
     const replyTo = mail.replyTo ?? this.replyTo;
     const payload = {

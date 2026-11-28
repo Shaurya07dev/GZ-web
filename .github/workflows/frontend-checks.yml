@@ -1,0 +1,33 @@
+name: frontend checks
+
+# Runs the frontend-web pure-helper check suite — pricing replay,
+# inventory filter rules, halo-ring, MoU document, etc. Catches
+# business-logic drift in the web client the same way the backend
+# `check` job catches it server-side. Audit 11.1.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend-web/**"
+      - ".github/workflows/frontend-checks.yml"
+  pull_request:
+    paths:
+      - "frontend-web/**"
+      - ".github/workflows/frontend-checks.yml"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend-web/package-lock.json
+      - run: npm ci
+      - run: npm run check

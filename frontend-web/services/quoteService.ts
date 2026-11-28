@@ -22,7 +22,9 @@ export interface CheckoutQuote {
   gstRate: number;
   convenienceFee: number;
   convenienceGst: number;
-  deliveryCharge: number;
+  /** Null on the pre-address public quote — caller renders "Shown at
+   *  checkout" copy when null; shows the real rupee value when set. */
+  deliveryCharge: number | null;
   total: number;
 }
 
@@ -33,7 +35,7 @@ interface QuoteDto {
   gstRate: number;
   convenienceFeePaise: number;
   convenienceGstPaise: number;
-  deliveryChargePaise: number;
+  deliveryChargePaise: number | null;
   totalPaise: number;
 }
 
@@ -45,7 +47,8 @@ function fromDto(dto: QuoteDto): CheckoutQuote {
     gstRate: dto.gstRate,
     convenienceFee: paiseToRupees(dto.convenienceFeePaise),
     convenienceGst: paiseToRupees(dto.convenienceGstPaise),
-    deliveryCharge: paiseToRupees(dto.deliveryChargePaise),
+    deliveryCharge:
+      dto.deliveryChargePaise === null ? null : paiseToRupees(dto.deliveryChargePaise),
     total: paiseToRupees(dto.totalPaise),
   };
 }

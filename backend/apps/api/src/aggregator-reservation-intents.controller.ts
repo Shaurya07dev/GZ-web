@@ -207,18 +207,22 @@ export class AggregatorReservationIntentsController {
       return this.respondAndBookShipment(outcome, req.authUser.uid, intent.artworkId);
     }
 
-    // Real gateway. Which Razorpay order to ask about is OUR record, not the
-    // browser's claim — this stops a malicious payload from pointing at a
-    // different (already-paid) order.
-    const gatewayOrderId = intent.providerOrderId ?? body?.razorpayOrderId ?? null;
-    if (!gatewayOrderId) {
-      // No Razorpay order was ever opened and nothing's been paid. Treat as cancel.
+    // Real gateway. Which Razorpay order to ask about is OUR record,
+    // not the browser's claim. Audit 3.3: in razorpay mode we REFUSE
+    // to trust a body-supplied razorpayOrderId when our intent has
+    // no providerOrderId — a signed payload for an unrelated order
+    // could otherwise be swapped in. The previous fallback accepted
+    // body.razorpayOrderId silently; now we treat missing
+    // providerOrderId as "nothing was started" and cancel.
+    if (!intent.providerOrderId) {
       await markIntentCancelled(this.db, intentId, "No payment was started");
       return { status: "cancelled" as const };
     }
+    const gatewayOrderId = intent.providerOrderId;
     if (body) {
-      const belongsToThisIntent = intent.providerOrderId ? body.razorpayOrderId === intent.providerOrderId : true;
-      if (!belongsToThisIntent) throw new BadRequestException({ type: "about:blank", title: "Payment doesn't match this reservation", status: 400, code: "bad_signature" });
+      if (body.razorpayOrderId !== intent.providerOrderId) {
+        throw new BadRequestException({ type: "about:blank", title: "Payment doesn't match this reservation", status: 400, code: "bad_signature" });
+      }
       if (!this.razorpay.verifyCheckoutSignature({
         razorpayOrderId: body.razorpayOrderId,
         razorpayPaymentId: body.razorpayPaymentId,

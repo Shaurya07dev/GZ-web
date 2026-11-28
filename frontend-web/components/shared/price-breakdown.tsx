@@ -14,7 +14,9 @@ export interface PriceBreakdownProps {
   displayPrice: number;
   /** The GST portion of `displayPrice`. Informational only. */
   gstIncluded: number;
-  deliveryCharge: number;
+  /** Null on the pre-address public preview — the row renders "Shown
+   *  at checkout" instead of a misleading rupee amount. Audit 1.2. */
+  deliveryCharge: number | null;
   convenienceFee?: number;
   /** 18% service GST on the convenience fee — merged into the fee line. */
   convenienceGst?: number;
@@ -38,7 +40,11 @@ export function PriceBreakdown({
   className,
 }: PriceBreakdownProps) {
   const paymentProcessing = convenienceFee + convenienceGst;
-  const total = displayPrice + deliveryCharge + paymentProcessing + platformFee;
+  // Null deliveryCharge (pre-address preview) contributes nothing to
+  // the total — the real amount appears once the buyer picks an
+  // address on the checkout review step.
+  const delivery = deliveryCharge ?? 0;
+  const total = displayPrice + delivery + paymentProcessing + platformFee;
 
   return (
     <dl
@@ -57,7 +63,11 @@ export function PriceBreakdown({
         }
       />
 
-      <Row label="Delivery" amount={deliveryCharge} />
+      {deliveryCharge === null ? (
+        <PendingRow label="Delivery" note="Shown at checkout" />
+      ) : (
+        <Row label="Delivery" amount={deliveryCharge} />
+      )}
 
       {platformFee > 0 ? (
         <Row label="Platform fee" amount={platformFee} />
@@ -73,6 +83,18 @@ export function PriceBreakdown({
       <div className="mt-3 h-px bg-border" aria-hidden="true" />
       <Row label={totalLabel} amount={total} emphasized />
     </dl>
+  );
+}
+
+/** A row whose amount isn't known yet — shows the field label + a
+ *  grey hint on the right instead of a rupee value. Used for the
+ *  pre-address delivery preview. */
+function PendingRow({ label, note }: { label: string; note: string }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2">
+      <dt className="text-foreground/90">{label}</dt>
+      <dd className="shrink-0 text-xs italic text-muted-foreground">{note}</dd>
+    </div>
   );
 }
 

@@ -53,6 +53,12 @@ export async function advanceOrderStatus(db: Firestore, orderId: string, to: Ord
   // Only a verified payment (markOrderPaid) may set "paid": it posts the ledger and moves title.
   // Setting it here would mark an unpaid order paid and leave the artist never credited.
   if (to === "paid") throw new AdminOrderError("An order is marked paid only by its payment, never by hand");
+  // Idempotent — a repeated "Mark delivered" click on the admin panel
+  // used to write a second status-history row + fire a second email.
+  // State machine would accept the self-transition (same-to-same);
+  // return early instead so no history entry or email is duplicated.
+  // Audit 2.3, 28 Nov 2026.
+  if (order.status === to) return;
   orderStateMachine.assertTransition(order.status, to);
   // Transit is the point of no return: once the courier has the piece nobody can lock the
   // chip any more, whereas packing still happens at the artist's (NFC_IMPLEMENTATION.md §5.1).

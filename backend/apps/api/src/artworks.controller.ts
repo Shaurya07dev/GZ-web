@@ -79,7 +79,15 @@ export class ArtworksController {
     if (!version) {
       throw new NotFoundException({ type: "about:blank", title: "Pricing rules are not configured yet", status: 404, code: "no_active_rates" });
     }
-    const total = checkoutTotal(artwork.displayPricePaise, version.rates);
+    // Pre-checkout preview: we don't know the delivery pincode yet, so
+    // we can't quote a real courier rate. The FINAL rate is quoted in
+    // /v1/orders/quote once the buyer picks an address. Previously we
+    // returned the flat rates.deliveryChargePaise (prod: ₹25) here and
+    // a buyer saw a tiny misleading number on the artwork page — it
+    // jumped to the real ₹300-800 at checkout, which looked like a
+    // bait-and-switch. Return null and let the UI render "Shown at
+    // checkout" copy instead. Audit 1.2, 28 Nov 2026.
+    const total = checkoutTotal(artwork.displayPricePaise, version.rates, 0);
     return {
       artworkId: id,
       displayPricePaise: total.displayPrice,
@@ -87,7 +95,7 @@ export class ArtworksController {
       gstRate: version.rates.gstRate,
       convenienceFeePaise: total.convenienceFee,
       convenienceGstPaise: total.convenienceGst,
-      deliveryChargePaise: total.deliveryCharge,
+      deliveryChargePaise: null,
       totalPaise: total.total,
       rateConfigVersionId: version.id,
     };

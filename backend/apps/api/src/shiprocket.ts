@@ -652,3 +652,57 @@ export interface WebhookPayload {
   current_status?: string;
   courier_name?: string;
 }
+
+/**
+ * Push an e-way bill number onto an EXISTING Shiprocket shipment. Used
+ * when EWB generation was retried after the shipment was already booked
+ * (WhiteBooks was down at booking time). Without this, the courier's
+ * label won't print the EWB number and a checkpoint stop becomes
+ * possible.
+ *
+ * Shiprocket's docs suggest POST /external/orders/update with
+ * { order_id, ewaybill_no }. Returns true on success, false on
+ * failure — the caller logs and moves on; the EWB is still stamped on
+ * our challan snapshot so the parcel's physical paperwork has it,
+ * only Shiprocket's internal label view is out of sync. Audit 3.5.
+ */
+export async function pushEwayBillToShiprocket(input: {
+  orderReference: string;
+  ewayBillNo: string;
+}): Promise<boolean> {
+  if (!isShiprocketConfigured()) return false;
+  const token = await getToken();
+  try {
+    const res = await fetch(`${CONFIG!.baseUrl}/orders/update`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        order_id: input.orderReference,
+        ewaybill_no: input.ewayBillNo,
+      }),
+    });
+    if (!res.ok) {
+      console.warn(
+        JSON.stringify({
+          event: "shiprocket.ewb_push.failed",
+          orderReference: input.orderReference,
+          status: res.status,
+        }),
+      );
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        event: "shiprocket.ewb_push.error",
+        orderReference: input.orderReference,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    return false;
+  }
+}

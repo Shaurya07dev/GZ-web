@@ -151,6 +151,13 @@ interface NicGenerateBody {
 @Injectable()
 export class EwayBillService {
   private readonly logger = new Logger(EwayBillService.name);
+  /** Short-circuit flag for auth failure storms. WhiteBooks returns 5xx
+   *  under their own load; without this, 100 concurrent bookings would
+   *  all hit /authenticate 100 times before any one succeeded. We
+   *  remember "auth is failing" for 30s per in-memory instance and
+   *  refuse ensureAuthenticated during that window. Audit 3.2. */
+  private authFailBackoffUntil = 0;
+  private static readonly AUTH_FAIL_BACKOFF_MS = 30_000;
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -514,7 +521,10 @@ export class EwayBillService {
   }
 
   /** Read the cached session; if it's missing or within 15 minutes of
-   *  expiry, re-authenticate. Called from every public entry point. */
+   *  expiry, re-authenticate. Called from every public entry point.
+   *  Backoff window (audit 3.2) prevents a WhiteBooks outage from
+   *  hammering /authenticate hundreds of times across concurrent
+   *  bookings. */
   private async ensureAuthenticated(): Promise<void> {
     const cfg = this.env.ewayBill!;
     const sessionId = `${cfg.gstin}:${cfg.mode}`;
@@ -526,7 +536,32 @@ export class EwayBillService {
       (existing.data() as EwayBillSessionDoc | undefined)?.expiresAt?.toMillis() ??
       0;
     if (currentExpiry > Date.now()) return; // cached session still fresh
-    await this.authenticate();
+    if (Date.now() < this.authFailBackoffUntil) {
+      throw new EwayBillErrorInternal(
+        `e-way bill auth is in backoff after a recent 5xx; retry in ${Math.ceil((this.authFailBackoffUntil - Date.now()) / 1000)}s`,
+        "auth:backoff",
+      );
+    }
+    try {
+      await this.authenticate();
+    } catch (err) {
+      // Classify: a 5xx or transport failure → backoff. A 4xx (bad
+      // creds) does NOT backoff — that keeps failing fast with a
+      // clear error so ops notices the misconfiguration immediately.
+      const nicCode = err instanceof EwayBillErrorInternal ? err.code : "";
+      const is5xx =
+        err instanceof EwayBillErrorInternal &&
+        typeof err.httpStatus === "number" &&
+        err.httpStatus >= 500;
+      const isTransport = nicCode === "transport:fetch_failed";
+      if (is5xx || isTransport) {
+        this.authFailBackoffUntil = Date.now() + EwayBillService.AUTH_FAIL_BACKOFF_MS;
+        this.logger.warn(
+          `e-way bill auth failed (${nicCode || "unknown"}); backing off for ${EwayBillService.AUTH_FAIL_BACKOFF_MS / 1000}s`,
+        );
+      }
+      throw err;
+    }
   }
 
   // ─── Internals ─────────────────────────────────────────────────────
