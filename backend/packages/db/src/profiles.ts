@@ -257,22 +257,35 @@ export async function updateOwnProfile(db: Firestore, uid: string, patch: Profil
     });
   }
   if (patch.bankAccountNumber !== undefined) {
-    // bankAccountNumber was already validated + normalised above; the
-    // raw digits aren't in profileUpdate (that only carries the masked
-    // tail), so we use the input value directly. Previous value is the
-    // masked tail which we can't reverse — fall back to a per-uid
-    // sentinel so release at least decrements one slot when the user
-    // clears their account. The next time they set a new one we claim
-    // afresh; a stale index doc for a replaced account number is
-    // harmless (nobody else can claim THAT exact number either, which
-    // is the correct outcome).
+    // Audit 4.3 — we can't recover the previous raw number (the only
+    // thing on disk is the encrypted blob and the masked tail), but
+    // the uniqueIdentifiers doc id is derivable from a SHA-256 hash
+    // of the raw value. We store that hash on financialCol/data
+    // alongside the encrypted number so a subsequent bank-account
+    // change can release the previous claim by doc id — no raw
+    // number ever leaves the encryption boundary.
     const rawNext = patch.bankAccountNumber?.trim() ? patch.bankAccountNumber.trim().replace(/\s/g, "") : null;
+    const { claimIdentifier, releaseByDocId, computeDocId } = await import("./unique-identifiers.ts");
+    const existingFinancial = (await financialRef.get()).data() as FinancialDoc | undefined;
+    const previousDocId = existingFinancial?.bankAccountHash
+      ? `bankAccount:${existingFinancial.bankAccountHash}`
+      : null;
     if (rawNext) {
-      await reclaimIdentifier(db, "bankAccount", {
-        uid,
-        previousValue: null, // we can't recover the prev raw number from the masked tail
-        nextValue: rawNext,
-      });
+      await claimIdentifier(db, "bankAccount", rawNext, uid);
+      const nextDocId = computeDocId("bankAccount", rawNext);
+      // Previous and next doc ids are identical when the user retypes
+      // the same number — don't release in that case.
+      if (previousDocId && previousDocId !== nextDocId) {
+        await releaseByDocId(db, previousDocId, uid);
+      }
+      financialUpdate = {
+        ...(financialUpdate ?? {}),
+        bankAccountHash: nextDocId.slice("bankAccount:".length),
+      };
+    } else {
+      // User cleared their bank account.
+      if (previousDocId) await releaseByDocId(db, previousDocId, uid);
+      financialUpdate = { ...(financialUpdate ?? {}), bankAccountHash: null };
     }
   }
 

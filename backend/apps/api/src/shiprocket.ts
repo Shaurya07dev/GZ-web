@@ -219,10 +219,60 @@ export function artistPickupNickname(artistId: string): string {
   return pickupNicknameFor("artist", artistId);
 }
 
+/** Load/save the auth token in Firestore so Railway restarts don't
+ *  cost a /auth/login round-trip on the first booking after wake.
+ *  Audit 11.2. Doc id includes the email so credential rotation
+ *  invalidates the cache cleanly. */
+async function loadPersistedToken(): Promise<AuthCache | null> {
+  try {
+    const { getApps } = await import("firebase-admin/app");
+    const { getFirestore } = await import("firebase-admin/firestore");
+    const { Collections } = await import("@galleryzone/db");
+    const app = getApps()[0];
+    if (!app) return null;
+    const db = getFirestore(app);
+    const docId = `${CONFIG!.email.toLowerCase()}`;
+    const snap = await db.collection(Collections.shiprocketSessions).doc(docId).get();
+    const data = snap.data() as { token?: string; expiresAt?: FirebaseFirestore.Timestamp } | undefined;
+    if (!data?.token || !data?.expiresAt) return null;
+    return { token: data.token, expiresAt: data.expiresAt.toMillis() };
+  } catch {
+    return null;
+  }
+}
+
+async function persistToken(cache: AuthCache): Promise<void> {
+  try {
+    const { getApps } = await import("firebase-admin/app");
+    const { getFirestore, Timestamp } = await import("firebase-admin/firestore");
+    const { Collections } = await import("@galleryzone/db");
+    const app = getApps()[0];
+    if (!app) return;
+    const db = getFirestore(app);
+    const docId = `${CONFIG!.email.toLowerCase()}`;
+    await db.collection(Collections.shiprocketSessions).doc(docId).set({
+      token: cache.token,
+      expiresAt: Timestamp.fromMillis(cache.expiresAt),
+    });
+  } catch {
+    // Persistence is a cache optimization — never fail a booking if
+    // Firestore is temporarily unavailable; the in-memory cache still
+    // works for this process.
+  }
+}
+
 async function getToken(): Promise<string> {
   if (!isShiprocketConfigured()) throw new Error("ShipRocket credentials are not configured");
   // Tokens are valid for 10 days; refresh a day early to leave a cushion.
   if (authCache && authCache.expiresAt > Date.now() + 86_400_000) return authCache.token;
+  // Post-restart: try the Firestore cache before hitting /auth/login.
+  if (!authCache) {
+    const persisted = await loadPersistedToken();
+    if (persisted && persisted.expiresAt > Date.now() + 86_400_000) {
+      authCache = persisted;
+      return persisted.token;
+    }
+  }
   const res = await fetch(`${CONFIG!.baseUrl}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -231,6 +281,7 @@ async function getToken(): Promise<string> {
   if (!res.ok) throw new Error(`ShipRocket auth failed (${res.status})`);
   const data = (await res.json()) as { token: string };
   authCache = { token: data.token, expiresAt: Date.now() + 9 * 86_400_000 };
+  await persistToken(authCache);
   return data.token;
 }
 

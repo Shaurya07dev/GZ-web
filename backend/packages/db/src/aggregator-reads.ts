@@ -370,11 +370,13 @@ export async function activeHoldingForArtwork(db: Firestore, artworkId: string):
   return d ? toHoldingView(db, d.id, d.data() as AggregatorHoldingDoc) : null;
 }
 
-/** Admin pull-back: same as an unsold return, initiated by GalleryZone. */
-export async function adminPullBackHolding(db: Firestore, holdingId: string, adminId: string): Promise<AggregatorHoldingView | null> {
+/** Admin pull-back: same as an unsold return, initiated by GalleryZone.
+ *  Admin can force-return even if NFC is unlocked (they've seen the
+ *  physical piece and re-locked it manually) — pass allowUnlocked. */
+export async function adminPullBackHolding(db: Firestore, holdingId: string, adminId: string, { allowUnlocked = false } = {}): Promise<AggregatorHoldingView | null> {
   const h = (await db.collection(Collections.aggregatorHoldings).doc(holdingId).get()).data() as AggregatorHoldingDoc | undefined;
   if (!h) throw new AggregatorReadError(`No holding ${holdingId}`);
-  await returnHolding(db, h.aggregatorId, holdingId);
+  await returnHolding(db, h.aggregatorId, holdingId, { allowUnlocked });
   await db.collection(Collections.auditLog).add({ adminId, action: "holding.pulled_back", entityType: "holding", entityId: holdingId, entityLabel: null, detail: null, createdAt: FieldValue.serverTimestamp() });
   return getAggregatorHolding(db, h.aggregatorId, holdingId);
 }
@@ -475,11 +477,25 @@ export async function requestArtistReturn(
 }
 
 /** Unsold return: the advance goes back to the aggregator's wallet, the delivery deposit is forfeited, the artwork goes back on the marketplace. */
-export async function returnHolding(db: Firestore, aggregatorId: string, holdingId: string): Promise<void> {
+export async function returnHolding(db: Firestore, aggregatorId: string, holdingId: string, { allowUnlocked = false } = {}): Promise<void> {
   const ref = db.collection(Collections.aggregatorHoldings).doc(holdingId);
   const h = (await ref.get()).data() as AggregatorHoldingDoc | undefined;
   if (!h || h.aggregatorId !== aggregatorId) throw new AggregatorReadError(`No holding ${holdingId}`);
   holdingStateMachine.assertTransition(h.status, "returned");
+  // Refuse to put the piece back on marketplace if its NFC is unlocked —
+  // a buyer would receive an unlocked tag and the chain-of-custody proof
+  // is broken. Admin can override with allowUnlocked=true after
+  // physically re-locking the tag (handled in admin-aggregator-flow).
+  // Audit 2.1.
+  if (!allowUnlocked) {
+    const artworkSnap = await db.collection(Collections.artworks).doc(h.artworkId).get();
+    const artwork = artworkSnap.data() as ArtworkDoc | undefined;
+    if (artwork && artwork.nfcLinkedAt && !artwork.nfcLockedAt) {
+      throw new AggregatorReadError(
+        `Artwork ${h.artworkId} NFC tag is unlocked. Re-lock it before returning (or admin can force-return).`,
+      );
+    }
+  }
   await claimHoldingExit(db, holdingId, "return");
   try {
     await postLedgerEntries(db, {

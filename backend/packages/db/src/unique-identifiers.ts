@@ -164,6 +164,30 @@ export async function releaseIdentifier(
   });
 }
 
+/** Compute the identifier doc id for a raw value. Callers can store
+ *  the HASH of a sensitive value (e.g. bank account) alongside the
+ *  encrypted payload so a later update can release the previous
+ *  claim via releaseByDocId() without ever un-encrypting the old
+ *  value. Audit 4.3. */
+export function computeDocId(scope: UniqueScope, value: string): string {
+  return docIdFor(scope, value);
+}
+
+/** Release a claim by its already-computed doc id — used when the
+ *  previous raw value is unrecoverable (it was only kept as a hash /
+ *  masked / encrypted-with-a-rotated-key) but the doc id was stored.
+ *  No-op on missing docs; leaves wrong-owner docs alone. */
+export async function releaseByDocId(db: Firestore, docId: string, uid: string): Promise<void> {
+  const ref = db.collection(Collections.uniqueIdentifiers).doc(docId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const existing = snap.data() as UniqueIdentifierDoc;
+    if (existing.uid !== uid) return;
+    tx.delete(ref);
+  });
+}
+
 /**
  * Transition from one value to another atomically — the previous value
  * is released and the new one claimed in a single transaction. Returns

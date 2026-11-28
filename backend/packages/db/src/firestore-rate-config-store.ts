@@ -21,6 +21,13 @@ export class RateConfigError extends DbError {}
 
 export class FirestoreRateConfigStore implements RateConfigStore {
   private readonly db: Firestore;
+  /** Request-scoped cache (audit 7.2): the first getActiveVersion()
+   *  call pins the version for the lifetime of this store instance,
+   *  so later reads inside the same checkout can't see a half-swap
+   *  if admin flips to a new version mid-request. Callers create a
+   *  fresh store per request (`new FirestoreRateConfigStore(db)`),
+   *  so there's no cross-request bleed. */
+  private pinned: RateConfigVersion | null = null;
 
   constructor(db: Firestore) {
     this.db = db;
@@ -67,6 +74,7 @@ export class FirestoreRateConfigStore implements RateConfigStore {
   }
 
   async getActiveVersion(asOf: Date): Promise<RateConfigVersion | null> {
+    if (this.pinned) return this.pinned;
     const snapshot = await this.db
       .collection(Collections.rateConfigVersions)
       .where("approved", "==", true)
@@ -79,7 +87,7 @@ export class FirestoreRateConfigStore implements RateConfigStore {
     const doc = snapshot.docs[0]!;
     const data = doc.data() as RateConfigVersionDoc;
     if (!data.approvedBy) return null;
-    return {
+    const version: RateConfigVersion = {
       id: doc.id,
       effectiveFrom: data.effectiveFrom.toDate(),
       // Normalized on the way out: a version approved before a rate existed
@@ -88,5 +96,7 @@ export class FirestoreRateConfigStore implements RateConfigStore {
       approvedBy: data.approvedBy,
       reason: data.reason,
     };
+    this.pinned = version;
+    return version;
   }
 }

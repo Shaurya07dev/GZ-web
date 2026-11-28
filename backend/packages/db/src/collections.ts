@@ -154,6 +154,13 @@ export const Collections = {
    */
   ewayBillSessions: "ewayBillSessions",
   /**
+   * Cached Shiprocket auth tokens, keyed by a config fingerprint so a
+   * swap of credentials in Railway env invalidates the cache cleanly.
+   * Persists across restarts so the first post-restart booking doesn't
+   * eat a ~500ms /auth/login round-trip. Audit 11.2.
+   */
+  shiprocketSessions: "shiprocketSessions",
+  /**
    * Audit trail for every e-way bill API call we make — one row per
    * attempt (success OR failure), keyed by autoID. Admin
    * `/admin/eway-bills` reads from this collection to show the full
@@ -374,6 +381,12 @@ export const userFcmTokensCol = (userId: string) => `users/${userId}/fcmTokens`;
 
 export interface FinancialDoc {
   bankAccountEncrypted: string | null;
+  /** SHA-256 of the bank account number (same input the
+   *  uniqueIdentifiers doc id uses) so an update can release the
+   *  previous claim without storing the raw number anywhere.
+   *  Absent on docs written before this field was added — treat
+   *  null and undefined the same. Audit 4.3. */
+  bankAccountHash?: string | null;
 }
 
 export interface PublicProfileDoc {

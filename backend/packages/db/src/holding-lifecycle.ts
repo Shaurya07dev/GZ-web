@@ -86,7 +86,18 @@ export async function decideHoldingExtension(
   const request = h.extensionRequest;
   if (!request || request.status !== "pending") throw new HoldingLifecycleError("There is no request waiting for an answer");
 
+  // Race between the 15-minute expiry sweep and admin clicking "Approve":
+  // if the holding's expiresAt already passed, the sweep is about to
+  // (or just did) auto-decline + return. Approving now would revive a
+  // piece that already went back on marketplace. Refuse with a clear
+  // message — admin must ask the aggregator to reserve again.
+  // Audit 2.2.
   const previousExpiresAt = h.expiresAt.toDate();
+  if (input.decision === "approved" && previousExpiresAt.getTime() <= now.getTime()) {
+    throw new HoldingLifecycleError(
+      "This request's window has already ended. The piece is either being returned to marketplace or already was. Ask the aggregator to reserve again.",
+    );
+  }
   let newExpiresAt: Date | null = null;
   if (input.decision === "approved") {
     newExpiresAt = extendedPlacementEnd({ expiresAt: previousExpiresAt, cycleStartedAt: await cycleStartOf(db, h), now, rates: input.rates });

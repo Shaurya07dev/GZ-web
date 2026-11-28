@@ -369,7 +369,7 @@ await advanceShipment(db, uid("aggregator4"), s4.saleId, "dispatched", "AWB-DEMO
 await advanceShipment(db, uid("aggregator4"), s4.saleId, "delivered");
 await markRemitted(db, uid("aggregator4"), s4.saleId, "bank");
 const h4r = await hold("p16", "aggregator4", 58);
-await returnHolding(db, uid("aggregator4"), h4r); // unsold at day 30 -> back to the marketplace, offered to the next gallery
+await returnHolding(db, uid("aggregator4"), h4r, { allowUnlocked: true }); // unsold at day 30 -> back to the marketplace, offered to the next gallery (demo seed has no physical NFC lock)
 await backdate(db.collection(Collections.aggregatorHoldings).doc(h4r), { returnedAt: daysAgo(28) });
 
 say("aggregator 5 - Southern Strokes: second placement of the piece Bengal Atelier returned (month 2, price drops 2%), low wallet");
