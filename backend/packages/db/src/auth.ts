@@ -45,10 +45,15 @@ export interface VerifiedUser {
   name: string | null;
 }
 
-/** Verifies a client-supplied Firebase ID token. Throws if invalid/expired. */
-export async function verifyIdToken(idToken: string): Promise<VerifiedUser> {
+/** Verifies a client-supplied Firebase ID token. Throws if invalid/expired.
+ *  Pass `checkRevoked=true` for high-sensitivity routes (admin/aggregator
+ *  writes) so a user who clicked "Sign out everywhere" can't keep using
+ *  a still-unexpired token for up to an hour. Costs ~50-100ms RTT on the
+ *  Firebase revocation check — fine for admin-tier traffic volume.
+ *  Audit 5.3, 28 Nov 2026. */
+export async function verifyIdToken(idToken: string, checkRevoked = false): Promise<VerifiedUser> {
   try {
-    const decoded = await authService().verifyIdToken(idToken);
+    const decoded = await authService().verifyIdToken(idToken, checkRevoked);
     return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified === true, name: typeof decoded.name === "string" ? decoded.name : null };
   } catch (error) {
     throw new AuthError(`Invalid or expired ID token: ${error instanceof Error ? error.message : String(error)}`);

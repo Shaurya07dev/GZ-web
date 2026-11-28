@@ -16,6 +16,7 @@ import {
   Collections,
   FirestoreRateConfigStore,
   HoldingLifecycleError,
+  enqueueShipmentBooking,
   getAggregatorHolding,
   hasApprovedGst,
   hasSignedCurrentMou,
@@ -190,8 +191,16 @@ export class AggregatorController {
             .consignmentDispatched({ holdingId: result.holdingId })
             .catch(this.emails.swallow("consignment mail")),
         )
-        .catch((error) => {
+        .catch(async (error) => {
           console.error(JSON.stringify({ event: "shiprocket.inbound.failed", holdingId: result.holdingId, error: String(error) }));
+          // Queue for retry — the 15-min holding-expiry sweep will pick
+          // it up. Without this, a Shiprocket outage at reservation
+          // time leaves the courier never-booked. Audit 6.1.
+          await enqueueShipmentBooking(this.db, {
+            kind: "inbound",
+            subjectId: result.holdingId,
+            error: String(error),
+          }).catch(() => {});
         });
 
       const holding = await getAggregatorHolding(this.db, req.authUser.uid, result.holdingId);
@@ -227,8 +236,13 @@ export class AggregatorController {
       // Previously the piece was marked "returned" in the DB but nobody
       // actually picked it up — the aggregator was left to arrange
       // courier off-platform. 9 Nov 2026.
-      void bookReturnShipment(this.db, id, this.ewayBill).catch((error) => {
+      void bookReturnShipment(this.db, id, this.ewayBill).catch(async (error) => {
         console.error(JSON.stringify({ event: "shiprocket.return.failed", holdingId: id, error: String(error) }));
+        await enqueueShipmentBooking(this.db, {
+          kind: "return",
+          subjectId: id,
+          error: String(error),
+        }).catch(() => {});
       });
       return getAggregatorHolding(this.db, req.authUser.uid, id);
     } catch (error) {
@@ -281,8 +295,13 @@ export class AggregatorController {
       // forget so a Shiprocket outage doesn't fail the sale record that
       // already committed. 9 Nov 2026.
       if (body.deliveryMode === "courier" && body.deliveryAddressLine1 && body.deliveryCity && body.deliveryState && body.deliveryPincode) {
-        void bookOutboundAggregatorSaleShipment(this.db, result.saleId).catch((error) => {
+        void bookOutboundAggregatorSaleShipment(this.db, result.saleId).catch(async (error) => {
           console.error(JSON.stringify({ event: "shiprocket.sale.failed", saleId: result.saleId, error: String(error) }));
+          await enqueueShipmentBooking(this.db, {
+            kind: "outbound_sale",
+            subjectId: result.saleId,
+            error: String(error),
+          }).catch(() => {});
         });
       }
 

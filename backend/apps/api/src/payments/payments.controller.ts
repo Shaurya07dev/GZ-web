@@ -79,6 +79,7 @@ import {
   markIntentRefunded,
   ReservationIntentError,
   Collections,
+  enqueueShipmentBooking,
   type Db,
   type ArtworkDoc,
 } from "@galleryzone/db";
@@ -709,9 +710,14 @@ export class PaymentsController {
         }
       } else if (outcome.kind === "finalized") {
         void this.emails.holdingReservedById(outcome.holdingId).catch(this.emails.swallow("holding reserved mail"));
-        void bookInboundShipment(this.db, outcome.holdingId, intent.artworkId, intent.aggregatorId, this.ewayBill).catch((err) =>
-          console.error(JSON.stringify({ event: "shiprocket.inbound.failed", holdingId: outcome.holdingId, error: String(err) })),
-        );
+        void bookInboundShipment(this.db, outcome.holdingId, intent.artworkId, intent.aggregatorId, this.ewayBill).catch(async (err) => {
+          console.error(JSON.stringify({ event: "shiprocket.inbound.failed", holdingId: outcome.holdingId, error: String(err) }));
+          await enqueueShipmentBooking(this.db, {
+            kind: "inbound",
+            subjectId: outcome.holdingId,
+            error: String(err),
+          }).catch(() => {});
+        });
       }
     } catch (error) {
       if (!(error instanceof ReservationIntentError)) throw error;

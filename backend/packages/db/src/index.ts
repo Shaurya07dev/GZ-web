@@ -65,4 +65,5 @@ export * from "./purchase-bills.ts";
 export * from "./aggregator-commission-invoices.ts";
 export * from "./doc-field-guards.ts";
 export * from "./unique-identifiers.ts";
+export * from "./shipment-booking-queue.ts";
 export * from "./coupons.ts";

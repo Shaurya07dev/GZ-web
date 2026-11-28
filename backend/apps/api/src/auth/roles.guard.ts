@@ -54,7 +54,15 @@ export class RolesGuard implements CanActivate {
     const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : null;
     if (!token) throw problem(HttpStatus.UNAUTHORIZED, "Missing Authorization: Bearer <Firebase ID token>", "unauthorized");
 
-    const verified = await verifyIdToken(token).catch(() => null);
+    // For high-sensitivity routes (admin + aggregator), ask Firebase to
+    // additionally check whether the token has been revoked. Costs
+    // ~50-100ms but closes the "Sign out of all devices" hole where a
+    // stolen token was usable for up to an hour after sign-out. Audit 5.3.
+    const needsRevocationCheck =
+      roles.includes("admin") ||
+      roles.includes("platform_admin") ||
+      roles.includes("aggregator");
+    const verified = await verifyIdToken(token, needsRevocationCheck).catch(() => null);
     if (!verified) throw problem(HttpStatus.UNAUTHORIZED, "Invalid or expired ID token", "unauthorized");
 
     const userSnap = await this.db.collection(Collections.users).doc(verified.uid).get();

@@ -49,6 +49,7 @@ import { Razorpay } from "./payments/razorpay.ts";
 import { getShippingRate, isShiprocketConfigured } from "./shiprocket.ts";
 import { bookReturnShipment } from "./shiprocket-booking.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
+import { enqueueShipmentBooking } from "@galleryzone/db";
 import { FieldValue } from "firebase-admin/firestore";
 
 const returnDropAddressSchema = z
@@ -404,8 +405,9 @@ export class ArtistArtworksController {
       returnRazorpayPaymentId: body.razorpayPaymentId,
     });
 
-    // Fire-and-forget: the booking either succeeds or an admin rebooks.
-    void bookReturnShipment(this.db, body.holdingId, this.ewayBill).catch((error) => {
+    // Fire-and-forget: the booking either succeeds or the retry queue
+    // catches it on the next 15-min sweep. Audit 6.1.
+    void bookReturnShipment(this.db, body.holdingId, this.ewayBill).catch(async (error) => {
       console.error(
         JSON.stringify({
           event: "shiprocket.return.failed",
@@ -413,6 +415,11 @@ export class ArtistArtworksController {
           error: String(error),
         }),
       );
+      await enqueueShipmentBooking(this.db, {
+        kind: "return",
+        subjectId: body.holdingId,
+        error: String(error),
+      }).catch(() => {});
     });
 
     return { verified: true, holdingId: body.holdingId };
