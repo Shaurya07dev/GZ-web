@@ -248,6 +248,19 @@ function paymentsModeOf(value: string | undefined, nodeEnv: AppEnv["nodeEnv"]): 
  * every Railway secret being present on your laptop.
  */
 function assertProductionReady(env: AppEnv, source: NodeJS.ProcessEnv): void {
+  // Second guard: if the Firebase project id looks like a prod project
+  // (we use `galleryzone-prod` for the real one), refuse simulated
+  // payments REGARDLESS of NODE_ENV. Scenario: someone deploys with
+  // NODE_ENV=staging but points at the prod Firestore; the simulated
+  // mode slips through and real customers can mark their own orders
+  // paid. Audit 1.9, 28 Nov 2026.
+  const projectId = source.FIREBASE_PROJECT_ID?.trim() ?? "";
+  const looksLikeProd = /(^|[-_])prod(-|_|$)/i.test(projectId);
+  if (looksLikeProd && env.paymentsMode === "simulated") {
+    throw new Error(
+      `Boot refused: FIREBASE_PROJECT_ID "${projectId}" looks like a production project but PAYMENTS_MODE=simulated. Simulated mode lets customers mark their own orders paid — never acceptable against prod data. Set PAYMENTS_MODE=razorpay.`,
+    );
+  }
   if (env.nodeEnv !== "production") return;
   const missing: string[] = [];
 

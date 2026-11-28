@@ -10,7 +10,16 @@ export interface AggregatorHolding {
   deliveryDeposit?: number;
   displayPrice: number; // with GST: what the customer sees. Set once, by the aggregator, when reserving in month 1.
   assignedAt: string; // ISO
-  expiresAt: string; // assignedAt + 30 days
+  /** When the aggregator physically received the piece (Shiprocket
+   *  webhook stamped it on delivery). Null until arrival. The 30-day
+   *  display window starts from this, not from assignedAt. Audit 9.1. */
+  receivedAt?: string | null;
+  expiresAt: string; // receivedAt + 30 days (or assignedAt + 30 days for pre-9.1 legacy holdings)
+  /** NIC e-way bill number from the inbound delivery challan. Null
+   *  when EWB wasn't generated (below threshold or EWB service was
+   *  unreachable at booking). Audit 9.2. */
+  ewayBillNumber?: string | null;
+  ewayBillValidUntil?: string | null;
   // "returned" is kept rather than deleted: the artwork's cycle month is
   // counted from how many aggregators have already had it, so the history is
   // what decides the next aggregator's price and advance.

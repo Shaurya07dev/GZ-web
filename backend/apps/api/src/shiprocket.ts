@@ -620,7 +620,13 @@ export function stageFromWebhook(currentStatus: string): ShiprocketStage {
 // header as per selected Auth Token Type". So compare constant-time against
 // WEBHOOK_SECRET directly.
 export function verifyWebhookSignature(_rawBody: string | Buffer, tokenHeader: string | null): boolean {
-  if (!CONFIG || !tokenHeader) return false;
+  // Hard refusal when the configured secret is empty — otherwise an
+  // attacker could POST with no header and timingSafeEqual on two
+  // empty buffers would return true (both length 0 → "equal"). Audit
+  // 3.1, 28 Nov 2026. If an operator forgets to set the env var, the
+  // webhook is simply closed rather than silently open.
+  if (!CONFIG || !CONFIG.webhookSecret || CONFIG.webhookSecret.length === 0) return false;
+  if (!tokenHeader) return false;
   const got = Buffer.from(tokenHeader, "utf8");
   const exp = Buffer.from(CONFIG.webhookSecret, "utf8");
   if (got.length !== exp.length) return false;
@@ -630,7 +636,8 @@ export function verifyWebhookSignature(_rawBody: string | Buffer, tokenHeader: s
 // Kept exported in case we ever need to go back to HMAC signing (ShipRocket
 // supports it for enterprise plans). Not used by the live webhook path.
 export function verifyWebhookHmac(rawBody: string | Buffer, signatureHeader: string | null): boolean {
-  if (!CONFIG || !signatureHeader) return false;
+  if (!CONFIG || !CONFIG.webhookSecret || CONFIG.webhookSecret.length === 0) return false;
+  if (!signatureHeader) return false;
   const expected = createHmac("sha256", CONFIG.webhookSecret).update(rawBody).digest("hex");
   const got = Buffer.from(signatureHeader, "utf8");
   const exp = Buffer.from(expected, "utf8");

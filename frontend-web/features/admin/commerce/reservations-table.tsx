@@ -90,9 +90,17 @@ export function ReservationsTable() {
       header: "Razorpay payment",
       render: (row) =>
         row.providerPaymentId ? (
-          <code className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground">
+          // Deep link to Razorpay dashboard — admin can click through
+          // to verify the capture, refund, or dispute status. Audit 9.4.
+          <a
+            href={`https://dashboard.razorpay.com/app/payments/${encodeURIComponent(row.providerPaymentId)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground underline-offset-2 hover:underline"
+            onClick={(e) => e.stopPropagation()}
+          >
             {row.providerPaymentId}
-          </code>
+          </a>
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
         ),

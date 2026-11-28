@@ -673,11 +673,42 @@ export class EwayBillService {
         ...ev,
         requestAt: Timestamp.fromDate(ev.requestAt),
       };
-      await this.db.collection(Collections.ewayBillEvents).add(doc);
+      // Deterministic doc id so a retried generate() call (e.g., caller
+      // observed a transport failure and retried, but the first call
+      // actually completed on NIC's side) can't double-write the same
+      // audit row. The id encodes (subject, action, request-ms,
+      // endpoint) — within one millisecond on the same subject the
+      // second write hits ALREADY_EXISTS and is silently ignored,
+      // which is the correct outcome (one API call → one audit row).
+      // Audit 6.2, 28 Nov 2026.
+      const subjectKey = subjectAsKey(ev.subject);
+      const docId = `${subjectKey}:${ev.action}:${ev.endpoint}:${ev.requestAt.getTime()}`;
+      const ref = this.db.collection(Collections.ewayBillEvents).doc(docId);
+      try {
+        await ref.create(doc);
+      } catch (createErr) {
+        // ALREADY_EXISTS is the expected race — silently skip.
+        const code = (createErr as { code?: unknown } | null)?.code;
+        if (code === 6 || /ALREADY_EXISTS/.test(String(createErr))) return;
+        throw createErr;
+      }
     } catch (err) {
       // Audit failure must never block the call it's auditing. Logged
       // so a disappeared audit trail is noticed in Sentry.
       this.logger.error(`audit write failed: ${String(err)}`);
     }
+  }
+}
+
+/** Build a short stable key for a subject so it can be part of a
+ *  Firestore doc id. Keeps the id short and human-readable. */
+function subjectAsKey(subject: EwayBillEventDoc["subject"]): string {
+  switch (subject.kind) {
+    case "order_shipment":
+      return `o-${subject.orderId}`;
+    case "holding_inbound":
+      return `h-in-${subject.holdingId}`;
+    case "holding_return":
+      return `h-ret-${subject.holdingId}`;
   }
 }

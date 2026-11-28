@@ -132,7 +132,12 @@ export async function claimIdentifier(
         `This ${SCOPE_LABEL[scope]} is already associated with another GalleryZone account. Each identifier can only be used by one account.`,
       );
     }
-    tx.set(ref, {
+    // tx.create() instead of tx.set() — Firestore throws ALREADY_EXISTS
+    // if a concurrent transaction wrote the doc between our tx.get()
+    // and this write, forcing a retry on the SECOND caller. tx.set()
+    // was last-write-wins and could silently clobber the first winner.
+    // Audit 4.1, 28 Nov 2026.
+    tx.create(ref, {
       scope,
       uid,
       claimedAt: (await import("firebase-admin/firestore")).FieldValue.serverTimestamp(),
@@ -201,7 +206,9 @@ export async function reclaimIdentifier(
     }
     if (nextRef && (!nextSnap || !nextSnap.exists)) {
       const { FieldValue } = await import("firebase-admin/firestore");
-      tx.set(nextRef, {
+      // tx.create(), not tx.set() — same reasoning as claimIdentifier.
+      // ALREADY_EXISTS on race forces the loser to retry.
+      tx.create(nextRef, {
         scope,
         uid,
         claimedAt: FieldValue.serverTimestamp(),

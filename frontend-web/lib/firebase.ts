@@ -44,6 +44,15 @@ export function firebaseAuth(): Auth {
 }
 
 export const googleProvider = new GoogleAuthProvider();
+// Force the account picker every time. Without this, a user whose
+// Google session is already warm (common when they JUST signed up
+// with Google) gets auto-signed-in to the same account on every
+// subsequent popup, with no way to escape — which was the bug when
+// a user clicked "Sign up as aggregator" with an email already
+// registered as artist: the role-mismatch guard threw, but clicking
+// again just re-authenticated the same stale Google session. Audit
+// 4.2, 28 Nov 2026.
+googleProvider.setCustomParameters({ prompt: "select_account" });
 
 /** Fresh ID token for the signed-in user, or null when nobody is signed in. */
 export async function currentIdToken(): Promise<string | null> {

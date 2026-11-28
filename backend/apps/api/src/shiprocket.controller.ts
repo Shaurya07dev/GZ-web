@@ -76,18 +76,43 @@ export class ShiprocketController {
 
     if (body.order_id.startsWith("holding-")) {
       const holdingId = body.order_id.slice("holding-".length);
-      await this.db
+      const holdingRef = this.db
         .collection(Collections.aggregatorHoldings)
-        .doc(holdingId)
-        .set(
-          {
-            inboundShiprocketStage: patch.shiprocketStage,
-            inboundTrackingId: patch.trackingId,
-            inboundCarrier: patch.carrier,
-            inboundTrackedAt: patch.trackedAt,
-          },
-          { merge: true },
-        );
+        .doc(holdingId);
+      // On the FIRST transition to "delivered", stamp receivedAt and
+      // recompute expiresAt = receivedAt + 30d so the display window
+      // starts from when the aggregator physically received the piece,
+      // not from reservation time. Client-flagged bug, audit 9.1.
+      //
+      // Idempotent: we only stamp receivedAt if it's currently null,
+      // so a repeated "delivered" webhook can't push the window out.
+      const extraPatch: Record<string, unknown> = {};
+      if (stage === "delivered") {
+        const existing = (await holdingRef.get()).data() as
+          | { receivedAt?: unknown }
+          | undefined;
+        if (!existing?.receivedAt) {
+          const now = Timestamp.now();
+          extraPatch.receivedAt = now;
+          // 30-day placement window from delivery. Hardcoded 30 because
+          // rates.aggregatorPlacementDays is the SAME number; reading
+          // the rate here would need loadActiveRates + plumbing. 30
+          // days from arrival is universal in the client's model.
+          extraPatch.expiresAt = Timestamp.fromMillis(
+            now.toMillis() + 30 * 24 * 60 * 60 * 1000,
+          );
+        }
+      }
+      await holdingRef.set(
+        {
+          inboundShiprocketStage: patch.shiprocketStage,
+          inboundTrackingId: patch.trackingId,
+          inboundCarrier: patch.carrier,
+          inboundTrackedAt: patch.trackedAt,
+          ...extraPatch,
+        },
+        { merge: true },
+      );
       return { received: true, matched: true, leg: "inbound", stage };
     }
 
@@ -127,13 +152,39 @@ export class ShiprocketController {
       // state without admin clicking buttons. 9 Nov 2026.
       const orderId = body.order_id.slice("order-".length);
       const orderRef = this.db.collection(Collections.orders).doc(orderId);
-      const nextStatus = stage === "delivered"
+      const rawNextStatus: OrderDoc["status"] | null = stage === "delivered"
         ? "delivered"
         : stage === "in_transit" || stage === "out_for_delivery"
           ? "transit"
           : stage === "pickup"
             ? "packed"
             : null;
+      // Monotonic guard — refuse backwards status transitions. Shiprocket
+      // has been observed sending stale webhooks (pickup after delivered)
+      // under load. Without this check we'd clobber a delivered order
+      // back to packed, re-fire the packed email, and break the buyer's
+      // timeline. Audit 6.4, 28 Nov 2026.
+      let nextStatus = rawNextStatus;
+      if (nextStatus) {
+        const existing = await orderRef.get();
+        const existingStatus = (existing.data() as OrderDoc | undefined)?.status;
+        const rank: Record<string, number> = {
+          pending: 0,
+          paid: 1,
+          packed: 2,
+          transit: 3,
+          delivered: 4,
+          cancelled: 5,
+        };
+        const existingRank = existingStatus ? (rank[existingStatus] ?? -1) : -1;
+        const nextRank = rank[nextStatus] ?? -1;
+        if (nextRank < existingRank) {
+          this.logger.warn(
+            `shiprocket webhook refused: ${orderId} is ${existingStatus}, won't rewind to ${nextStatus}`,
+          );
+          nextStatus = null;
+        }
+      }
       await orderRef.set(
         {
           shiprocketStage: patch.shiprocketStage,

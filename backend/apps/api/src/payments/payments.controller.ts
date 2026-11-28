@@ -541,24 +541,16 @@ export class PaymentsController {
     return { status: "paid" as const, amountPaise: result.amountPaise };
   }
 
-  @Roles("aggregator")
-  @Post("aggregator/wallet/topups")
-  async startTopup(@Req() req: AuthenticatedRequest, @Body(new ZodValidationPipe(startWalletTopupInputSchema)) body: StartWalletTopupInput) {
-    return this.startAggregatorPayment(req, body.amountPaise, "topup");
-  }
-
-  @Roles("aggregator")
-  @Post("aggregator/wallet/topups/:id/verify")
-  async verifyTopup(@Req() req: AuthenticatedRequest, @Param("id") id: string, @Body(new ZodValidationPipe(verifySchema)) body: VerifyBody) {
-    return this.verifyAggregatorPayment(req, id, body);
-  }
-
-  /** The simulated gateway, for environments with no Razorpay keys. Refused the moment PAYMENTS_MODE is razorpay. */
-  @Roles("aggregator")
-  @Post("aggregator/wallet/topups/:id/simulate")
-  async simulateTopup(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
-    return this.simulateAggregatorPayment(req, id);
-  }
+  // Wallet top-up endpoints were removed 28 Nov 2026 (audit 1.10) —
+  // client killed the per-wallet pay flow on 18 Oct 2026 in favour of
+  // per-reservation Razorpay payments (createReservationIntent). The
+  // controller methods, zod schema, and public UI are all gone. The
+  // webhook capture branch below (handleWalletTopupCapture) is retained
+  // ONLY to drain any in-flight pending top-ups that may still have a
+  // captured Razorpay payment arrive — once no pending top-ups remain
+  // (check Firestore: no walletTopups doc with status=pending), that
+  // branch + the db-layer createWalletTopup/getWalletTopup can be
+  // removed too.
 
   /**
    * Razorpay → us. Always 200 once the signature checks out, so Razorpay stops

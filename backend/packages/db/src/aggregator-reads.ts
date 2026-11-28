@@ -197,8 +197,20 @@ export interface AggregatorHoldingView {
   displayPricePaise: number;
   assignmentSource: AggregatorHoldingDoc["assignmentSource"];
   assignedAt: string;
+  /** When the aggregator physically received the piece (Shiprocket webhook
+   *  stamped it on delivery). Null until arrival — UI shows "Window
+   *  starts on delivery" during that period. The 30-day display
+   *  window ticks from THIS, not from assignedAt. Audit 9.1. */
+  receivedAt: string | null;
   expiresAt: string;
   windowExtended: boolean;
+  /** NIC e-way bill number from the inbound delivery challan, if
+   *  generated. Audit 9.2 — the aggregator needs this visible BEFORE
+   *  the parcel hits a checkpoint. Null when the challan is stamped
+   *  but the EWB was skipped (below threshold or EWB service was
+   *  unreachable at booking). */
+  ewayBillNumber: string | null;
+  ewayBillValidUntil: string | null;
   status: AggregatorHoldingDoc["status"];
   /** While reserved: waiting for the tag to be locked, or ready to ship (derived from the artwork; see nfc.ts). */
   subStatus: HoldingSubStatus | null;
@@ -277,8 +289,12 @@ async function toHoldingView(
     displayPricePaise: h.displayPricePaise,
     assignmentSource: h.assignmentSource,
     assignedAt: h.assignedAt?.toDate().toISOString() ?? new Date(0).toISOString(),
+    receivedAt: h.receivedAt?.toDate().toISOString() ?? null,
     expiresAt: h.expiresAt?.toDate().toISOString() ?? new Date(0).toISOString(),
     windowExtended: h.windowExtended,
+    ewayBillNumber: h.deliveryChallan?.ewayBill?.number ?? null,
+    ewayBillValidUntil:
+      h.deliveryChallan?.ewayBill?.validUntil?.toDate().toISOString() ?? null,
     status: h.status,
     returnedAt: h.returnedAt?.toDate().toISOString() ?? null,
     appreciated: h.appreciated ?? false,

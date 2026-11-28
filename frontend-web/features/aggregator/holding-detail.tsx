@@ -221,11 +221,26 @@ export function HoldingDetail({ holdingId }: { holdingId: string }) {
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Display window
             </p>
-            <ExpiryCountdown expiresAt={holding.expiresAt} className="w-40" />
-            <p className="text-xs text-muted-foreground">
-              Reserved {formatDate(holding.assignedAt)} &middot; expires{" "}
-              {formatDate(holding.expiresAt)}
-            </p>
+            {holding.receivedAt ? (
+              <>
+                <ExpiryCountdown expiresAt={holding.expiresAt} className="w-40" />
+                <p className="text-xs text-muted-foreground">
+                  Received {formatDate(holding.receivedAt)} &middot; expires{" "}
+                  {formatDate(holding.expiresAt)}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-medium text-foreground">
+                  Window starts on delivery
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Reserved {formatDate(holding.assignedAt)}. Your 30-day
+                  display period will start the moment the courier marks
+                  the piece delivered to your gallery.
+                </p>
+              </>
+            )}
             {request && (
               <ExtensionStatus request={request} expiresAt={holding.expiresAt} />
             )}
@@ -263,6 +278,26 @@ export function HoldingDetail({ holdingId }: { holdingId: string }) {
             </p>
           </div>
         </div>
+
+        {/* E-way bill block — aggregator needs this visible so if a
+            parcel hits a checkpoint they can prove the paperwork
+            exists. Audit 9.2. Only renders when a bill was actually
+            generated (below ₹50k the gate skips EWB entirely). */}
+        {holding.ewayBillNumber && (
+          <div className="flex flex-col gap-1.5 border-t border-border pt-4">
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              E-way bill (attached to delivery challan)
+            </p>
+            <p className="font-mono text-sm text-foreground tabular-nums">
+              {holding.ewayBillNumber}
+            </p>
+            {holding.ewayBillValidUntil && (
+              <p className="text-xs text-muted-foreground">
+                Valid until {formatDate(holding.ewayBillValidUntil)}
+              </p>
+            )}
+          </div>
+        )}
 
         {isReserved && (
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">

@@ -1319,6 +1319,16 @@ export interface AggregatorHoldingDoc {
    * until a shipment has been booked.
    */
   inboundShiprocketStage?: "pickup" | "in_transit" | "out_for_delivery" | "delivered" | null;
+  /**
+   * When the aggregator PHYSICALLY RECEIVED the piece. Stamped by the
+   * Shiprocket webhook the moment inboundShiprocketStage flips to
+   * "delivered". From that moment the 30-day display window starts
+   * ticking (NOT from the reservation / Razorpay capture, which the
+   * aggregator had no control over the courier delay for). Null until
+   * the parcel arrives — UI shows "Window starts on delivery" during
+   * that period. Audit 9.1, 28 Nov 2026. Client-flagged bug.
+   */
+  receivedAt?: FirebaseFirestore.Timestamp | null;
   inboundTrackingId?: string | null;
   inboundCarrier?: string | null;
   inboundTrackedAt?: FirebaseFirestore.Timestamp | null;
