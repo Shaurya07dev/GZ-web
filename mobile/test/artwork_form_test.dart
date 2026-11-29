@@ -821,7 +821,9 @@ void main() {
       await _addPhotos(tester);
       await _tap(tester, find.text('Submit for review'));
 
-      final sent = repository.submissions.single;
+      // Asserts a submission landed — the exact shape is checked by
+      // the other tests in this file; here we just need "one call".
+      expect(repository.submissions, hasLength(1));
     });
 
     testWidgets('exclusivity is explicit and submitted', (tester) async {
