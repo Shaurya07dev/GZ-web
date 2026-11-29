@@ -536,46 +536,19 @@ class RemoteAggregatorRepository
     return transactions;
   }
 
-  /// Money comes in from the aggregator's own bank through the payment sheet
-  /// (client, 30 Sep 2026). The API opens the gateway order; the app only ever
-  /// holds the public key and that order id. The wallet is credited once the
-  /// API has verified the signed result. With the gateway off, there is no
-  /// payment: the API's own simulate call credits the amount.
+  /// Wallet top-ups were removed from the backend (audit 1.10, 28 Nov 2026).
+  /// The wallet is now credited only by aggregator sales + commission
+  /// releases — there's no customer-facing top-up path any more. Kept on
+  /// the interface so the mock repository (test fixture) can still
+  /// simulate deposits, but the remote impl just refuses so an accidental
+  /// UI wiring surfaces clearly instead of hitting a dead route.
   @override
-  Future<WalletTransaction> addFunds(double amount) async {
-    if (amount < topupMin || amount > topupMax) {
-      throw Exception('Add between ₹1,000 and ₹5,00,000 at a time.');
-    }
-    final session = asMap(
-      await api.post(
-        '/v1/aggregator/wallet/topups',
-        body: {'amountPaise': rupeesToPaise(amount)},
-      ),
-    );
-    final topupId = session['topupId'] as String? ?? '';
-    final base = '/v1/aggregator/wallet/topups/${Uri.encodeComponent(topupId)}';
-    if (session['mode'] == 'razorpay') {
-      final paid = await gateway.pay(GatewaySession.fromApi(session));
-      await api.post(
-        '$base/verify',
-        body: {
-          'razorpayOrderId': paid.orderId,
-          'razorpayPaymentId': paid.paymentId,
-          'signature': paid.signature,
-        },
-      );
-    } else {
-      await api.post('$base/simulate');
-    }
-    return WalletTransaction(
-      id: 'topup-$topupId',
-      type: WalletTransactionType.adjustment,
-      label: 'Added to wallet',
-      amount: amount,
-      date: DateTime.now().toUtc().toIso8601String(),
-      status: WalletTransactionStatus.completed,
-    );
-  }
+  Future<WalletTransaction> addFunds(double amount) => Future.error(
+    Exception(
+      "Wallet top-ups are no longer supported — balance comes from sale "
+      "settlements only. Contact GalleryZone if you need an adjustment.",
+    ),
+  );
 
   /// Aggregators are agents, not principals: no withdrawal route, by design.
   @override
