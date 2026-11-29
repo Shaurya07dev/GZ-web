@@ -27,8 +27,18 @@ async function withNfc(db: Firestore, views: OrderView[]): Promise<AdminOrderVie
   });
 }
 
-export async function listOrdersAdmin(db: Firestore): Promise<AdminOrderView[]> {
-  const snap = await db.collection(Collections.orders).orderBy("createdAt", "desc").get();
+/** Admin orders list. `limit` defaults to a sane page size — audit 9.5
+ *  flagged unbounded reads as a perf risk once order volume scales.
+ *  Callers that genuinely need every row (exports) can pass
+ *  `limit: Infinity` explicitly. */
+export async function listOrdersAdmin(
+  db: Firestore,
+  opts: { limit?: number } = {},
+): Promise<AdminOrderView[]> {
+  const limit = opts.limit ?? 100;
+  let query: FirebaseFirestore.Query = db.collection(Collections.orders).orderBy("createdAt", "desc");
+  if (Number.isFinite(limit)) query = query.limit(limit);
+  const snap = await query.get();
   return withNfc(db, await Promise.all(snap.docs.map((d) => decorate(db, d.id, d.data() as OrderDoc))));
 }
 

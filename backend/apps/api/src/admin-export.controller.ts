@@ -72,7 +72,7 @@ export class AdminExportController {
     await recordExportAudit(this.db, req.authUser.uid, "orders", { from, to });
     const range = parseDateRange(from, to);
     res.setHeader("Content-Disposition", `attachment; filename="${filenameFor("orders", range)}"`);
-    const all = await listOrdersAdmin(this.db);
+    const all = await listOrdersAdmin(this.db, { limit: Infinity });
     const orders = range ? all.filter((o) => inRange(o.createdAt, range)) : all;
 
     const wb = new ExcelJS.Workbook();
@@ -136,7 +136,7 @@ export class AdminExportController {
     await recordExportAudit(this.db, req.authUser.uid, "settlements", { from, to });
     const range = parseDateRange(from, to);
     res.setHeader("Content-Disposition", `attachment; filename="${filenameFor("settlements", range)}"`);
-    const all = await listSettlements(this.db);
+    const all = await listSettlements(this.db, { limit: Infinity });
     const rows = range ? all.filter((r) => inRange(r.createdAt, range)) : all;
     const wb = new ExcelJS.Workbook();
     wb.creator = "GalleryZone Admin";
@@ -192,7 +192,7 @@ export class AdminExportController {
     const filename = `users${safeRole ? `-${safeRole}` : ""}-${isoDay()}.xlsx`;
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
 
-    const users = await listUsersForAdmin(this.db, safeRole);
+    const users = await listUsersForAdmin(this.db, safeRole, { limit: Infinity });
     const wb = new ExcelJS.Workbook();
     wb.creator = "GalleryZone Admin";
     wb.created = new Date();

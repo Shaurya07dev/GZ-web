@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
 } from "@nestjs/common";
 import { z } from "zod";
 import { IllegalTransitionError } from "@galleryzone/domain";
@@ -15,6 +16,7 @@ import {
   getOrCreatePurchaseBill,
   listSettlements,
   markSettlementProcessed,
+  reconcilePlatformRevenue,
   retrySettlement,
   SettlementError,
   type Db,
@@ -47,8 +49,23 @@ export class AdminSettlementsController {
 
   @Roles("admin")
   @Get()
-  list() {
-    return listSettlements(this.db);
+  list(@Query("limit") limit?: string) {
+    const parsed = limit ? Number(limit) : undefined;
+    return listSettlements(this.db, parsed && parsed > 0 ? { limit: parsed } : {});
+  }
+
+  /**
+   * Platform-revenue reconciliation (audit 1.8): sum SettlementDoc
+   * stamps vs. the platform_revenue ledger account for the same
+   * window and report the delta. A healthy result is deltaPaise=0;
+   * anything else names a missing stamp or an orphaned ledger entry.
+   * Called ad-hoc from /admin/settlements and by a daily cron the
+   * ops team runs out-of-band.
+   */
+  @Roles("admin")
+  @Get("reconciliation")
+  async reconciliation() {
+    return reconcilePlatformRevenue(this.db);
   }
 
   @Roles("admin")

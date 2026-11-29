@@ -69,9 +69,17 @@ async function royaltyContextOf(
   };
 }
 
-/** Every settlement, newest first, with the artist and artwork names joined. */
-export async function listSettlements(db: Firestore): Promise<SettlementView[]> {
-  const snap = await db.collection(Collections.settlements).get();
+/** Every settlement, newest first, with the artist and artwork names joined.
+ *  Paginated (audit 9.5) — `limit` defaults to 100; export caller passes
+ *  Infinity to keep the exhaustive read. */
+export async function listSettlements(
+  db: Firestore,
+  opts: { limit?: number } = {},
+): Promise<SettlementView[]> {
+  const limit = opts.limit ?? 100;
+  let query: FirebaseFirestore.Query = db.collection(Collections.settlements);
+  if (Number.isFinite(limit)) query = query.limit(limit);
+  const snap = await query.get();
   const rows = await Promise.all(
     snap.docs.map(async (d) => {
       const s = d.data() as SettlementDoc;

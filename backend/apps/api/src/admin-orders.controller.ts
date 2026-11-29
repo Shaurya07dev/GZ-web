@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Req } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import { z } from "zod";
 import { orderStatusValues } from "@galleryzone/contracts";
 import {
@@ -47,10 +47,13 @@ export class AdminOrdersController {
     private readonly razorpay: Razorpay,
   ) {}
 
+  /** Default page = 100 rows (audit 9.5). Admin can bump via ?limit=
+   *  for large sweeps; the xlsx export path passes Infinity. */
   @Roles("admin")
   @Get("orders")
-  list() {
-    return listOrdersAdmin(this.db);
+  list(@Query("limit") limit?: string) {
+    const parsed = limit ? Number(limit) : undefined;
+    return listOrdersAdmin(this.db, parsed && parsed > 0 ? { limit: parsed } : {});
   }
 
   @Roles("admin")

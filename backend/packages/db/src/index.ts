@@ -8,6 +8,7 @@ export * from "./auth.ts";
 export * from "./in-memory/rate-config-store.ts";
 export * from "./firestore-rate-config-store.ts";
 export * from "./ledger-repository.ts";
+export * from "./ledger-reconciliation.ts";
 export * from "./checkout.ts";
 export * from "./aggregator-flow.ts";
 export * from "./moderation.ts";

@@ -129,9 +129,15 @@ async function toAdminUser(db: Firestore, id: string, u: UserDoc): Promise<Admin
   };
 }
 
-export async function listUsersForAdmin(db: Firestore, role?: UserRole): Promise<AdminUserView[]> {
+export async function listUsersForAdmin(
+  db: Firestore,
+  role?: UserRole,
+  opts: { limit?: number } = {},
+): Promise<AdminUserView[]> {
+  const limit = opts.limit ?? 100;
   let query = db.collection(Collections.users) as FirebaseFirestore.Query;
   if (role) query = query.where("role", "==", role);
+  if (Number.isFinite(limit)) query = query.limit(limit);
   const snap = await query.get();
   const users = await Promise.all(snap.docs.map((d) => toAdminUser(db, d.id, d.data() as UserDoc)));
   return users.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
