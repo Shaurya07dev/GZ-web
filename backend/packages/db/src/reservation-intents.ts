@@ -510,6 +510,51 @@ export async function markIntentRefunded(db: Firestore, intentId: string, provid
   });
 }
 
+/** Retry-sweep companion to markIntentRefunded. Returns up to `limit`
+ *  intents stuck in needs_refund that are due for another refund
+ *  attempt (never-attempted OR last-attempt > 10 min ago), skipping
+ *  those past giveUpAt. Audit 1.7. */
+export async function pickDueRefunds(db: Firestore, limit = 10): Promise<ReservationIntentRow[]> {
+  const snap = await db
+    .collection(Collections.reservationIntents)
+    .where("status", "==", "needs_refund")
+    .limit(limit * 2)
+    .get();
+  const now = Date.now();
+  const RETRY_AFTER_MS = 10 * 60_000;
+  const out: ReservationIntentRow[] = [];
+  for (const d of snap.docs) {
+    const intent = d.data() as ReservationIntentDoc;
+    if (intent.refundGiveUpAt && intent.refundGiveUpAt.toMillis() < now) continue;
+    const last = intent.lastRefundAttemptAt?.toMillis() ?? 0;
+    if (last > 0 && now - last < RETRY_AFTER_MS) continue;
+    if (!intent.providerPaymentId) continue;
+    out.push(toRow(d.id, intent));
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Record a refund retry attempt — bumps counter, stamps lastAttempt,
+ *  and sets giveUpAt on the very first attempt so subsequent sweep
+ *  passes know when to stop. */
+export async function bumpRefundAttempt(db: Firestore, intentId: string): Promise<void> {
+  const ref = db.collection(Collections.reservationIntents).doc(intentId);
+  const now = Date.now();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const existing = snap.data() as ReservationIntentDoc;
+    const attempts = (existing.refundAttempts ?? 0) + 1;
+    const patch: Partial<ReservationIntentDoc> = {
+      refundAttempts: attempts,
+      lastRefundAttemptAt: Timestamp.fromMillis(now),
+    };
+    if (!existing.refundGiveUpAt) patch.refundGiveUpAt = Timestamp.fromMillis(now + 24 * 3600_000);
+    tx.update(ref, patch);
+  });
+}
+
 /** Called when the buyer confirmed-cancel OR verify saw Razorpay never charged. */
 export async function markIntentCancelled(db: Firestore, intentId: string, reason: string): Promise<void> {
   const ref = db.collection(Collections.reservationIntents).doc(intentId);

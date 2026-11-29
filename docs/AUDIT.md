@@ -6,6 +6,12 @@
 
 This document is **brutally honest**. It includes bugs the author of this codebase (me) introduced and never caught. It is not a marketing document.
 
+## Status log (last updated 2026-11-29)
+
+**Closed (batches 1-5, commits `fddc2ed` → current):** 1.2, 1.5, 1.6, 1.7, 1.9, 1.10, 2.1, 2.2, 2.3, 2.4, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, 5.4, 6.1, 6.2, 6.3, 6.4, 7.1, 7.2, 8.1, 8.2, 8.5, 9.1, 9.2, 9.4, 11.1, 11.2 — **36 of 48**.
+
+**Still open:** 1.1 (2-day marketplace EWB scope), 1.3 / 1.4 (already resolved), 1.8 revenue recon, 2.0 extension approve race, 4.4 scope-leak, 8.3 soft-delete artworks, 8.4 pricing SoT consolidation, 9.3 mobile parity, 9.5 admin pagination, 10.1 NFC offline, 10.2 SDK drift, 11.3 staging Razorpay docs, 12.1 E2E test, 12.2 wallet mock, 13.1 doc clean-up (CLAUDE.md files carry only Next.js tooling notes today — wallet/MSG91 refs live in historical plan docs, not currently-loaded instructions), 13.2 money-model doc.
+
 ---
 
 ## Severity scale

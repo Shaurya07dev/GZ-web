@@ -1859,6 +1859,16 @@ export interface ReservationIntentDoc {
   paidAt: FirebaseFirestore.Timestamp | null;
   finalizedAt: FirebaseFirestore.Timestamp | null;
   refundedAt: FirebaseFirestore.Timestamp | null;
+  /** Retry state for a needs_refund intent (audit 1.7). The first
+   *  attempt happens inline in the verify controller; subsequent
+   *  attempts come from the holding-expiry sweep. `attempts` bumps
+   *  on each try, `lastAttemptAt` throttles retries, `giveUpAt` is
+   *  24 hours after the first needs_refund stamp — past that an
+   *  admin alert fires and the sweep stops. All optional for
+   *  backward compat with intents written before this field existed. */
+  refundAttempts?: number;
+  lastRefundAttemptAt?: FirebaseFirestore.Timestamp | null;
+  refundGiveUpAt?: FirebaseFirestore.Timestamp | null;
 }
 
 /**

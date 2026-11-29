@@ -297,6 +297,10 @@ export class AggregatorReservationIntentsController {
   }
 
   private async issueRefund(intentId: string, providerPaymentId: string, amountPaise: number, reason: string): Promise<void> {
+    // Stamp the attempt BEFORE calling Razorpay so a crash mid-call still
+    // lets the sweep pick it up later (and the giveUpAt clock starts).
+    const { bumpRefundAttempt } = await import("@galleryzone/db");
+    await bumpRefundAttempt(this.db, intentId);
     const refund = await this.razorpay.createRefund({
       providerPaymentId,
       amountPaise,

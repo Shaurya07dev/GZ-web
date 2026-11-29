@@ -13,12 +13,13 @@
 // Turn the whole thing off with HOLDING_EXPIRY_SWEEP=false.
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
-import { completeShipmentBooking, expireDueHoldings, flagDueDay20Reminders, pickDueShipmentBookings, type Db } from "@galleryzone/db";
+import { bumpRefundAttempt, completeShipmentBooking, expireDueHoldings, flagDueDay20Reminders, markIntentRefunded, pickDueRefunds, pickDueShipmentBookings, type Db } from "@galleryzone/db";
 import { Timestamp, FieldValue } from "firebase-admin/firestore";
 import { randomUUID } from "node:crypto";
 import { DB } from "./db.module.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { Emails } from "./mail/emails.ts";
+import { Razorpay } from "./payments/razorpay.ts";
 import { ReadCache } from "./read-cache.ts";
 import { bookInboundShipment, bookOutboundAggregatorSaleShipment, bookOutboundOrderShipment, bookReturnShipment } from "./shiprocket-booking.ts";
 import { Collections, type AggregatorHoldingDoc, type AggregatorSaleDoc } from "@galleryzone/db";
@@ -40,6 +41,7 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
     private readonly cache: ReadCache,
     private readonly emails: Emails,
     private readonly ewayBill: EwayBillService,
+    private readonly razorpay: Razorpay,
   ) {}
 
   /**
@@ -147,6 +149,34 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
     }
   }
 
+  /** Drain any reservation intents stuck in needs_refund — a sweep
+   *  companion to the inline refund call in the verify controller.
+   *  Skips intents past refundGiveUpAt (the admin has to finish those
+   *  by hand). Audit 1.7. */
+  private async retryNeedsRefundIntents(): Promise<void> {
+    if (!this.razorpay.enabled) return;
+    const due = await pickDueRefunds(this.db);
+    if (due.length === 0) return;
+    this.logger.log(`retrying ${due.length} stuck refund(s)`);
+    for (const intent of due) {
+      if (!intent.providerPaymentId) continue;
+      try {
+        await bumpRefundAttempt(this.db, intent.id);
+        const refund = await this.razorpay.createRefund({
+          providerPaymentId: intent.providerPaymentId,
+          amountPaise: intent.totalPayablePaise,
+          receipt: `refund-${intent.id}`.slice(0, 40),
+          notes: { gzIntentId: intent.id, reason: "sweep-retry" },
+        });
+        await markIntentRefunded(this.db, intent.id, refund.id);
+        void this.emails.reservationRefunded(intent.id).catch(this.emails.swallow("reservation refunded mail"));
+        this.logger.log(`refund OK via sweep: intent ${intent.id}`);
+      } catch (err) {
+        this.logger.warn(`sweep refund retry failed for intent ${intent.id}: ${String(err)}`);
+      }
+    }
+  }
+
   onApplicationBootstrap(): void {
     if (process.env.HOLDING_EXPIRY_SWEEP === "false") return;
     void this.sweep();
@@ -174,6 +204,12 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
       // The sooner we retry the smaller the courier's "you booked late"
       // window. Audit 6.1.
       await this.retryShipmentBookings();
+
+      // Reservation-intent refund retries (audit 1.7): buyer paid,
+      // allocation was lost, the inline refund call failed. Retry
+      // every sweep tick until success or giveUpAt (24h), after
+      // which admin has to call Razorpay by hand.
+      await this.retryNeedsRefundIntents();
 
       // Day-20 reminders — these only READ + stamp an
       // idempotency marker, never close a holding. Safe to run

@@ -11,10 +11,12 @@
 // button just hits the URL — browser handles the save dialog. Auth is via
 // the normal admin role guard, same as the admin dashboard reads.
 
-import { Controller, Get, Header, Inject, Query, Res, StreamableFile } from "@nestjs/common";
+import { Controller, Get, Header, Inject, Query, Req, Res, StreamableFile } from "@nestjs/common";
+import { FieldValue } from "firebase-admin/firestore";
 import type { Response } from "express";
 import ExcelJS from "exceljs";
 import {
+  Collections,
   listOrdersAdmin,
   listSettlements,
   listUsersForAdmin,
@@ -22,6 +24,35 @@ import {
 } from "@galleryzone/db";
 import { Roles } from "./auth/roles.decorator.ts";
 import { DB } from "./db.module.ts";
+import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
+
+/** Append a "who viewed what" audit row. Audit 5.4 — admin reads of
+ *  sensitive data (user lists with contact info, settlement ledger,
+ *  order ledger) were previously untraced; only writes left a record.
+ *  Each export now writes an audit row BEFORE the response goes out,
+ *  so even a partial / aborted download is logged. */
+async function recordExportAudit(
+  db: Db,
+  adminId: string,
+  exportKind: "orders" | "settlements" | "users",
+  filters: Record<string, string | undefined>,
+): Promise<void> {
+  try {
+    await db.collection(Collections.auditLog).add({
+      adminId,
+      action: `export.${exportKind}`,
+      entityType: "export",
+      entityId: exportKind,
+      entityLabel: null,
+      detail: { filters },
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch {
+    // Never fail the export because the audit row couldn't be written —
+    // logging the admin's identity to stderr as the fallback.
+    console.warn(JSON.stringify({ event: "admin.export.audit_failed", adminId, exportKind }));
+  }
+}
 
 @Controller("v1/admin/export")
 export class AdminExportController {
@@ -33,10 +64,12 @@ export class AdminExportController {
   @Get("orders.xlsx")
   @Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
   async orders(
+    @Req() req: AuthenticatedRequest,
     @Query("from") from: string | undefined,
     @Query("to") to: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
+    await recordExportAudit(this.db, req.authUser.uid, "orders", { from, to });
     const range = parseDateRange(from, to);
     res.setHeader("Content-Disposition", `attachment; filename="${filenameFor("orders", range)}"`);
     const all = await listOrdersAdmin(this.db);
@@ -95,10 +128,12 @@ export class AdminExportController {
   @Get("settlements.xlsx")
   @Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
   async settlements(
+    @Req() req: AuthenticatedRequest,
     @Query("from") from: string | undefined,
     @Query("to") to: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
+    await recordExportAudit(this.db, req.authUser.uid, "settlements", { from, to });
     const range = parseDateRange(from, to);
     res.setHeader("Content-Disposition", `attachment; filename="${filenameFor("settlements", range)}"`);
     const all = await listSettlements(this.db);
@@ -147,8 +182,13 @@ export class AdminExportController {
   @Roles("admin")
   @Get("users.xlsx")
   @Header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-  async users(@Query("role") role: string | undefined, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+  async users(
+    @Req() req: AuthenticatedRequest,
+    @Query("role") role: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<StreamableFile> {
     const safeRole = role === "artist" || role === "aggregator" || role === "customer" || role === "admin" ? role : undefined;
+    await recordExportAudit(this.db, req.authUser.uid, "users", { role: safeRole });
     const filename = `users${safeRole ? `-${safeRole}` : ""}-${isoDay()}.xlsx`;
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
 
