@@ -164,12 +164,15 @@ class OfflineQueuedNfcRepository implements NfcRepository {
     // The queue will reconcile with the server shortly; the UI just
     // needs to advance. Stamp times are the client's local clock —
     // the server values will overwrite on the next refresh.
-    final now = DateTime.now().toUtc();
+    // NfcState carries timestamps as ISO strings (same shape the API
+    // returns), not DateTime — the model parses them lazily when
+    // the UI needs a comparable value.
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     return NfcState(
       artworkId: artworkId,
       tagUid: tagUid,
-      linkedAt: linked ? now : null,
-      lockedAt: locked ? now : null,
+      linkedAt: linked ? nowIso : null,
+      lockedAt: locked ? nowIso : null,
     );
   }
 }
