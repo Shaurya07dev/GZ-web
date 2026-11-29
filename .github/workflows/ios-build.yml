@@ -45,10 +45,13 @@ jobs:
           cache: true
       - name: Fetch Flutter dependencies
         run: flutter pub get
-      - name: Generate iOS project config (Podfile.lock, Flutter.xcframework)
+      # This project has no CocoaPods dependencies — every plugin in
+      # pubspec.yaml is Swift-only, so there's no Podfile in ios/ and
+      # no `pod install` step. If a future plugin needs CocoaPods,
+      # Flutter will create ios/Podfile the first time you run
+      # `flutter pub get` and a `pod install --repo-update` step
+      # should be re-added here.
+      - name: Generate iOS project config (Flutter.xcframework, plugin registrants)
         run: flutter build ios --config-only --release --no-codesign
-      - name: Resolve CocoaPods
-        working-directory: mobile/ios
-        run: pod install --repo-update
       - name: Analyze Dart code (catches iOS-only broken refs)
         run: flutter analyze --no-fatal-infos
