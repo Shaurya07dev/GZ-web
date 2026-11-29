@@ -558,28 +558,47 @@ export async function stampEwayBillOnOrderChallan(
   if (!snap.exists) {
     throw new DeliveryChallanError(`No order ${input.orderId}`);
   }
-  const data = snap.data() as { deliveryChallan?: DeliveryChallanSnapshot | null };
-  const challan = data.deliveryChallan;
-  if (!challan) {
-    throw new DeliveryChallanError(
-      `Cannot stamp e-way bill — challan for order ${input.orderId} is not stamped yet`,
-    );
-  }
-  const existing = challan.ewayBill?.number ?? null;
-  if (existing && existing === input.ewbNo) return;
-  if (existing && existing !== input.ewbNo) {
-    throw new DeliveryChallanError(
-      `Order ${input.orderId} challan already carries e-way bill ${existing}; refusing silent replacement with ${input.ewbNo}`,
-    );
-  }
-  const nextChallan: DeliveryChallanSnapshot = {
-    ...challan,
-    ewayBill: {
-      number: input.ewbNo,
-      generatedAt: Timestamp.fromDate(input.generatedAt),
-      validUntil: Timestamp.fromDate(input.validUntil),
-    },
+  const data = snap.data() as {
+    deliveryChallan?: DeliveryChallanSnapshot | null;
+    invoice?: { number: string; ewayBill?: { number: string } | null } | null;
   };
-  await ref.update({ deliveryChallan: nextChallan });
+  const challan = data.deliveryChallan;
+  const stampTs = {
+    number: input.ewbNo,
+    generatedAt: Timestamp.fromDate(input.generatedAt),
+    validUntil: Timestamp.fromDate(input.validUntil),
+  };
+  if (challan) {
+    const existing = challan.ewayBill?.number ?? null;
+    if (existing && existing === input.ewbNo) return;
+    if (existing && existing !== input.ewbNo) {
+      throw new DeliveryChallanError(
+        `Order ${input.orderId} challan already carries e-way bill ${existing}; refusing silent replacement with ${input.ewbNo}`,
+      );
+    }
+    const nextChallan: DeliveryChallanSnapshot = {
+      ...challan,
+      ewayBill: stampTs,
+    };
+    await ref.update({ deliveryChallan: nextChallan });
+    return;
+  }
+  // Marketplace orders don't carry a challan — the tax invoice IS the
+  // shipping document. Stamp the EWB on invoice.ewayBill instead so
+  // admin surfaces + PDF renderer can read it back. Audit 1.1.
+  const invoice = data.invoice;
+  if (!invoice) {
+    throw new DeliveryChallanError(
+      `Cannot stamp e-way bill — order ${input.orderId} has neither a challan nor an invoice yet`,
+    );
+  }
+  const existingInvoiceEwb = invoice.ewayBill?.number ?? null;
+  if (existingInvoiceEwb && existingInvoiceEwb === input.ewbNo) return;
+  if (existingInvoiceEwb && existingInvoiceEwb !== input.ewbNo) {
+    throw new DeliveryChallanError(
+      `Order ${input.orderId} invoice already carries e-way bill ${existingInvoiceEwb}; refusing silent replacement with ${input.ewbNo}`,
+    );
+  }
+  await ref.update({ "invoice.ewayBill": stampTs });
 }
 

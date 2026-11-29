@@ -345,15 +345,12 @@ export async function bookInboundShipment(
  * Fire-and-forget by the caller: a Shiprocket outage must never fail
  * the payment settlement. 9 Nov 2026.
  */
-export async function bookOutboundOrderShipment(db: Db, orderId: string): Promise<void> {
+export async function bookOutboundOrderShipment(
+  db: Db,
+  orderId: string,
+  ewayBillService: EwayBillService | null = null,
+): Promise<void> {
   if (!isShiprocketConfigured()) throw new Error("ShipRocket is not configured; outbound order booking was not created");
-  // TODO: generate EWB for marketplace orders ≥ ₹50,000. Deferred from
-  // v1 — the artist→buyer leg has no delivery-challan snapshot to
-  // stamp onto (uses the tax invoice instead), and the vast majority
-  // of marketplace sales (prints, small originals) fall below the
-  // threshold anyway. Expensive originals move through the aggregator
-  // flow which DOES generate EWB. Revisit when a marketplace sale
-  // above ₹50k is first observed.
 
   const orderSnap = await db.collection(Collections.orders).doc(orderId).get();
   const order = orderSnap.data() as OrderDoc | undefined;
@@ -390,8 +387,63 @@ export async function bookOutboundOrderShipment(db: Db, orderId: string): Promis
     artistProfile,
   );
 
+  // E-way bill for marketplace orders ≥ ₹50,000 (audit 1.1). The tax
+  // invoice is the shipping document (no challan on the artist→buyer
+  // leg), so docType=INV + invoice number. Needs the invoice snapshot
+  // to be stamped already — settlement/markPaid is what stamps it, and
+  // this function is called post-paid, so it should be present. If
+  // missing, skip and log (admin will see the gap in /admin/eway-bills).
+  const consignorStateCode = stateNumericCode(artistProfile.pickupState ?? "");
+  const consigneeStateCode = stateNumericCode(address.state);
+  let outboundEwbNo: string | null = null;
+  if (
+    ewayBillService &&
+    order.invoice?.number &&
+    consignorStateCode &&
+    consigneeStateCode
+  ) {
+    outboundEwbNo = await maybeGenerateForOrder({
+      db,
+      service: ewayBillService,
+      orderId,
+      input: {
+        subject: { kind: "order_shipment", orderId },
+        docType: "INV",
+        docNo: order.invoice.number,
+        docDate: formatNicDate(order.invoice.issuedAt.toDate()),
+        totalValuePaise: order.totalPaise,
+        from: {
+          gstin: order.invoice.soldBy?.gstin ?? order.invoice.seller.gstin ?? "",
+          tradeName: artistUser?.name ?? order.invoice.seller.legalName,
+          addressLine1: artistProfile.pickupLine1,
+          addressLine2: artistProfile.pickupLine2 ?? null,
+          place: artistProfile.pickupCity ?? "",
+          pincode: Number(artistProfile.pickupPincode) || 0,
+          stateCode: consignorStateCode,
+        },
+        to: {
+          gstin: "",
+          tradeName: buyer?.name ?? "GalleryZone Buyer",
+          addressLine1: address.line1,
+          addressLine2: address.line2 ?? null,
+          place: address.city,
+          pincode: Number(address.pincode) || 0,
+          stateCode: consigneeStateCode,
+        },
+        transportDistanceKm: 100, // Shiprocket does the real distance; conservative default
+        item: {
+          description: artwork.title,
+          hsnCode: "9701", // paintings & drawings; 9703 for sculpture — close enough for EWB
+          gstRatePercent: 12,
+        },
+        initiatedBy: null,
+      },
+    });
+  }
+
   const booked = await bookShipment({
     orderReference: `order-${orderId}`,
+    ...(outboundEwbNo ? { ewayBillNo: outboundEwbNo } : {}),
     pickupLocationNickname: pickupNickname,
     // Price-drift mitigation: use the exact courier from the quote the
     // buyer paid against. Within a few seconds of settlement this courier

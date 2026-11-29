@@ -8,6 +8,7 @@ import '../data/remote/remote_auth_repository.dart';
 import '../data/remote/remote_checkout_repository.dart';
 import '../data/remote/remote_content_repository.dart';
 import '../data/remote/remote_customer_repository.dart';
+import '../data/remote/offline_queued_nfc_repository.dart';
 import '../data/remote/remote_nfc_repository.dart';
 import '../data/remote/remote_ownership_repository.dart';
 import '../features/account/providers/account_providers.dart';
@@ -20,6 +21,8 @@ import '../features/content/providers/content_providers.dart';
 import '../features/marketplace/providers/marketplace_providers.dart';
 import '../features/nfc/providers/nfc_providers.dart';
 import '../features/ownership/providers/ownership_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'auth/token_manager.dart';
 import 'payments/payment_gateway.dart';
 
@@ -35,6 +38,7 @@ import 'payments/payment_gateway.dart';
 List<Override> remoteBackendOverrides(
   TokenManager tokens, {
   PaymentGateway gateway = const UnavailablePaymentGateway(),
+  SharedPreferences? nfcQueuePrefs,
 }) => [
   remoteBackendProvider.overrideWithValue(true),
   tokenManagerProvider.overrideWithValue(tokens),
@@ -68,7 +72,15 @@ List<Override> remoteBackendOverrides(
     (ref) => RemoteArtistRepository(ref.watch(apiClientProvider)),
   ),
   nfcRepositoryProvider.overrideWith(
-    (ref) => RemoteNfcRepository(ref.watch(apiClientProvider)),
+    (ref) {
+      final remote = RemoteNfcRepository(ref.watch(apiClientProvider));
+      if (nfcQueuePrefs == null) return remote;
+      // Wraps the remote so a locked tag's confirmLocked call survives
+      // "no signal in the gallery". Audit 10.1. The server treats
+      // confirmLocked as idempotent (same artwork+tag → same state)
+      // so retrying on reconnect is safe.
+      return OfflineQueuedNfcRepository(remote, nfcQueuePrefs);
+    },
   ),
   artistNetworkRepositoryProvider.overrideWith(
     (ref) => RemoteArtistNetworkRepository(ref.watch(apiClientProvider)),

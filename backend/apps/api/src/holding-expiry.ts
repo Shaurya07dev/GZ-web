@@ -122,7 +122,7 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
         } else if (doc.kind === "return") {
           await bookReturnShipment(this.db, doc.subjectId, this.ewayBill);
         } else if (doc.kind === "outbound_order") {
-          await bookOutboundOrderShipment(this.db, doc.subjectId);
+          await bookOutboundOrderShipment(this.db, doc.subjectId, this.ewayBill);
         } else if (doc.kind === "outbound_sale") {
           const saleSnap = await this.db
             .collection(Collections.aggregatorSales)

@@ -25,6 +25,7 @@ import { bookOutboundOrderShipment } from "./shiprocket-booking.ts";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { Emails } from "./mail/emails.ts";
+import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { DB } from "./db.module.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
@@ -45,6 +46,7 @@ export class AdminOrdersController {
     @Inject(DB) private readonly db: Db,
     private readonly emails: Emails,
     private readonly razorpay: Razorpay,
+    private readonly ewayBill: EwayBillService,
   ) {}
 
   /** Default page = 100 rows (audit 9.5). Admin can bump via ?limit=
@@ -244,7 +246,7 @@ export class AdminOrdersController {
 
     // 2. Shiprocket outbound booking
     try {
-      await bookOutboundOrderShipment(this.db, id);
+      await bookOutboundOrderShipment(this.db, id, this.ewayBill);
       const refreshed = await this.db.collection(Collections.orders).doc(id).get();
       const data = refreshed.data() as OrderDoc;
       results.shiprocket = `ok: stage=${data.shiprocketStage} awb=${data.shiprocketTrackingId} carrier=${data.shiprocketCarrier}`;

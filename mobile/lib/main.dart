@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/auth/firebase_rest_auth.dart';
 import 'core/auth/token_manager.dart';
@@ -51,8 +52,13 @@ Future<void> main() async {
     );
     await tokens.load();
     if (!tokens.hasSession) role = null;
+    final nfcQueuePrefs = await SharedPreferences.getInstance();
     overrides.addAll(
-      remoteBackendOverrides(tokens, gateway: const RazorpayGateway()),
+      remoteBackendOverrides(
+        tokens,
+        gateway: const RazorpayGateway(),
+        nfcQueuePrefs: nfcQueuePrefs,
+      ),
     );
   }
   runApp(

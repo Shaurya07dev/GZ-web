@@ -497,7 +497,18 @@ export interface ArtworkPhysical {
   packagingConfirmed: boolean;
 }
 
-/** Mirrors listing-projection.ts's ListingProjection (declared here to avoid an import cycle). */
+/** Mirrors listing-projection.ts's ListingProjection (declared here to avoid an import cycle).
+ *
+ *  NOTE (audit 8.4): `displayPricePaise` here is a DERIVED
+ *  DENORMALIZATION — the single source of truth is
+ *  artworks/{id}/pricing/data.artistPricePaise + the active
+ *  rate-config's platformMarkupPercent. refreshListing() is the
+ *  only writer; it recomputes from the SoT on every status / price
+ *  change. Readers that need the exact money a buyer will pay (order
+ *  creation, checkout settlement, aggregator finalize) MUST read
+ *  pricing/data directly — the listing field exists for marketplace
+ *  browsing (unauth reads that can't see the pricing subcollection)
+ *  and nothing else. */
 export interface ListingProjection {
   status: ArtworkStatus;
   onMarketplace: boolean;
@@ -832,6 +843,16 @@ export interface InvoiceSnapshot {
     code: string;
   };
   issuedAt: FirebaseFirestore.Timestamp;
+  /** E-way bill stamped on the invoice when the marketplace order
+   *  value is ≥ ₹50,000 and the shipment leg has no delivery challan
+   *  (artist→buyer uses the tax invoice as the shipping document).
+   *  Absent on sub-threshold orders and on orders written before the
+   *  invoice-EWB stamping path existed. Audit 1.1. */
+  ewayBill?: {
+    number: string;
+    generatedAt: FirebaseFirestore.Timestamp;
+    validUntil: FirebaseFirestore.Timestamp;
+  } | null;
 }
 
 export interface InvoiceCounterDoc {
