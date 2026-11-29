@@ -10,6 +10,7 @@
 import { Timestamp } from "firebase-admin/firestore";
 import {
   Collections,
+  findIndianState,
   getOrCreateArtistReturnDeliveryChallan,
   getOrCreateHoldingDeliveryChallan,
   type AddressDoc,
@@ -25,7 +26,7 @@ import {
 import { invoiceUrlForShiprocket } from "./invoices.controller.ts";
 import { challanUrlForShiprocket } from "./delivery-challans.controller.ts";
 import { bookShipment, isShiprocketConfigured, pickupNicknameFor, registerPickupLocation } from "./shiprocket.ts";
-import { EwayBillService, stateNumericCode } from "./eway-bill/eway-bill.ts";
+import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import {
   formatNicDate,
   maybeGenerateForHolding,
@@ -393,14 +394,17 @@ export async function bookOutboundOrderShipment(
   // to be stamped already — settlement/markPaid is what stamps it, and
   // this function is called post-paid, so it should be present. If
   // missing, skip and log (admin will see the gap in /admin/eway-bills).
-  const consignorStateCode = stateNumericCode(artistProfile.pickupState ?? "");
-  const consigneeStateCode = stateNumericCode(address.state);
+  // The EWB service expects the two-letter postal code (e.g. "TS"),
+  // not the NIC numeric code — `findIndianState` resolves either
+  // free-text state name or the two-letter code to the canonical meta.
+  const consignorStateMeta = findIndianState(artistProfile.pickupState ?? "");
+  const consigneeStateMeta = findIndianState(address.state);
   let outboundEwbNo: string | null = null;
   if (
     ewayBillService &&
     order.invoice?.number &&
-    consignorStateCode &&
-    consigneeStateCode
+    consignorStateMeta &&
+    consigneeStateMeta
   ) {
     outboundEwbNo = await maybeGenerateForOrder({
       db,
@@ -419,7 +423,7 @@ export async function bookOutboundOrderShipment(
           addressLine2: artistProfile.pickupLine2 ?? null,
           place: artistProfile.pickupCity ?? "",
           pincode: Number(artistProfile.pickupPincode) || 0,
-          stateCode: consignorStateCode,
+          stateCode: consignorStateMeta.code,
         },
         to: {
           gstin: "",
@@ -428,7 +432,7 @@ export async function bookOutboundOrderShipment(
           addressLine2: address.line2 ?? null,
           place: address.city,
           pincode: Number(address.pincode) || 0,
-          stateCode: consigneeStateCode,
+          stateCode: consigneeStateMeta.code,
         },
         transportDistanceKm: 100, // Shiprocket does the real distance; conservative default
         item: {
