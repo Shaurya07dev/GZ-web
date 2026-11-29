@@ -81,3 +81,22 @@ T.yourEmail(...))`; call it from the controller with `void this.emails.x(...).ca
 The key is the idempotency key. Resend drops a repeat of the same key within 24 hours
 and refuses the same key with different content, so anything that can legitimately
 happen twice needs a part that changes (see `again()` in `emails.ts`).
+
+## Payments — environment separation
+
+Razorpay keys are environment-identity: a prod key moves real money. Staging must
+never carry a prod key — the env guard checks `PAYMENTS_MODE=simulated` for local
+and demo but does NOT verify key identity, so a misconfigured staging deploy with
+a prod key would charge buyers for real. The rules:
+
+| Env | `PAYMENTS_MODE` | `RAZORPAY_KEY_ID` prefix |
+| --- | --- | --- |
+| local / emulator | `simulated` | `rzp_test_` (or unset) |
+| staging / UAT | `razorpay` | `rzp_test_` — Razorpay's test-mode keys, from the Razorpay Test Mode dashboard tab |
+| production | `razorpay` | `rzp_live_` — only ever used in the prod Railway service |
+
+Staging and prod have separate Razorpay accounts; test-mode and live keys are
+generated separately in the Razorpay dashboard. Before switching a staging deploy
+to `PAYMENTS_MODE=razorpay`, double-check that `RAZORPAY_KEY_ID` begins with
+`rzp_test_`. See `backend/packages/config/src/payments-mode.ts` for the runtime
+guard that refuses to boot on `simulated` + a live Firebase project (audit 1.9).

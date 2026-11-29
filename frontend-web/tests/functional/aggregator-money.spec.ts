@@ -105,6 +105,14 @@ async function open(page: Page, baseURL: string, stub: Stub = {}) {
   await json(page, '**/v1/me/profile', profile({ gstStatus: stub.gstStatus ?? 'approved' }));
   await json(page, '**/v1/aggregator/mou', mou(stub.mouSigned ?? true));
   await json(page, '**/v1/aggregator/inventory', { artworks: stub.inventory ?? [] });
+  // Audit 12.2 — this mock fakes a fat balance that the real ledger
+  // wouldn't carry. It's fine for exercising the reservation UI's
+  // number-rendering (what this file tests), but it does NOT prove the
+  // ledger actually credits the aggregator with that amount — a
+  // separate E2E test (audit 12.1, still open) hitting the real
+  // backend + emulator is the one that would catch "the ledger stayed
+  // empty." Leave the stub so these UI tests keep working, flag it so
+  // the gap isn't invisible.
   await json(page, '**/v1/aggregator/wallet', { accountType: 'aggregator_payable', balancePaise: 5_000_000, heldPaise: 0 });
   await json(page, '**/v1/aggregator/wallet/transactions', { transactions: [] });
   await json(page, '**/v1/aggregator/holdings', { holdings: stub.holdings ?? [] }, 'GET');

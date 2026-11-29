@@ -207,6 +207,23 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Uniqueness index — client reads would be an enumeration vector for
+    // email/phone/PAN (the doc id carries the scope). Explicit deny so a
+    // future widening of the catch-all cannot accidentally expose this.
+    // Audit 4.4.
+    match /uniqueIdentifiers/{identifierId} {
+      allow read, write: if false;
+    }
+
+    // Server-only session caches (Shiprocket token, EWB NIC session). Never
+    // readable by any client — admin SDK bypasses these rules anyway.
+    match /shiprocketSessions/{sessionId} {
+      allow read, write: if false;
+    }
+    match /ewayBillSessions/{sessionId} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

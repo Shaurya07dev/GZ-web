@@ -53,6 +53,20 @@ export async function setArtworkRarity(db: Firestore, artworkId: string, rarity:
   });
 }
 
+/**
+ * SOFT-DELETE ONLY (audit 8.3). Artwork docs must never be hard-deleted
+ * from Firestore — holdings, orders, settlements, and the delivery
+ * challan PDF all key off the doc. A hard delete turns those into
+ * "artwork missing" rows and (worse) makes the PDF renderer throw mid-
+ * generation. This helper is the ONLY supported way to take an artwork
+ * off the marketplace: it stamps a `returned` status event, which
+ * refreshListing flips `onMarketplace: false`, and leaves every
+ * downstream reference intact.
+ *
+ * Do not add `db.collection(Collections.artworks).doc(id).delete()`
+ * anywhere in app code — scripts that need to wipe test data must
+ * go through a flag-gated bulk helper, not an ad-hoc delete.
+ */
 export async function delistArtwork(db: Firestore, artworkId: string, adminId: string): Promise<void> {
   const eventSnap = await db.collection(artworkStatusEventsCol(artworkId)).orderBy("changedAt", "desc").limit(1).get();
   const current = (eventSnap.docs[0]?.data() as ArtworkStatusEventDoc | undefined)?.status ?? "draft";
