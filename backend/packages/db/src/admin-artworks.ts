@@ -181,7 +181,11 @@ async function bulkLookupArtworkTitles(db: Firestore, ids: readonly string[]): P
 
 /** "abcdef12…" — first 8 chars of a Firestore doc id, with an ellipsis so
  *  even the fallback reads as "an id, truncated for display" rather than a
- *  random run of characters. */
-function shortUid(id: string): string {
+ *  random run of characters. Null-safe — legacy audit rows sometimes carry
+ *  undefined entityId / adminId (e.g. system-initiated events from before
+ *  the field was required), and crashing the whole audit page on one bad
+ *  row is a worse UX than showing "(unknown)". */
+function shortUid(id: string | null | undefined): string {
+  if (!id || typeof id !== "string") return "(unknown)";
   return id.length <= 8 ? id : `${id.slice(0, 8)}…`;
 }
