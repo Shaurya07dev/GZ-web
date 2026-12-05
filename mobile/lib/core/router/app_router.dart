@@ -71,6 +71,7 @@ import '../../features/ownership/screens/transfer_accept_screen.dart';
 import '../../features/ownership/screens/transfer_pay_fee_screen.dart';
 import '../../features/splash/splash_screen.dart';
 import '../theme/app_theme.dart';
+import '../theme/backdrop/app_backdrop.dart';
 import 'web_paths.dart';
 
 /// Sections a signed-in role owns. Port of `proxy.ts`'s `GUARDED_PREFIXES`
@@ -116,10 +117,11 @@ String? redirectFor(Role? role, String location) {
 /// Arriving somewhere new rather than going deeper — the launch landing on
 /// sign-in, sign-in landing on a portal, signing out. These cross-fade with a
 /// slight settle; pushes within a section keep the platform's sideways slide.
-Page<void> _arrivalPage(GoRouterState state, Widget child) =>
+Page<void> _arrivalPage(GoRouterState state, Widget child, {bool shell = false}) =>
     CustomTransitionPage<void>(
       key: state.pageKey,
-      child: child,
+      // Portal shells get a plain ground; every page inside them brings its own background.
+      child: shell ? ShellGround(child: child) : BackdropPage(location: state.uri.path, child: child),
       transitionDuration: const Duration(milliseconds: 500),
       reverseTransitionDuration: AppMotion.medium,
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
@@ -343,6 +345,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state, navigationShell) => _arrivalPage(
           state,
           CustomerShell(navigationShell: navigationShell),
+          shell: true,
         ),
         branches: [
           StatefulShellBranch(
@@ -442,7 +445,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Dashboard branch so the shell stays visible.
       StatefulShellRoute.indexedStack(
         pageBuilder: (context, state, navigationShell) =>
-            _arrivalPage(state, ArtistShell(navigationShell: navigationShell)),
+            _arrivalPage(state, ArtistShell(navigationShell: navigationShell), shell: true),
         branches: [
           StatefulShellBranch(
             routes: [
@@ -557,6 +560,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state, navigationShell) => _arrivalPage(
           state,
           AggregatorShell(navigationShell: navigationShell),
+          shell: true,
         ),
         branches: [
           StatefulShellBranch(

@@ -115,8 +115,10 @@ export interface CoaPdfInput {
 export function coaFieldRows(input: CoaPdfInput): [number, string][] {
   // The catalogue stores category and medium as slugs ("oil-on-canvas"); a certificate reads them as a person
   // would write them ("Oil on canvas"). The app's certificate does the same.
-  const artFormBits: string[] = [humanize(input.category)];
-  if (input.artworkType) artFormBits.push(input.artworkType);
+  // The art form the artist chose, without its "Bihar: " region (the one short line has no room), else the category.
+  const type = (input.artworkType ?? "").trim();
+  const artForm = !type || type.toLowerCase() === "other" ? humanize(input.category) : type.replace(/^[^:]*:\s+/, "");
+  const artFormBits: string[] = [artForm];
   if (input.exclusive) artFormBits.push("Exclusive to GalleryZone");
   return [
     [FIELD_BASELINES.artistName, input.artistName],

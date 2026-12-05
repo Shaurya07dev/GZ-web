@@ -60,7 +60,7 @@ Widget _host(Widget child, {double width = 480}) => MaterialApp(
 
 void main() {
   group('the certificate\'s lines', () {
-    test('are the seven ruled values, the art form carrying its type and the exclusive mark', () {
+    test('are the seven ruled values, the art form the artist chose and the exclusive mark', () {
       final rows = coaFieldRows(
         const CoaPdfInput(
           artworkId: 'aw-1',
@@ -89,7 +89,7 @@ void main() {
       ]);
       expect(
         rows[2].$2,
-        'Painting · Rajasthan: Phad Painting · Exclusive to GalleryZone',
+        'Phad Painting · Exclusive to GalleryZone',
       );
       expect(rows[6].$2, 'GZ000004');
     });
@@ -236,7 +236,7 @@ void main() {
   });
 
   group('what the papers print for a piece', () {
-    test('the certificate leaves the regional tradition to the display card, as the website does', () {
+    test('the certificate prints the art form the artist chose (client, 5 Dec 2026), the card its region too', () {
       final artwork = fixtureArtwork(
         artworkType: 'Rajasthan: Phad Painting',
         exclusive: true,
@@ -244,7 +244,9 @@ void main() {
       final passport = fixturePassport();
 
       final certificate = coaInputFor(artwork, passport);
-      expect(coaFieldRows(certificate)[2].$2, 'Mixed media · Exclusive to GalleryZone');
+      expect(coaFieldRows(certificate)[2].$2, 'Phad Painting · Exclusive to GalleryZone');
+      // With no art form chosen, the category.
+      expect(coaFieldRows(coaInputFor(fixtureArtwork(), passport))[2].$2, 'Mixed media');
       // Read as a person writes them, not as the catalogue's slugs.
       expect(coaFieldRows(certificate)[3].$2, 'Oil on canvas');
       // The signature, number and date come from the passport, the record.

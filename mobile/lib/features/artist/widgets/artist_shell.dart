@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../assistant/assistant.dart';
+
 import '../../../core/adaptive.dart';
 import '../../../core/motion.dart';
 
@@ -70,13 +72,15 @@ class ArtistShell extends ConsumerWidget {
         // Uploading a new piece is the artist's primary action from any tab.
         // Material 3's endFloat location puts the FAB above the right of the
         // nav bar automatically — no manual positioning.
-        floatingActionButton: FloatingActionButton(
+        floatingActionButton: WithAssistant(
+          primary: FloatingActionButton(
           onPressed: () {
             HapticFeedback.selectionClick();
             context.push('/dashboard/artworks/upload');
           },
           tooltip: 'Upload a new artwork',
           child: const Icon(LucideIcons.plus),
+        ),
         ),
       );
     }

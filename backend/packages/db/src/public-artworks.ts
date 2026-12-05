@@ -33,6 +33,8 @@ export interface PublicArtworkView {
   medium: string;
   dimensions: string | null;
   yearCreated: number | null;
+  /** The art form the artist chose ("Bihar: Madhubani (Mithila) Painting"); the certificate prints it. */
+  artworkType: string | null;
   images: { url: string; thumbnailUrl: string | null; altText: string | null; sortOrder: number }[];
   displayPricePaise: number;
   insured: boolean;
@@ -93,6 +95,7 @@ async function toPublicView(
     medium: artwork.medium,
     dimensions: artwork.dimensions,
     yearCreated: artwork.yearCreated,
+    artworkType: artwork.artworkType ?? null,
     // Every photo when the projection carries them; the cover alone for a listing not yet rebuilt.
     images: listing.images?.length
       ? listing.images.map((image, i) => ({ url: image.url, thumbnailUrl: image.thumbnailUrl, altText: artwork.title, sortOrder: i }))

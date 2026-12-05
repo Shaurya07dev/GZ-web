@@ -158,6 +158,9 @@ flutter:
           style: italic
         - asset: assets/fonts/PlayfairDisplay-Bold.ttf
           weight: 700
+        # The display card's "FOR SALE" and wordmark (GalleryZone, 5 Dec 2026).
+        - asset: assets/fonts/PlayfairDisplay-Black.ttf
+          weight: 900
     # Metric-compatible with Times, the face the printed certificate's values
     # use, so the certificate on screen breaks and fits its lines exactly as the
     # PDF does, on every phone (Android has no Times of its own).
@@ -183,11 +186,19 @@ flutter_launcher_icons:
   ios: true
   remove_alpha_ios: true
   image_path: assets/icon/app_icon.png
+  # iOS 18 dark and tinted home-screen icons.
+  image_path_ios_dark_transparent: assets/icon/app_icon_ios_dark.png
+  image_path_ios_tinted_grayscale: assets/icon/app_icon_ios_tinted.png
   # Adaptive icon: Android composites foreground over background and masks the
-  # pair to whatever shape the launcher uses, so the background is a flat
-  # brand black rather than part of the artwork.
-  adaptive_icon_background: "#0B0A08"
+  # pair to whatever shape the launcher uses. Light by default: the mark is
+  # drawn for a light ground (its G is black). The dark version is the
+  # `-night` colour and foreground, written by generate_icons.py; Android 13+
+  # themed icons use the monochrome layer. The foreground is sized to the safe
+  # zone already, so no extra inset.
+  adaptive_icon_background: "#F3EFE9"
   adaptive_icon_foreground: assets/icon/app_icon_foreground.png
+  adaptive_icon_foreground_inset: 0
+  adaptive_icon_monochrome: assets/icon/app_icon_monochrome.png
   min_sdk_android: 21
 
 flutter_native_splash:

@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'backdrop/app_backdrop.dart';
+
 /// Brand tokens ported from `frontend-web/app/globals.css` (Tailwind v4
 /// CSS-first config — that file is the single source of truth, not this
 /// comment). Dark is the product's hard default (`next-themes` with
@@ -311,7 +313,10 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: scheme.surface,
+      // Every page paints its own background (core/theme/backdrop), so
+      // scaffolds stay clear and the page transitions carry it along.
+      scaffoldBackgroundColor: Colors.transparent,
+      pageTransitionsTheme: backdropPageTransitions,
       canvasColor: scheme.surface,
       textTheme: text,
       // A soft, round ripple. The default sparkle reads as noise on a calm,
@@ -338,7 +343,12 @@ class AppTheme {
       hoverColor: foreground.withValues(alpha: 0.03),
       dividerColor: scheme.outlineVariant,
       appBarTheme: AppBarThemeData(
-        backgroundColor: scheme.surface,
+        // Clear over the page background; solid again once content scrolls under it.
+        backgroundColor: WidgetStateColor.resolveWith(
+          (states) => states.contains(WidgetState.scrolledUnder)
+              ? scheme.surface.withValues(alpha: 0.96)
+              : Colors.transparent,
+        ),
         foregroundColor: foreground,
         elevation: 0,
         // Content sliding under the bar gets a hairline shadow, not a tint.
