@@ -15,7 +15,7 @@ export function AuthCrest() {
           the wrong places, so the letterspacing comes down and the line is
           allowed to balance across two rows on narrow screens. */}
       <span className="max-w-[15rem] text-[0.7rem] leading-relaxed tracking-[0.12em] text-balance text-muted-foreground">
-        Art, that Connects. Culture that inspires.
+        Art that connects, Culture that inspires.
       </span>
       <span className="mt-2 h-px w-10 bg-gold/60" />
     </div>

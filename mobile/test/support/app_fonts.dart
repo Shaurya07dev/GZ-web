@@ -22,6 +22,7 @@ Future<void> loadAppFonts() async {
       'PlayfairDisplay-SemiBold.ttf',
       'PlayfairDisplay-SemiBoldItalic.ttf',
       'PlayfairDisplay-Bold.ttf',
+      'PlayfairDisplay-Black.ttf',
     ],
     'Tinos': ['Tinos-Regular.ttf'],
   };

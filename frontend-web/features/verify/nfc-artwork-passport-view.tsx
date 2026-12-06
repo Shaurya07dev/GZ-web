@@ -305,7 +305,7 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
                   artworkId: artwork.id,
                   title: artwork.title,
                   description: artwork.description,
-                  artForm: labelize(artwork.category),
+                  artForm: labelize(artwork.artworkType || artwork.category),
                   medium: labelize(artwork.medium),
                   size: artwork.dimensions ?? "—",
                   artworkCode: passport?.productCode || artwork.id,

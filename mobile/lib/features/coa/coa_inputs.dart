@@ -18,10 +18,7 @@ CoaPdfInput coaInputFor(
   title: artwork.title,
   artistName: artwork.artistName,
   category: humanize(artwork.category),
-  // The regional tradition ("Rajasthan: Phad Painting") is not on the
-  // certificate, as it is not on the website's: the Art Form line is one short
-  // ruled line, and the tradition would be cut off it. The display card, which
-  // has the room, carries it.
+  artworkType: artwork.artworkType,
   exclusive: artwork.exclusive,
   artistSignatureDataUrl: passport?.artistSignatureDataUrl,
   medium: humanize(artwork.medium),

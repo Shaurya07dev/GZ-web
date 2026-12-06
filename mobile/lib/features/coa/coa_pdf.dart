@@ -71,13 +71,13 @@ const coaTemplateAsset = 'assets/coa/coa-template.png';
 /// the certificate on screen so the two can never disagree about what a field
 /// says.
 ///
-/// The ART FORM line carries the category and, when known, the regional
-/// tradition, with the "Exclusive to GalleryZone" marker after them.
+/// The ART FORM line carries the art form the artist chose ("Madhubani
+/// (Mithila) Painting", without its "Bihar: " region, which the one short line
+/// has no room for), else the category, with the "Exclusive to GalleryZone"
+/// marker after it.
 List<(double, String)> coaFieldRows(CoaPdfInput input) {
-  final type = input.artworkType?.trim() ?? '';
   final artForm = [
-    input.category,
-    if (type.isNotEmpty) type,
+    coaArtForm(input.artworkType, input.category),
     if (input.exclusive) 'Exclusive to GalleryZone',
   ].join(' · ');
   final year = input.yearCreated;
@@ -94,6 +94,15 @@ List<(double, String)> coaFieldRows(CoaPdfInput input) {
       (input.productCode ?? '').isEmpty ? input.artworkId : input.productCode!,
     ),
   ];
+}
+
+/// The art form named by [artworkType] ("Bihar: Madhubani (Mithila) Painting"
+/// -> "Madhubani (Mithila) Painting"), or [category] when there is none.
+String coaArtForm(String? artworkType, String category) {
+  final type = (artworkType ?? '').trim();
+  if (type.isEmpty || type.toLowerCase() == 'other') return category;
+  final colon = type.indexOf(': ');
+  return colon < 0 ? type : type.substring(colon + 2).trim();
 }
 
 /// "31 October 2026", or a dash for a date that isn't one.
@@ -189,10 +198,7 @@ Future<Uint8List> coaQrPng(String url, {int size = 1024}) async {
 /// The digital Certificate of Authenticity as a PDF: the designed artwork with
 /// every value on it, ready to print. [compress] exists so a test can read the
 /// text back out.
-Future<Uint8List> buildCoaPdf(
-  CoaPdfInput input, {
-  bool compress = true,
-}) async {
+Future<Uint8List> buildCoaPdf(CoaPdfInput input, {bool compress = true}) async {
   final template = pw.MemoryImage(
     (await rootBundle.load(coaTemplateAsset)).buffer.asUint8List(),
   );
@@ -258,8 +264,7 @@ Future<Uint8List> buildCoaPdf(
               font,
               coaDatePt,
               dateText,
-              coaDateCenterX * coaPtPerPx -
-                  widthAt(dateText, coaDatePt) / 2,
+              coaDateCenterX * coaPtPerPx - widthAt(dateText, coaDatePt) / 2,
               fromTop(coaDateBaseline),
             );
 
@@ -274,8 +279,7 @@ Future<Uint8List> buildCoaPdf(
                 font,
                 coaCertNoPt,
                 number,
-                coaDateCenterX * coaPtPerPx -
-                    widthAt(number, coaCertNoPt) / 2,
+                coaDateCenterX * coaPtPerPx - widthAt(number, coaCertNoPt) / 2,
                 fromTop(coaCertNoBaseline),
               );
             }

@@ -153,6 +153,7 @@ class DisplayCard extends StatelessWidget {
                           maxLines: 1,
                           style: TextStyle(
                             fontFamily: 'Playfair Display',
+                            fontWeight: FontWeight.w900,
                             fontSize: 5.4 * u,
                             height: 1,
                             letterSpacing: -0.01 * 5.4 * u,
@@ -173,7 +174,7 @@ class DisplayCard extends StatelessWidget {
                         ),
                         SizedBox(height: 0.8 * u),
                         Text(
-                          'art that connects, culture that inspires',
+                          'Art that connects, Culture that inspires.',
                           textAlign: TextAlign.center,
                           maxLines: 1,
                           style: TextStyle(
@@ -355,47 +356,28 @@ class _CardFramePainter extends CustomPainter {
   bool shouldRepaint(_CardFramePainter oldDelegate) => false;
 }
 
-/// "FOR SALE" in the design's heaviest weight. The bundled Inter stops at Bold,
-/// so the letters are thickened with a thin stroke of the same red.
+/// "FOR SALE" in Playfair Display Black, the card's display face (GalleryZone,
+/// 5 Dec 2026).
 class _ForSale extends StatelessWidget {
   const _ForSale({required this.size});
 
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    TextStyle style(Paint? paint) => TextStyle(
-      fontFamily: 'Inter',
-      fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => Text(
+    'FOR SALE',
+    semanticsLabel: 'For sale',
+    maxLines: 1,
+    softWrap: false,
+    style: TextStyle(
+      fontFamily: 'Playfair Display',
+      fontWeight: FontWeight.w900,
       fontSize: size,
       height: 1,
-      letterSpacing: -0.02 * size,
-      color: paint == null ? _red : null,
-      foreground: paint,
-    );
-    return Semantics(
-      label: 'For sale',
-      child: ExcludeSemantics(
-        child: Stack(
-          children: [
-            Text('FOR SALE', maxLines: 1, softWrap: false, style: style(null)),
-            Text(
-              'FOR SALE',
-              maxLines: 1,
-              softWrap: false,
-              style: style(
-                Paint()
-                  ..color = _red
-                  ..style = PaintingStyle.stroke
-                  ..strokeWidth = size * 0.05
-                  ..strokeJoin = StrokeJoin.miter,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+      letterSpacing: -0.01 * size,
+      color: _red,
+    ),
+  );
 }
 
 /// One detail on the card: a black disc with its icon, the value, and a dotted

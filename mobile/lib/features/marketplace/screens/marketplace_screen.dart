@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../assistant/assistant.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -269,6 +270,8 @@ class _MarketplaceScreenState extends ConsumerState<MarketplaceScreen> {
           ),
         ],
       ),
+      // Inside a portal the shell carries the help button; a visitor gets it here.
+      floatingActionButton: widget.inShell ? null : const AssistantButton(),
       body: RefreshIndicator.adaptive(
         onRefresh: _refresh,
         child: NotificationListener<ScrollNotification>(
