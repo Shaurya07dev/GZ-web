@@ -98,14 +98,22 @@ const STYLE_BLOCK = style(`
   body{margin:0;padding:0;-webkit-text-size-adjust:100%;}
   table{border-collapse:collapse;}
   img{border:0;display:block;}
-  /* Logo swap. Two variants ship:
-       .logo-for-dark-bg — the WHITE logo, visible by default when the
-         top band renders as our dark colour (#0B0A08).
-       .logo-for-light-bg — the BLACK logo, shown only in dark mode
-         where the band is explicitly flipped to light so the mark
-         keeps contrast when the email client auto-recolours things.
-     Rule: band colour + logo colour must always be opposites. */
-  .logo-for-light-bg{display:none;}
+  /* Logo rendering: Previously we tried to flip the brand band to white
+     in dark mode and swap in a dark-ink logo. Two problems:
+       1. Gmail on Android aggressively auto-recolours email content in
+          dark mode and sometimes ignores our @media prefers-color-scheme
+          overrides, leaving the band as its auto-inverted colour while
+          the logo stays the dark-mode variant — so the logo blends into
+          its own background and vanishes (user-reported, 6 Dec 2026).
+       2. A pure white band against a dark email body looks jarring even
+          when the swap DOES work.
+     Fix: keep the band dark (#0B0A08) in BOTH modes, always show the
+     white logo. Pure-black band + gold/white mark is high-contrast on
+     any background the client renders behind it, no client-specific
+     CSS gymnastics required. The .logo-for-light-bg class is kept as
+     display:none so legacy renderers that load both images don't show
+     two logos stacked. */
+  .logo-for-light-bg{display:none!important;}
   @media (max-width:620px){
     .wrap{width:100%!important;}
     .pad{padding-left:22px!important;padding-right:22px!important;}
@@ -119,12 +127,10 @@ const STYLE_BLOCK = style(`
     .tx{color:${COLOR.dark.ink}!important;}
     .mu{color:${COLOR.dark.muted}!important;}
     .lk{color:${COLOR.dark.link}!important;}
-    /* Flip the brand band to a WHITE pane in dark mode, and swap in
-       the black logo. Pair has strong contrast either way: dark-band
-       + white-logo (light mode) or white-band + black-logo (dark). */
-    .band{background-color:#FFFFFF!important;background:#FFFFFF!important;}
-    .logo-for-dark-bg{display:none!important;}
-    .logo-for-light-bg{display:block!important;}
+    /* Band stays dark in dark mode — the white logo keeps contrast
+       on the dark pane regardless of how the client has recoloured
+       the surrounding body. */
+    .band{background-color:${COLOR.band}!important;background:${COLOR.band}!important;}
   }
 `);
 
