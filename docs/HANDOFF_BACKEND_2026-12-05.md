@@ -38,6 +38,6 @@ display card: "Bihar: Madhubani (Mithila) Painting" as it is                    
 
 None of the following needs any backend work:
 
-- the display card's new font (Playfair Display Black for "FOR SALE" and "Galleryzone") and the capital "A" in "Art that connects, culture that inspires";
+- the display card's new font (Playfair Display Black for "FOR SALE" and "Galleryzone") and the tagline "Art that connects, Culture that inspires.";
 - the backgrounds, launcher icon, opening quote, sunrays and the Google button;
 - the help assistant. It is a demo that answers from a fixed FAQ list in the app and makes no network calls. If it is to become a real AI assistant later, that will need a backend endpoint, which has not been designed yet.

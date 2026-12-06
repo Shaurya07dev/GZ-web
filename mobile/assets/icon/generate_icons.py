@@ -29,7 +29,7 @@ Requires Pillow.
 
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 STONE = (243, 239, 233)  # AppColors.lightBackground
 BLACK = (11, 10, 8)  # AppColors.darkBackground
@@ -45,7 +45,10 @@ def _ink(r: int, g: int, b: int) -> float | None:
     """How much a grey pixel is ink (black 1 → white 0), or None for gold."""
     hi, lo = max(r, g, b), min(r, g, b)
     # Gold is bright and saturated; near-black with a warm cast is still ink.
-    if hi >= 90 and (hi - lo) / hi >= 0.3:
+    # The Z's shine is pale but still warm (red well above blue): without the
+    # second test it counted as faint ink and cut a black band through the Z
+    # on the dark icon and the splash (client, 6 Dec 2026).
+    if (hi >= 90 and (hi - lo) / hi >= 0.3) or (r >= 110 and r - b >= 18):
         return None
     return 1 - (0.299 * r + 0.587 * g + 0.114 * b) / 255
 
@@ -57,6 +60,21 @@ def mark(variant: str, box=None) -> Image.Image:
     source = Image.open(SOURCE).convert("RGBA")
     px = source.load()
     w, h = source.size
+    # The Z's brightest glint is near white and reads as faint ink pixel by
+    # pixel, and the old white-ground keying left it part see-through (grey on
+    # a dark ground). Closing the gold's outline (grow, then shrink) covers
+    # it: gaps inside the Z fill in, its outer edge stays where it was. Inside
+    # that edge the metal is made fully opaque again.
+    gold = Image.new("L", (w, h))
+    gp = gold.load()
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a >= 24 and _ink(r, g, b) is None:
+                gp[x, y] = 255
+    closed = gold.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9))
+    solid = closed.filter(ImageFilter.MinFilter(5)).load()
+    gold = closed.load()
     for y in range(h):
         for x in range(w):
             r, g, b, a = px[x, y]
@@ -65,9 +83,12 @@ def mark(variant: str, box=None) -> Image.Image:
             if a < 24:
                 px[x, y] = (0, 0, 0, 0)
                 continue
+            if solid[x, y]:
+                a = 255
+                px[x, y] = (r, g, b, a)
             if variant == "light":
                 continue
-            ink = _ink(r, g, b)
+            ink = None if gold[x, y] else _ink(r, g, b)
             if variant == "dark":
                 if ink is not None:
                     px[x, y] = (*CREAM, round(a * ink))

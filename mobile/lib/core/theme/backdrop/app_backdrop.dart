@@ -72,7 +72,7 @@ AppBackdrop backdropFor(String location, {DateTime? today}) {
     return AppBackdrop.facets;
   }
   // Read: the story pages, the shelf, the wishlist and help.
-  const read = ['/about', '/blogs', '/art-supplies', '/account/wishlist', '/account/support', '/dashboard/support', '/aggregator/support'];
+  const read = ['/about', '/blogs', '/art-supplies', '/account/wishlist', '/account/support', '/dashboard/support', '/aggregator/dashboard/support'];
   if (read.any(under)) return AppBackdrop.molten;
   // Browse: the artists, over a calm middle.
   if (under('/artists')) return AppBackdrop.silk;

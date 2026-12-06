@@ -28,7 +28,7 @@ export function AuthLayoutPanel() {
         {/* Tagline — always visible right under the logo */}
         <div>
           <p className="font-display text-2xl font-medium italic text-sidebar-foreground/90">
-            Art, that Connects.{" "}
+            Art that connects,{" "}
             <span className="text-gold-bright not-italic">
               Culture that inspires.
             </span>

@@ -174,7 +174,7 @@ class DisplayCard extends StatelessWidget {
                         ),
                         SizedBox(height: 0.8 * u),
                         Text(
-                          'Art that connects, culture that inspires',
+                          'Art that connects, Culture that inspires.',
                           textAlign: TextAlign.center,
                           maxLines: 1,
                           style: TextStyle(

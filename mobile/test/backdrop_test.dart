@@ -30,6 +30,8 @@ void main() {
       expect(backdropFor('/blogs'), AppBackdrop.molten);
       expect(backdropFor('/about'), AppBackdrop.molten);
       expect(backdropFor('/account/support'), AppBackdrop.molten);
+      expect(backdropFor('/dashboard/support'), AppBackdrop.molten);
+      expect(backdropFor('/aggregator/dashboard/support'), AppBackdrop.molten);
       expect(backdropFor('/account/orders'), AppBackdrop.marbling);
       expect(backdropFor('/dashboard/sales'), AppBackdrop.marbling);
       expect(backdropFor('/aggregator/inventory'), AppBackdrop.marbling);

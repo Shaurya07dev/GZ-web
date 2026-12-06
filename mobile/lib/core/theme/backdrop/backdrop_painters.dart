@@ -105,20 +105,22 @@ void paintSunburstLight(Canvas canvas, Size size, BackdropPalette p) {
     );
   }
 
-  // Every ray is one unbroken line from the innermost ring out past the screen
-  // edge, so the rays meet the rings and none stops short mid-screen.
-  final hub = r0 * 0.42;
+  // Every ray is one unbroken line from the last ring band (between the two
+  // outer semicircles) out past the screen edge. The inner rings stay clear,
+  // so it reads as a sun, not a tunnel, and the band's lines are the rays
+  // themselves, so they always line up (client, 6 Dec 2026). Widths alternate
+  // outward from the centre, mirror-symmetric.
   for (var i = 0; i < n; i++) {
     final th = ang(i), hl = gauss((th - up) / 0.22);
     final col = hl > 0.35 ? p.glow : p.gold;
     final alpha = math.min(1.0, p.a(0.3, 0.26) + hl * p.a(0.45, 0.5));
     final dir = Offset(math.cos(th), math.sin(th));
     canvas.drawLine(
-      o + dir * hub,
+      o + dir * (r0 * 0.9),
       o + dir * reach,
       Paint()
         ..shader = ui.Gradient.radial(o, reach, [_c(col, alpha), _c(col, alpha), _c(col, alpha * 0.35)], [0, r0 / reach, 1])
-        ..strokeWidth = i.isOdd ? 0.7 : 1.0
+        ..strokeWidth = math.min(i, n - 1 - i).isOdd ? 0.7 : 1.0
         ..strokeCap = StrokeCap.butt,
     );
   }

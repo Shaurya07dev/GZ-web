@@ -66,7 +66,7 @@ class AuthCrest extends StatelessWidget {
               color: theme.colorScheme.onSurface.withValues(alpha: 0.9),
             ),
             children: [
-              const TextSpan(text: 'Art, that Connects. '),
+              const TextSpan(text: 'Art that connects, '),
               TextSpan(
                 text: 'Culture that inspires.',
                 style: TextStyle(
