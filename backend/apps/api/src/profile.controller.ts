@@ -54,6 +54,15 @@ const patchSchema = z
     // "PO Box 12345" style; the per-country regex lives in profiles.ts.
     pickupPincode: nullableText(12),
     pickupCountry: nullableText(2),
+    // Aadhaar masked tail (e.g. "XXXX XXXX 1234") — used by the
+    // aggregator profile's "Submit for review" flow. Artists' Aadhaar
+    // goes through DigiLocker instead; aggregators are a direct
+    // admin-review path. When a non-null masked value arrives we also
+    // bump aadhaarStatus to "submitted" so the admin KYC queue sees
+    // the row. Audit 2026-12-07 — found during pre-launch testing that
+    // the aggregator UI said "Submitted for review" but Firestore
+    // still read "not_submitted" because this field was never wired.
+    aadhaarMasked: nullableText(32),
     tourCompleted: z
       .object({ tour: z.enum(["customer", "artist", "aggregator", "admin"]), version: z.number().int().min(1).max(1000) })
       .strict()

@@ -87,6 +87,11 @@ export const aggregatorProfileService = {
     if (patch.ifsc !== undefined) body.ifsc = patch.ifsc || null;
     if (patch.bankAccountNumber !== undefined) body.bankAccountNumber = patch.bankAccountNumber || null;
     if (patch.coordinatorDesignation !== undefined) body.headline = patch.coordinatorDesignation || null;
+    // Aggregator identity submit — map aadhaarMasked through to the
+    // backend so the KYC queue picks it up. Pre-launch bug: this field
+    // was built into the form but never wired into the PATCH body, so
+    // "Submitted for review" was a client-side lie.
+    if (patch.aadhaarMasked !== undefined) body.aadhaarMasked = patch.aadhaarMasked;
     const p = await profileApi.update(body);
     return toView(p, await mouService.get("aggregator"));
   },

@@ -86,6 +86,9 @@ export type OwnProfilePatch = Partial<{
   pickupState: string | null;
   pickupPincode: string | null;
   pickupCountry: string | null;
+  /** Aadhaar masked tail — aggregator submit-for-review path. Server
+   *  also bumps aadhaarStatus → "submitted" on first set. */
+  aadhaarMasked: string | null;
   tourCompleted: { tour: "customer" | "artist" | "aggregator" | "admin"; version: number };
 }>;
 

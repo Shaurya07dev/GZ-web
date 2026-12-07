@@ -108,6 +108,11 @@ export interface ProfilePatch {
   pickupState?: string | null | undefined;
   pickupPincode?: string | null | undefined;
   pickupCountry?: string | null | undefined;
+  /** Aadhaar masked tail (aggregator direct-submit path). A non-null
+   *  value here also bumps aadhaarStatus → "submitted" so the admin
+   *  KYC queue picks it up. Artists use DigiLocker instead — this
+   *  field is only exposed on the aggregator form. */
+  aadhaarMasked?: string | null | undefined;
   tourCompleted?: { tour: TourId; version: number } | undefined;
 }
 
@@ -171,6 +176,22 @@ export async function updateOwnProfile(db: Firestore, uid: string, patch: Profil
     // (bank account + IFSC) together. Keep rejection notes intact so the
     // artist can see why their last attempt was refused.
     if (ifsc !== current.ifsc) set("payoutStatus", ifsc ? "submitted" : "not_submitted");
+  }
+  if (patch.aadhaarMasked !== undefined) {
+    // Aggregator direct-submit path (artists use DigiLocker instead).
+    // Accept the masked tail as-is from the client ("XXXX XXXX 1234")
+    // and bump aadhaarStatus → "submitted" so the row shows up in the
+    // admin /moderation/kyc queue. Only bump the status when going
+    // from "not_submitted" to populated — don't revert an already-
+    // approved aadhaar if the user re-enters the field.
+    const masked = clean(patch.aadhaarMasked)?.slice(0, 32) ?? null;
+    set("aadhaarMasked", masked);
+    if (masked && (current.aadhaarStatus ?? "not_submitted") === "not_submitted") {
+      set("aadhaarStatus", "submitted");
+    } else if (!masked && current.aadhaarStatus === "submitted") {
+      // Cleared before an admin reviewed it — revert the queue entry.
+      set("aadhaarStatus", "not_submitted");
+    }
   }
   if (patch.pickupCountry !== undefined) {
     const country = clean(patch.pickupCountry)?.toUpperCase() ?? null;
