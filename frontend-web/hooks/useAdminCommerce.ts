@@ -121,8 +121,10 @@ export function useAdminFinishRevivedOrderMutation(orderId: string) {
 export function useAdminAdvanceOrderStatusMutation(orderId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (to: OrderStatus) =>
-      adminService.advanceOrderStatus(orderId, to),
+    mutationFn: (arg: OrderStatus | { to: OrderStatus; force?: boolean }) =>
+      typeof arg === "string"
+        ? adminService.advanceOrderStatus(orderId, arg)
+        : adminService.advanceOrderStatus(orderId, arg.to, { force: arg.force }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-order", orderId] });
       queryClient.invalidateQueries({ queryKey: ["admin-orders"] });

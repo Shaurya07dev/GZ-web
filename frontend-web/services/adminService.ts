@@ -425,8 +425,17 @@ export const adminService = {
    * status email on success. 8 Nov 2026 — endpoint existed but nothing
    * on the web called it, so dispatch was invisible to buyers.
    */
-  advanceOrderStatus: async (orderId: string, to: OrderStatus) => {
-    await http.patch(`/v1/admin/orders/${encodeURIComponent(orderId)}/status`, { to });
+  /** Opt-in `force=true` is needed when advancing to `delivered` while
+   *  Shiprocket's own tracker hasn't reported delivery. Backend 409s
+   *  with code `shiprocket_not_delivered` if the admin tries to mark
+   *  delivered without force — the UI pops a confirmation, then
+   *  re-sends with force:true if the admin says they've verified
+   *  physical arrival out of band. */
+  advanceOrderStatus: async (orderId: string, to: OrderStatus, opts: { force?: boolean } = {}) => {
+    await http.patch(`/v1/admin/orders/${encodeURIComponent(orderId)}/status`, {
+      to,
+      ...(opts.force ? { force: true } : {}),
+    });
   },
 
   /**

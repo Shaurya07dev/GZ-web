@@ -93,17 +93,44 @@ export function AdminOrderActions({
         <div className="mt-3 flex flex-wrap gap-2">
           {next && (
             <Button
-              onClick={() =>
+              onClick={() => {
+                // Delivered-guard: backend refuses the first attempt
+                // unless Shiprocket also reports delivered. We let the
+                // first call go through; if it comes back with code
+                // shiprocket_not_delivered we ask admin for an
+                // explicit confirmation + retry with force:true.
                 advance.mutate(next, {
                   onSuccess: () => toast.success(`Order ${advanceLabel(next).toLowerCase()}`),
-                  onError: (error) =>
-                    toast.error(
-                      error instanceof Error
-                        ? error.message
-                        : "Could not advance status",
-                    ),
-                })
-              }
+                  onError: (error) => {
+                    const message = error instanceof Error ? error.message : String(error);
+                    const isShiprocketGuard =
+                      message.includes("shiprocket_not_delivered") ||
+                      message.toLowerCase().includes("shiprocket has not confirmed");
+                    if (next === "delivered" && isShiprocketGuard) {
+                      const confirmed = window.confirm(
+                        [
+                          "Shiprocket has not reported this parcel as delivered yet.",
+                          "",
+                          "Only mark the order delivered if you've confirmed the piece physically reached the buyer (phoned them, got a photo, picked up in person, etc.).",
+                          "",
+                          "Click OK to mark delivered anyway. Cancel to go back.",
+                        ].join("\n"),
+                      );
+                      if (!confirmed) return;
+                      advance.mutate(
+                        { to: "delivered", force: true },
+                        {
+                          onSuccess: () => toast.success("Order marked delivered (manual confirmation)"),
+                          onError: (err) =>
+                            toast.error(err instanceof Error ? err.message : "Could not advance status"),
+                        },
+                      );
+                      return;
+                    }
+                    toast.error(message || "Could not advance status");
+                  },
+                });
+              }}
               disabled={advance.isPending}
             >
               {advance.isPending && <Loader2 className="size-4 animate-spin" />}

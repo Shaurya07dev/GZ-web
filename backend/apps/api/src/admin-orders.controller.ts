@@ -30,7 +30,19 @@ import { DB } from "./db.module.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
-const statusPatchSchema = z.object({ to: z.enum([...orderStatusValues]) }).strict();
+const statusPatchSchema = z
+  .object({
+    to: z.enum([...orderStatusValues]),
+    /** Opt-in override for advancing to `delivered` when Shiprocket's
+     *  own tracker is NOT reporting the parcel as delivered. Without
+     *  this flag the admin-orders controller refuses the patch — it
+     *  stops an accidental "Mark delivered" click from flipping an
+     *  order that's actually still in transit (observed on order
+     *  fZSH5H5jc16HmhJOx9p0 which went to status=delivered while
+     *  Shiprocket stage stayed in_transit with no trackingId). */
+    force: z.boolean().optional(),
+  })
+  .strict();
 type StatusPatchBody = z.infer<typeof statusPatchSchema>;
 
 const refundSchema = z
@@ -73,6 +85,29 @@ export class AdminOrdersController {
   @Roles("admin")
   @Patch("orders/:id/status")
   async advanceStatus(@Param("id") id: string, @Body(new ZodValidationPipe(statusPatchSchema)) body: StatusPatchBody) {
+    // Delivered-without-courier-confirmation guard. Marking an order
+    // delivered while Shiprocket still shows in_transit (or worse: no
+    // trackingId at all) is almost always a misclick — the parcel is
+    // still at the courier. Refuse unless admin explicitly passed
+    // `force: true` (meaning "I verified physical delivery out of
+    // band"). The UI pops a confirmation dialog that sets force=true
+    // when the admin ticks "I've confirmed delivery personally."
+    if (body.to === "delivered" && !body.force) {
+      const current = await this.db.collection(Collections.orders).doc(id).get();
+      const existing = current.data() as { shiprocketStage?: string | null; shiprocketTrackingId?: string | null } | undefined;
+      const courierSaysDelivered = existing?.shiprocketStage === "delivered";
+      if (!courierSaysDelivered) {
+        const stageLabel = existing?.shiprocketStage ?? "not booked";
+        const trackingLabel = existing?.shiprocketTrackingId ? `AWB ${existing.shiprocketTrackingId}` : "no AWB recorded";
+        throw new ConflictException({
+          type: "about:blank",
+          title: "Shiprocket has not confirmed delivery",
+          status: 409,
+          code: "shiprocket_not_delivered",
+          detail: `Shiprocket stage: ${stageLabel} (${trackingLabel}). If the parcel really did arrive, tick "I've confirmed delivery personally" and try again.`,
+        });
+      }
+    }
     await advanceOrderStatus(this.db, id, body.to);
     // Until now a buyer heard nothing between paying and the parcel arriving.
     // Read back rather than trust the patch: the order carries who to tell,
