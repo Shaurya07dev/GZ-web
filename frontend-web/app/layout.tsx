@@ -25,6 +25,14 @@ export const metadata: Metadata = {
   title: "GalleryZone | Your Art Deserves an Identity",
   description:
     "A trusted digital ecosystem for original artwork, artists and collectors.",
+  // Google Search Console site verification — required for Play Console's
+  // "verify organization's website" step so Android apps can publish under
+  // the Galleryzone Private Limited organisation. Next.js renders this as
+  // <meta name="google-site-verification" content="..."> in <head>. Leave
+  // in place indefinitely; removing it reverts the site to unverified.
+  verification: {
+    google: "DVlXQRsXlVbnxCkfVAPHl6LIwJmLvNrhW4rQHdBxogA",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
