@@ -15,9 +15,23 @@ import {
   useAdminUser,
 } from "@/hooks/useAdminCommerce";
 import { useArtwork } from "@/hooks/useArtwork";
-import { Lock } from "lucide-react";
+import { Download, Lock } from "lucide-react";
 import { formatINR } from "@/lib/utils";
 import type { OrderStatus } from "@/types/order";
+
+/** Statuses at or after `paid` — the invoice is stamped when payment
+ *  captures, so the PDF is only downloadable from `paid` onwards.
+ *  `cancelled` is included because a cancellation AFTER payment still
+ *  leaves the invoice valid for records (refund is a separate credit
+ *  note). `pending` is not — no invoice exists yet. */
+const INVOICE_AVAILABLE_FROM: readonly OrderStatus[] = [
+  "paid",
+  "confirmed",
+  "packed",
+  "transit",
+  "delivered",
+  "cancelled",
+];
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
   pending: "Order placed",
@@ -224,6 +238,24 @@ export default function AdminOrderDetailPage(
                 </dd>
               </div>
             </dl>
+            {/* Tax invoice is stamped at payment capture, so the PDF
+             *  is only available once the order has reached `paid` or
+             *  later. For pending orders we show why it's missing. */}
+            {INVOICE_AVAILABLE_FROM.includes(order.status) ? (
+              <a
+                href={`/v1/orders/${order.id}/invoice.pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-gold-bright/40 bg-gold-bright/10 px-3 py-2 text-sm font-medium text-gold-bright transition-colors hover:bg-gold-bright/20"
+              >
+                <Download className="size-4" />
+                Download tax invoice (PDF)
+              </a>
+            ) : (
+              <p className="mt-4 text-xs text-muted-foreground">
+                Tax invoice becomes downloadable after payment captures.
+              </p>
+            )}
           </section>
 
           <section className="rounded-xl border border-border bg-card p-5">
