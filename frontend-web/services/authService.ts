@@ -36,6 +36,11 @@ export interface CurrentUser {
   name: string;
   email: string;
   phone: string | null;
+  /** True once the stored phone has been confirmed via WhatsApp OTP.
+   *  False when the user typed a number but never completed OTP
+   *  (e.g. signup skipped it because WhatsApp was down). The Profile →
+   *  Phone section uses this to show a "Verify now" affordance. */
+  phoneVerified: boolean;
   roleGrants: string[];
   /** The signed-in account's profile photo; null until they upload one. */
   photoUrl: string | null;

@@ -201,6 +201,11 @@ export interface CurrentUser {
   name: string;
   email: string;
   phone: string | null;
+  /** True when markPhoneVerified has stamped phoneVerifiedAt on the user
+   *  doc. False/undefined means the stored phone (if any) was typed in
+   *  but never confirmed via WhatsApp OTP — the UI uses this to show a
+   *  "Verify now" affordance in Profile → Phone. */
+  phoneVerified: boolean;
   roleGrants: string[];
   /** The caller's uploaded profile photo, served from the API's bucket
    *  proxy. Null until they upload one. Lives on users/{uid}/profile/data
@@ -226,6 +231,7 @@ export async function getCurrentUser(db: Firestore, uid: string, { touchLogin = 
     name: user.name,
     email: user.email,
     phone: user.phone ?? null,
+    phoneVerified: Boolean(user.phoneVerifiedAt),
     roleGrants: user.roleGrants ?? [],
     photoUrl: profile?.profileImageUrl ?? null,
   };

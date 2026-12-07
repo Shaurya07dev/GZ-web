@@ -25,6 +25,7 @@ import {
   type NotificationPreferences,
 } from "@/hooks/useNotificationPreferences";
 import type { CustomerProfile } from "@/types/customer";
+import { VerifyPhoneSection } from "@/features/auth/components/verify-phone-section";
 
 // Deliberately small, per the spec (§4): name/email/phone only. No password
 // change (there's no real auth session to change a password against in
@@ -166,6 +167,18 @@ export default function AccountSettingsPage() {
             </div>
           </form>
         )}
+      </div>
+
+      <div className="max-w-lg">
+        <h2 className="font-display text-xl font-semibold text-foreground">
+          Phone verification
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Confirm your mobile so OTPs and order updates reach you on WhatsApp.
+        </p>
+        <div className="mt-4">
+          <VerifyPhoneSection />
+        </div>
       </div>
 
       <NotificationPreferencesCard />
