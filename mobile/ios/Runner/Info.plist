@@ -58,6 +58,25 @@
 		     export compliance on every upload. -->
 		<key>ITSAppUsesNonExemptEncryption</key>
 		<false/>
+		<!-- Google Sign-In URL scheme. Required so Safari / the Google
+		     sign-in SDK can redirect back to the app after the OAuth
+		     consent screen. Value is REVERSED_CLIENT_ID from
+		     GoogleService-Info.plist. Without this, tapping "Continue
+		     with Google" on an iPhone silently fails or crashes.
+		     Handoff doc 2026-12-05 §2. -->
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLName</key>
+				<string>com.galleryzone.app.google-signin</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>com.googleusercontent.apps.558316713525-hr9p7cnd1ljv74h6edt0jgo13tot66af</string>
+				</array>
+			</dict>
+		</array>
 		<key>NFCReaderUsageDescription</key>
 		<string>GalleryZone uses NFC to write and lock the tag on your artwork, so a collector can scan it and see its record.</string>
 		<key>UIApplicationSupportsIndirectInputEvents</key>

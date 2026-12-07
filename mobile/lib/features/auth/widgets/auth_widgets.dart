@@ -1,3 +1,6 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -580,6 +583,17 @@ class _SocialAuthRowState extends ConsumerState<SocialAuthRow> {
     // is exactly the fake-UI pattern the client flagged.
     final remote = ref.watch(remoteBackendProvider);
     if (!remote) return const SizedBox.shrink();
+
+    // Apple App Review Guideline 4.8: an app that offers Google sign-in on
+    // iOS MUST also offer Sign in with Apple (or equivalent that keeps the
+    // email private). Email+password alone doesn't qualify when another
+    // third-party provider is on offer. Until Apple Sign-In is wired
+    // (needs the capability on the Apple Developer account + Firebase
+    // Apple provider + backend accepting the Apple identity), hiding
+    // Google on iOS is the only way to pass the Apple review. Android +
+    // web are unaffected. Handoff doc 2026-12-05 §2 App Store, 2.
+    final isIOS = !kIsWeb && Platform.isIOS;
+    if (isIOS) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     return Column(
