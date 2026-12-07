@@ -70,13 +70,13 @@ void main() {
       expect(locationOf(router), LoginScreen.path);
     });
 
-    testWidgets('there is nothing to tap: a tap does not cut it short', (
+    testWidgets('a tap skips the opening (client, 5 Dec 2026)', (
       tester,
     ) async {
       final router = await pumpSplash(tester, null);
       await tester.tapAt(tester.getCenter(find.byType(SplashScreen)));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(locationOf(router), SplashScreen.path);
+      await tester.pumpAndSettle();
+      expect(locationOf(router), isNot(SplashScreen.path));
     });
 
     testWidgets('with animations off it holds briefly, then opens', (

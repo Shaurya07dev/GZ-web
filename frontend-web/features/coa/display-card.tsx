@@ -160,16 +160,16 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
       {/* Brand */}
       <Image src="/brand/gz-logo.png" alt="GalleryZone" width={822} height={560} priority style={abs({ left: u(2.4), top: u(-0.9), width: u(17.4) })} />
       <div style={abs({ left: u(21.4), top: u(2.6), width: u(36) })}>
-        <p className="font-display leading-none" style={{ fontSize: u(5.4), letterSpacing: "-0.01em" }}>Galleryzone</p>
+        <p className="font-display font-black leading-none" style={{ fontSize: u(5.4), letterSpacing: "-0.01em" }}>Galleryzone</p>
         <div className="flex items-center" style={{ gap: u(0.8), margin: `${u(0.7)} 0 ${u(0.8)}` }}>
           <span className="flex-1" style={{ height: u(0.2), background: GOLD }} />
           <span style={{ width: u(0.9), height: u(0.9), background: GOLD, transform: "rotate(45deg)" }} />
           <span className="flex-1" style={{ height: u(0.2), background: GOLD }} />
         </div>
-        <p className="font-display text-center italic leading-none" style={{ fontSize: u(2.05) }}>art that connects, culture that inspires</p>
+        <p className="font-display text-center italic leading-none" style={{ fontSize: u(2.05) }}>Art that connects, Culture that inspires.</p>
       </div>
 
-      <p className="font-black leading-none" style={abs({ left: u(3.2), top: u(12.6), fontSize: u(10.8), color: "#d70000", letterSpacing: "-0.02em" })}>
+      <p className="font-display font-black leading-none" style={abs({ left: u(3.2), top: u(12.6), fontSize: u(10.8), color: "#d70000", letterSpacing: "-0.01em" })}>
         FOR SALE
       </p>
 

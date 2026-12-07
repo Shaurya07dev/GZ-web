@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../assistant/assistant.dart';
+
 import '../../../core/adaptive.dart';
 import '../../../core/motion.dart';
 
@@ -78,13 +80,15 @@ class AggregatorShell extends ConsumerWidget {
             destinations: const [...aggregatorDestinations, profileDestination],
           ),
         ),
-        floatingActionButton: FloatingActionButton(
+        floatingActionButton: WithAssistant(
+          primary: FloatingActionButton(
           onPressed: () {
             HapticFeedback.selectionClick();
             context.go('/aggregator/browse');
           },
           tooltip: 'Browse inventory',
           child: const Icon(LucideIcons.search),
+        ),
         ),
       );
     }

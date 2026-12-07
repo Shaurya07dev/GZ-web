@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../assistant/assistant.dart';
+
 import '../../../core/adaptive.dart';
 import '../../../core/motion.dart';
 
@@ -83,13 +85,15 @@ class CustomerShell extends ConsumerWidget {
           destinations: shellDestinations,
         ),
         // Search the marketplace from any tab.
-        floatingActionButton: FloatingActionButton(
+        floatingActionButton: WithAssistant(
+          primary: FloatingActionButton(
           onPressed: () {
             HapticFeedback.selectionClick();
             context.push('/marketplace');
           },
           tooltip: 'Search the marketplace',
           child: const Icon(LucideIcons.search),
+        ),
         ),
       );
     }

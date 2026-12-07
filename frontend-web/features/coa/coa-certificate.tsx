@@ -145,6 +145,7 @@ export function ArtworkCertificate({
     coaIssueDate: passport?.coaIssuedAt ?? "",
     ownerName: passport?.owner.displayName ?? "",
     exclusive: artwork.exclusive,
+    artworkType: artworkType ?? artwork.artworkType ?? null,
   };
 
   const tabs: [PaperTab, string][] = [["certificate", "Certificate"], ["card", "Display card"]];

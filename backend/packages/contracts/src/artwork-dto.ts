@@ -17,6 +17,8 @@ export interface CustomerArtworkDto {
   medium: string;
   dimensions: string | null;
   yearCreated: number | null;
+  /** The art form the artist chose; the certificate's Art Form line prints it. */
+  artworkType?: string | null;
   images: { url: string; thumbnailUrl: string | null; altText: string | null; sortOrder: number }[];
   /** GST-inclusive, what the customer actually pays before delivery. */
   displayPricePaise: number;

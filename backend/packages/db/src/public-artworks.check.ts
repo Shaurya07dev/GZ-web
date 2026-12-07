@@ -17,6 +17,7 @@ const piece = (over: Partial<PublicArtworkView>): PublicArtworkView => ({
   medium: "Oil",
   dimensions: null,
   yearCreated: 2024,
+  artworkType: null,
   images: [],
   displayPricePaise: 100_00,
   insured: false,
