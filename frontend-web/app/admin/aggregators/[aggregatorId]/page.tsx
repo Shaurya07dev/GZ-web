@@ -7,6 +7,7 @@ import { AdminPageHeader } from "@/features/admin/admin-page-header";
 import { UserDetailHeader } from "@/features/admin/people/user-detail-header";
 import { AdminStatusBadge } from "@/features/admin/admin-status-badge";
 import { useAdminAggregatorPortfolio } from "@/hooks/useAdminUsers";
+import { AlertCircle, CheckCircle2, ExternalLink } from "lucide-react";
 
 import { formatINR } from "@/lib/utils";
 
@@ -44,6 +45,42 @@ function AdminAggregatorDetailBody({ aggregatorId }: { aggregatorId: string }) {
       />
 
       <UserDetailHeader user={user} />
+
+      {/* Compliance jump-off. Full KYC / GST / Payout approvals live in
+       *  dedicated queues (one admin can rip through 50 pending approvals
+       *  there without opening each profile). This card surfaces each
+       *  queue's status for THIS specific aggregator so from here the
+       *  admin can jump straight to whichever still needs action. */}
+      <section className="rounded-xl border border-border bg-card p-5">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="font-display text-base font-semibold text-foreground">
+            Compliance & payouts
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Approvals live in dedicated queues — jump straight to this user's row.
+          </p>
+        </div>
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <ComplianceRow
+            label="GST"
+            value={user.gstin ?? null}
+            status={user.gstStatus ?? null}
+            href="/admin/moderation/gst"
+          />
+          <ComplianceRow
+            label="KYC (PAN / Aadhaar)"
+            value={user.pan ?? null}
+            status={user.kycStatus ?? null}
+            href="/admin/moderation/kyc"
+          />
+          <ComplianceRow
+            label="Payout bank"
+            value={user.bankAccountMasked ?? null}
+            status={user.payoutStatus ?? null}
+            href="/admin/moderation/payouts"
+          />
+        </ul>
+      </section>
 
       {/* grid-cols-1 below sm isn't decorative — see app/admin/page.tsx's
           identical comment: an implicit grid track sizes to its widest
@@ -118,6 +155,63 @@ function AdminAggregatorDetailBody({ aggregatorId }: { aggregatorId: string }) {
         )}
       </section>
     </div>
+  );
+}
+
+function ComplianceRow({
+  label,
+  value,
+  status,
+  href,
+}: {
+  label: string;
+  value: string | null;
+  status: string | null;
+  href: string;
+}) {
+  // Normalise across 3 different enum shapes (KYC: pending/approved/rejected;
+  // GST: pending/verified/rejected; Payout: not_submitted/submitted/approved/rejected)
+  const normalised = (status ?? "not_submitted").toLowerCase();
+  const approved = normalised === "approved" || normalised === "verified";
+  const rejected = normalised === "rejected";
+  const needsReview =
+    normalised === "submitted" || normalised === "pending" || normalised === "pending_review";
+
+  const StatusIcon = approved ? CheckCircle2 : AlertCircle;
+  const statusColor = approved
+    ? "text-emerald-500"
+    : rejected
+    ? "text-destructive"
+    : "text-amber-500";
+  const statusLabel = approved
+    ? "Approved"
+    : rejected
+    ? "Rejected"
+    : needsReview
+    ? "Needs review"
+    : "Not submitted";
+
+  return (
+    <li>
+      <Link
+        href={href}
+        className="flex h-full items-start justify-between gap-2 rounded-lg border border-border bg-background/60 p-3 transition-colors hover:border-gold/40 hover:bg-accent/40"
+      >
+        <div className="min-w-0">
+          <p className="text-xs font-medium tracking-[0.04em] text-muted-foreground uppercase">
+            {label}
+          </p>
+          <p className="mt-1 truncate font-mono text-sm text-foreground">
+            {value ?? "—"}
+          </p>
+          <p className={`mt-1 flex items-center gap-1 text-xs ${statusColor}`}>
+            <StatusIcon className="size-3.5" />
+            {statusLabel}
+          </p>
+        </div>
+        <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" />
+      </Link>
+    </li>
   );
 }
 
