@@ -53,6 +53,11 @@ function advanceLabel(next: OrderStatus): string {
 const canRefund = (s: OrderStatus) =>
   s === "paid" || s === "confirmed" || s === "packed";
 
+// "Cancel" only makes sense on orders that haven't been paid yet.
+// Once money has moved, use "Refund order" instead — that goes through
+// Razorpay and logs a refund, which cancel-from-pending doesn't.
+const canCancelPending = (s: OrderStatus) => s === "pending";
+
 // "Finish revived" only makes sense on paid orders — it runs settlement,
 // Shiprocket booking, and buyer+artist notifications that normally fire
 // automatically from markOrderPaid, but may have been skipped when an
@@ -82,7 +87,7 @@ export function AdminOrderActions({
   const finishRevived = useAdminFinishRevivedOrderMutation(orderId);
   const next = nextStatus(status);
 
-  if (!next && !canRefund(status) && !canFinishRevived(status)) return null;
+  if (!next && !canRefund(status) && !canFinishRevived(status) && !canCancelPending(status)) return null;
 
   return (
     <>
@@ -145,6 +150,35 @@ export function AdminOrderActions({
             >
               {refund.isPending && <Loader2 className="size-4 animate-spin" />}
               Refund order
+            </Button>
+          )}
+          {canCancelPending(status) && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                const confirmed = window.confirm(
+                  [
+                    "Cancel this pending order?",
+                    "",
+                    "The order was created but never paid. Cancelling frees the artwork back onto the marketplace and marks the order cancelled.",
+                    "",
+                    "This is NOT a refund — if money captured, close this dialog and use Refund order instead.",
+                  ].join("\n"),
+                );
+                if (!confirmed) return;
+                advance.mutate("cancelled", {
+                  onSuccess: () => toast.success("Pending order cancelled"),
+                  onError: (error) =>
+                    toast.error(
+                      error instanceof Error ? error.message : "Could not cancel order",
+                    ),
+                });
+              }}
+              disabled={advance.isPending}
+              title="Marks an unpaid order as cancelled. Does NOT refund (there's nothing to refund)."
+            >
+              {advance.isPending && <Loader2 className="size-4 animate-spin" />}
+              Cancel pending order
             </Button>
           )}
           {canFinishRevived(status) && (
