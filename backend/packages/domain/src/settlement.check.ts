@@ -108,15 +108,17 @@ assert.equal(iterations, 7000);
     tdsApplies: false,
   });
   // ₹1,57,500 with GST is ₹1,50,000 before it; less the ₹1,00,000 artist price, the markup is ₹50,000 and 20% of it is ₹10,000.
-  // Wallet: ₹20,000 in, ₹10,000 held, ₹10,000 released, ₹10,000 commission = ₹30,000.
-  assert.deepEqual(balances([...topupPostings, ...held, ...sold]), { wallet: 3_000_000, held: 0 }, "sold: the hold comes back and the commission is added");
+  // AD1 part 2 (8 Dec 2026): 2% of displayPrice (₹3,150) is deducted
+  // from the aggregator's slab, so commission is ₹6,850, not ₹10,000.
+  // Wallet: ₹20,000 topup + ₹10,000 hold released + ₹6,850 commission = ₹26,850.
+  assert.deepEqual(balances([...topupPostings, ...held, ...sold]), { wallet: 2_685_000, held: 0 }, "sold: the hold comes back and the (post-convenience) commission is added");
 
   // A cash sale is deposited from the wallet within two days: the aggregator adds the cash, then pays it in.
   const cashIn = walletTopupPostings({ aggregatorId: "agg-1", amountPaise: 15_750_000 });
   const remitted = cashRemittanceFromWalletPostings({ aggregatorId: "agg-1", amountPaise: 15_750_000 });
   assert.equal(sum(remitted), 0);
-  assert.deepEqual(balances([...topupPostings, ...held, ...sold, ...cashIn]), { wallet: 18_750_000, held: 0 }, "the cash the aggregator adds shows in the wallet");
-  assert.deepEqual(balances([...topupPostings, ...held, ...sold, ...cashIn, ...remitted]), { wallet: 3_000_000, held: 0 }, "paying it in leaves the wallet as it was before the sale's cash");
+  assert.deepEqual(balances([...topupPostings, ...held, ...sold, ...cashIn]), { wallet: 18_435_000, held: 0 }, "the cash the aggregator adds shows in the wallet");
+  assert.deepEqual(balances([...topupPostings, ...held, ...sold, ...cashIn, ...remitted]), { wallet: 2_685_000, held: 0 }, "paying it in leaves the wallet as it was before the sale's cash");
 }
 
 console.log(`packages/domain/settlement.ts: ${iterations} balanced-ledger checks passed across 1000 random sequences`);

@@ -82,8 +82,27 @@ export interface PricingRates {
    * (2% + GST) is added in both cases" — i.e. in direct customer sales and
    * in aggregator-assisted sales. Default 2%; admin can tune if Razorpay
    * changes the rate.
+   *
+   * Client reversal 8 Dec 2026 ("flip" ask): seed value is 0 — marketplace
+   * customer no longer pays this line. The field stays in the schema so an
+   * admin can re-enable it for a specific run if needed.
    */
   customerConvenienceRate: number;
+  /**
+   * Platform-service fee charged to the AGGREGATOR on aggregator-channel
+   * sales. Deducted from the commission `aggregatorCommissionOf` would
+   * otherwise return, so the aggregator's wallet credit shrinks by this
+   * fraction × displayPrice; the buyer sees no change, the artist sees
+   * no change. The pool it comes out of is the markup GalleryZone already
+   * owns (post-artist-settlement) — if the fee would push commission
+   * negative (uncommon, only at very low markups), it floors at 0 and
+   * platform_revenue absorbs only what was available.
+   *
+   * Companion to customerConvenienceRate: the 2% "convenience" ask moved
+   * from the marketplace buyer onto the aggregator here, so the two never
+   * apply to the same sale.
+   */
+  aggregatorConvenienceRate: number;
   /** One-off charge when an NFC tag is issued for a piece (+ service GST). */
   nfcTagChargePaise: number;
   /** Artist subscription, per billing period (+ service GST). */
@@ -171,6 +190,7 @@ export const DEFAULT_RATE_SEED: PricingRates = {
   // commission) -- that lives outside the buyer's visible price, so the
   // walk-in customer still just pays the display tag.
   customerConvenienceRate: 0,
+  aggregatorConvenienceRate: 0.02,
   nfcTagChargePaise: 10_000, // ₹100
   subscriptionFeePaise: 120_000, // ₹1,200
   deliveryChargePaise: 250_000, // ₹2,500
@@ -491,7 +511,15 @@ export function artistSettlementOf(
   };
 }
 
-/** Aggregator MOU §8. Both prices compared before GST. */
+/** Aggregator MOU §8. Both prices compared before GST.
+ *
+ *  AD1 part 2, 8 Dec 2026: the 2% platform-service fee that the client
+ *  moved off the marketplace buyer comes out of the aggregator's take
+ *  here. `aggregatorConvenienceRate × displayPrice` is subtracted from
+ *  the slab commission before rounding; if the subtraction would take
+ *  the commission negative (only possible at very low markups) the
+ *  result floors at 0 and platform_revenue absorbs just what was
+ *  available. Buyer and artist are unaffected. */
 export function aggregatorCommissionOf(
   displayPrice: number,
   artistPrice: number,
@@ -503,7 +531,9 @@ export function aggregatorCommissionOf(
 ): number {
   const markup = Math.max(0, exGst(displayPrice, rates) - artistPrice);
   const rate = commissionRate ?? rates.aggregatorCommissionRate;
-  return Math.round(markup * rate);
+  const slabCommission = markup * rate;
+  const convenienceFee = displayPrice * (rates.aggregatorConvenienceRate ?? 0);
+  return Math.max(0, Math.round(slabCommission - convenienceFee));
 }
 
 /**

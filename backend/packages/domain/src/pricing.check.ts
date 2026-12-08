@@ -179,12 +179,18 @@ const R = (rupees: number) => Math.round(rupees * 100);
   assert.equal(commissionAsService.totalPaise, R(5_900));
 }
 
-// --- Aggregator commission (MOU §8) ----------------------------------------
+// --- Aggregator commission (MOU §8 + AD1 part 2, 8 Dec 2026) ---------------
+// Slab commission used to go straight to the aggregator: 20% x (150,000 -
+// 100,000) = 10,000. The 2% platform-service fee now moves off the
+// marketplace buyer and lands here: aggregatorConvenienceRate x displayPrice
+// = 2% x 157,500 = 3,150 is deducted from the aggregator's slab, so they
+// keep 6,850 instead of 10,000. Platform_revenue absorbs the extra 3,150
+// automatically because it's the sale's residual leg.
 {
   const artistPrice = R(100_000);
   const display = R(157_500);
-  assert.equal(aggregatorCommissionOf(display, artistPrice, rates), R(10_000), "20% x (150,000 - 100,000)");
-  assert.equal(aggregatorCommissionOf(displayPriceOfHelper(R(90_000), rates), artistPrice, rates), 0, "never negative");
+  assert.equal(aggregatorCommissionOf(display, artistPrice, rates), R(6_850), "20% * 50,000 - 2% * 157,500");
+  assert.equal(aggregatorCommissionOf(displayPriceOfHelper(R(90_000), rates), artistPrice, rates), 0, "floors at 0 when the convenience fee would push commission negative");
 }
 
 // --- Aggregator incentive tier (MOU 2026.3 §9.4) ---------------------------
@@ -222,7 +228,7 @@ function displayPriceOfHelper(preTax: number, r: typeof rates): number {
 {
   assert.equal(exGst(R(157_500), rates) - R(100_000), R(50_000), "GST base excludes markup only, not commission math");
   const commission = aggregatorCommissionOf(R(157_500), R(100_000), rates);
-  assert.equal(commission, R(10_000), "commission is untaxed: exactly 20% of 50,000");
+  assert.equal(commission, R(6_850), "commission is untaxed: slab 10,000 minus 2% convenience fee 3,150");
   const settlement = artistSettlementOf(R(100_000), "aggregator", rates);
   assert.ok(!("gst" in settlement), "the artist is never charged the 5% artwork GST — only 18% on services");
 }

@@ -57,6 +57,14 @@ export const AGGREGATOR_ADVANCE_RATE = 0.05;
 /** Aggregator MOU §8 — 20% of (selling price − artist price). */
 export const AGGREGATOR_COMMISSION_RATE = 0.2;
 
+/** Platform-service fee on aggregator sales (AD1 part 2, 8 Dec 2026).
+ *  Deducted from the slab commission the aggregator would otherwise
+ *  keep -- walk-in buyer sees no change, artist sees no change, only
+ *  the aggregator's take shrinks. Companion to the removed 2% customer
+ *  convenience fee on the marketplace side: the "2% convenience" moved
+ *  from the marketplace buyer onto the aggregator here. */
+export const AGGREGATOR_CONVENIENCE_RATE = 0.02;
+
 // Deducted from the artist's settlement on aggregator sales only. Confirmed by
 // the client (25 Aug): "in the marketplace we pay 100% of the artist quoted
 // price" — marketplace sales take nothing off.
@@ -268,7 +276,9 @@ export function aggregatorCommissionOf(
   artistPrice: number,
 ): number {
   const markup = Math.max(0, exGst(displayPrice) - artistPrice);
-  return Math.round(markup * AGGREGATOR_COMMISSION_RATE);
+  const slab = markup * AGGREGATOR_COMMISSION_RATE;
+  const convenience = displayPrice * AGGREGATOR_CONVENIENCE_RATE;
+  return Math.max(0, Math.round(slab - convenience));
 }
 
 /**
@@ -289,7 +299,9 @@ export function aggregatorTermsAt({
 }) {
   const displayPrice = Math.round(sellingPrice * (1 + gstRate));
   const markup = Math.max(0, sellingPrice - artistPrice);
-  const commission = Math.round(markup * AGGREGATOR_COMMISSION_RATE);
+  const slabCommission = markup * AGGREGATOR_COMMISSION_RATE;
+  const convenience = displayPrice * AGGREGATOR_CONVENIENCE_RATE;
+  const commission = Math.max(0, Math.round(slabCommission - convenience));
   return { displayPrice, gst: displayPrice - sellingPrice, markup, commission, galleryZoneShare: markup - commission };
 }
 
