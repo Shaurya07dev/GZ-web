@@ -26,6 +26,7 @@ import {
 } from "@/hooks/useNotificationPreferences";
 import type { CustomerProfile } from "@/types/customer";
 import { VerifyPhoneSection } from "@/features/auth/components/verify-phone-section";
+import { DeleteAccountCard } from "@/features/account-deletion/delete-account-card";
 
 // Deliberately small, per the spec (§4): name/email/phone only. No password
 // change (there's no real auth session to change a password against in
@@ -182,6 +183,8 @@ export default function AccountSettingsPage() {
       </div>
 
       <NotificationPreferencesCard />
+
+      <DeleteAccountCard />
     </div>
   );
 }

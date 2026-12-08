@@ -5,6 +5,7 @@ import {
   useAggregatorSettings,
   useUpdateAggregatorSettingsMutation,
 } from "@/hooks/useAggregatorSettings";
+import { DeleteAccountCard } from "@/features/account-deletion/delete-account-card";
 
 const NOTIFICATION_TOGGLES = [
   { key: "notifyNewAssignment" as const, label: "New artwork assigned or reserved" },
@@ -56,6 +57,8 @@ export function AggregatorSettingsView() {
           ))}
         </div>
       </div>
+
+      <DeleteAccountCard />
     </div>
   );
 }

@@ -69,7 +69,7 @@ export class RolesGuard implements CanActivate {
     if (!userSnap.exists) throw problem(HttpStatus.UNAUTHORIZED, "No account record for this token", "unauthorized");
     const user = userSnap.data() as UserDoc;
 
-    if (user.status === "suspended" || user.status === "blocked") {
+    if (user.status === "suspended" || user.status === "blocked" || user.status === "deleted") {
       throw problem(HttpStatus.FORBIDDEN, `Account is ${user.status}`, "account_" + user.status);
     }
 

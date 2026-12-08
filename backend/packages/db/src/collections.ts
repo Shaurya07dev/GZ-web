@@ -39,7 +39,7 @@ import type {
 export const userRoleValues = ["artist", "aggregator", "customer", "admin"] as const;
 export type UserRole = (typeof userRoleValues)[number];
 
-export const userStatusValues = ["pending", "active", "suspended", "blocked"] as const;
+export const userStatusValues = ["pending", "active", "suspended", "blocked", "deleted"] as const;
 export type UserStatus = (typeof userStatusValues)[number];
 
 export type RoleGrant = "platform_admin" | "finance_admin" | "moderation_admin";

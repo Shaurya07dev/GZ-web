@@ -175,6 +175,11 @@ const NAV_GROUPS: AdminNavGroup[] = [
         href: "/admin/moderation/deactivations",
         icon: UserMinus,
       },
+      {
+        label: "Account Deletions",
+        href: "/admin/account-deletions",
+        icon: UserMinus,
+      },
     ],
   },
   {

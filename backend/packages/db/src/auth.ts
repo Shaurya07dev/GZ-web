@@ -262,6 +262,16 @@ export async function setPassword(uid: string, password: string): Promise<void> 
   await authService().updateUser(uid, { password });
 }
 
+// Invalidates every refresh token the user holds, so any currently
+// signed-in session needs to re-authenticate. Used by account-deletion
+// approval so the scrubbed account can't continue to be used.
+export async function revokeUserSessions(uid: string): Promise<void> {
+  await authService().revokeRefreshTokens(uid);
+  // Flip Firebase's own disabled flag so password/OAuth re-login also
+  // bounces, not just token refresh.
+  await authService().updateUser(uid, { disabled: true }).catch(() => {});
+}
+
 /**
  * Marks `users/{uid}.emailVerifiedAt` so the app knows the OTP step is done.
  * We also flip Firebase's own `emailVerified` so other places that read it
