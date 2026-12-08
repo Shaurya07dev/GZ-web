@@ -121,9 +121,19 @@ export class InvoicesController {
         artworkTitle,
       });
 
+      // Overlay the CURRENT env seller onto the snapshot at render time.
+      // The seller is GalleryZone's own identity (legal name, GSTIN,
+      // address) — it is a company-wide constant, not a per-order
+      // snapshot. Freezing it meant that an invoice stamped when
+      // INVOICE_SELLER_STATE_CODE was mis-set in Railway (Karnataka
+      // placeholder on a Telangana GSTIN) kept showing wrong data even
+      // after the env was corrected. Everything else about the invoice
+      // (number, date, buyer, lines, tax split) stays frozen.
+      const invoiceForRender = { ...invoice, seller: this.env.invoiceSeller };
+
       const pdf = await renderInvoicePdf({
         order: { ...order, id },
-        invoice,
+        invoice: invoiceForRender,
         artworkTitle,
       });
 
@@ -201,9 +211,11 @@ export class InvoicesController {
         seller: this.env.invoiceSeller,
         artworkTitle,
       });
+      // Same seller-overlay rationale as the authenticated handler above.
+      const invoiceForRender = { ...invoice, seller: this.env.invoiceSeller };
       const pdf = await renderInvoicePdf({
         order: { ...order, id },
-        invoice,
+        invoice: invoiceForRender,
         artworkTitle,
       });
       res.setHeader(

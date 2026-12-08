@@ -191,6 +191,22 @@ function publicKeyOf(value: string | undefined): string | null {
   return pem;
 }
 
+// Numeric state code → 2-letter postal abbreviation. The first two digits
+// of a GSTIN ARE the state's numeric code (SGST/CGST assessment lives at
+// the state level), so pairing a Telangana GSTIN with a Karnataka state
+// code on the invoice is a GST-law violation — the buyer's accountant
+// will reject it and their ITC claim silently fails. checkProdReadiness
+// enforces GSTIN-vs-state-code consistency against this map.
+const GSTIN_STATE_CODE_TO_LETTER: Record<string, string> = {
+  "01": "JK", "02": "HP", "03": "PB", "04": "CH", "05": "UK", "06": "HR",
+  "07": "DL", "08": "RJ", "09": "UP", "10": "BR", "11": "SK", "12": "AR",
+  "13": "NL", "14": "MN", "15": "MZ", "16": "TR", "17": "ML", "18": "AS",
+  "19": "WB", "20": "JH", "21": "OR", "22": "CT", "23": "MP", "24": "GJ",
+  "25": "DD", "26": "DN", "27": "MH", "29": "KA", "30": "GA", "31": "LD",
+  "32": "KL", "33": "TN", "34": "PY", "35": "AN", "36": "TS", "37": "AD",
+  "38": "LA", "97": "OT",
+};
+
 const NODE_ENVS: readonly AppEnv["nodeEnv"][] = ["development", "staging", "production", "test"];
 
 function nodeEnvOf(value: string | undefined): AppEnv["nodeEnv"] {
@@ -267,6 +283,25 @@ function assertProductionReady(env: AppEnv, source: NodeJS.ProcessEnv): void {
   if (!env.invoiceSeller.gstin) missing.push("INVOICE_SELLER_GSTIN (every tax invoice must carry it)");
   if (!env.invoiceSeller.cin) missing.push("INVOICE_SELLER_CIN (Companies Act requires it on every invoice)");
 
+  // GSTIN's first two digits ARE the state code (e.g. 36 → Telangana).
+  // If the Railway env has INVOICE_SELLER_STATE_CODE drifting from that,
+  // every invoice we stamp mixes a Karnataka state code with a Telangana
+  // GSTIN — the buyer's accountant will reject it and their ITC claim
+  // silently fails. Refuse to boot instead.
+  if (env.invoiceSeller.gstin) {
+    const gstinNumericCode = env.invoiceSeller.gstin.slice(0, 2);
+    const expectedStateCode = GSTIN_STATE_CODE_TO_LETTER[gstinNumericCode];
+    if (!expectedStateCode) {
+      missing.push(
+        `INVOICE_SELLER_GSTIN starts with "${gstinNumericCode}" which is not a known state numeric code — check the GSTIN`,
+      );
+    } else if (env.invoiceSeller.stateCode !== expectedStateCode) {
+      missing.push(
+        `INVOICE_SELLER_STATE_CODE="${env.invoiceSeller.stateCode}" but GSTIN=${env.invoiceSeller.gstin} belongs to state ${expectedStateCode}. Fix the Railway env so the invoice state code matches the GSTIN — a Karnataka state code on a Telangana GSTIN invalidates the invoice.`,
+      );
+    }
+  }
+
   const encKey = source.FINANCIAL_ENC_KEY?.trim();
   if (!encKey) missing.push("FINANCIAL_ENC_KEY (bank account numbers are encrypted at rest; required for writes)");
   else if (Buffer.from(encKey, "hex").length !== 32) {
@@ -332,15 +367,23 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       name: optional(source.MOU_SIGNATORY_NAME?.trim()) ?? "GalleryZone Private Limited",
       designation: optional(source.MOU_SIGNATORY_DESIGNATION?.trim()) ?? "Director & COO",
     },
+    // INVOICE_SELLER_* fallbacks mirror the ACTUAL registered address on the
+    // GSTIN that prod uses (36AANCG3346D1ZN = Telangana). A placeholder
+    // Bengaluru/Karnataka default used to live here, and if a Railway env
+    // was missed the invoice would ship with a Karnataka state code +
+    // Telangana GSTIN — a GST-illegal combination that makes the invoice
+    // unusable for the buyer's ITC claim. Dev fallback matches prod so a
+    // misconfig blows up on `check:types` (via the GSTIN-state-code assert
+    // in checkProdReadiness, below) instead of silently stamping bad PDFs.
     invoiceSeller: {
-      legalName: source.INVOICE_SELLER_LEGAL_NAME?.trim() || "GalleryZone",
-      addressLine1: source.INVOICE_SELLER_ADDRESS_LINE1?.trim() || "GalleryZone Office",
-      addressLine2: optional(source.INVOICE_SELLER_ADDRESS_LINE2?.trim()),
-      city: source.INVOICE_SELLER_CITY?.trim() || "Bengaluru",
-      state: source.INVOICE_SELLER_STATE?.trim() || "Karnataka",
-      pincode: source.INVOICE_SELLER_PINCODE?.trim() || "560001",
+      legalName: source.INVOICE_SELLER_LEGAL_NAME?.trim() || "GalleryZone Private Limited",
+      addressLine1: source.INVOICE_SELLER_ADDRESS_LINE1?.trim() || "H.No 5-117, Ashu Nivas",
+      addressLine2: optional(source.INVOICE_SELLER_ADDRESS_LINE2?.trim()) ?? "Annaram, Gummadidala, Sangareddy",
+      city: source.INVOICE_SELLER_CITY?.trim() || "Hyderabad",
+      state: source.INVOICE_SELLER_STATE?.trim() || "Telangana",
+      pincode: source.INVOICE_SELLER_PINCODE?.trim() || "502313",
       gstin: optional(source.INVOICE_SELLER_GSTIN?.trim()),
-      stateCode: source.INVOICE_SELLER_STATE_CODE?.trim().toUpperCase() || "KA",
+      stateCode: source.INVOICE_SELLER_STATE_CODE?.trim().toUpperCase() || "TS",
       cin: optional(source.INVOICE_SELLER_CIN?.trim()),
       supportEmail: source.INVOICE_SELLER_SUPPORT_EMAIL?.trim() || "support@galleryzone.in",
     },
