@@ -48,6 +48,7 @@ export const pricingRatesSchema = z
     artistTechnologyRate: percent(0.1),
     artistOtherChargePaise: z.number().int().min(0),
     customerConvenienceRate: percent(0.05),
+    aggregatorConvenienceRate: percent(0.1),
     nfcTagChargePaise: z.number().int().min(0),
     subscriptionFeePaise: z.number().int().min(0),
     deliveryChargePaise: z.number().int().min(0),

@@ -32,7 +32,7 @@ export const RATE_GROUPS: RateGroup[] = [
     title: "What the customer pays",
     description: "The invoice, line by line, below the artwork price.",
     fields: [
-      { key: "customerConvenienceRate", label: "Customer convenience fee", unit: "percent", hint: "Of the pre-GST order value. Quoted at 0.1% on the invoice sheet but not charged yet — leave at 0 to keep it off." },
+      { key: "customerConvenienceRate", label: "Customer convenience fee", unit: "percent", hint: "AD1 flip (8 Dec 2026): seeded at 0 — marketplace customers don't pay this. The 2% moved to the aggregator-convenience line under Aggregators below." },
       { key: "deliveryChargePaise", label: "Flat delivery charge", unit: "rupees", hint: "Fallback used when an artwork has no weight or the destination is unknown." },
     ],
   },
@@ -63,6 +63,7 @@ export const RATE_GROUPS: RateGroup[] = [
     fields: [
       { key: "aggregatorAdvanceRate", label: "Advance / security deposit", unit: "percent", hint: "MOU §7. Month 1: of the price the aggregator chose, before GST. Month 2: of the artist price. Months 3 to 5 are charged at 3%." },
       { key: "aggregatorCommissionRate", label: "Aggregator commission", unit: "percent", hint: "MOU §8. Of (selling price − artist price), both before GST." },
+      { key: "aggregatorConvenienceRate", label: "Aggregator convenience fee", unit: "percent", hint: "AD1 part 2 (8 Dec 2026): of displayPrice, deducted from the aggregator's commission so the walk-in buyer sees no change. Companion to the removed marketplace convenience fee above." },
       { key: "aggregatorListingDays", label: "Listing window", unit: "days", hint: "The whole cycle a piece may rotate through aggregators." },
       { key: "aggregatorPlacementDays", label: "One placement", unit: "days", hint: "How long a single aggregator may hold a piece." },
       { key: "aggregatorCycleMonths", label: "Aggregators per cycle", unit: "number", hint: "How many aggregators a piece can pass through before it must come back." },
