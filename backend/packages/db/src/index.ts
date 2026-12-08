@@ -38,6 +38,7 @@ export * from "./deactivation.ts";
 export * from "./reviews.ts";
 export * from "./broadcasts.ts";
 export * from "./enquiries.ts";
+export * from "./bug-reports.ts";
 export * from "./order-listings.ts";
 export * from "./admin-orders.ts";
 export * from "./gallery-spaces.ts";

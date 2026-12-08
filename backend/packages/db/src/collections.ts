@@ -105,6 +105,10 @@ export const Collections = {
   resaleListings: "resaleListings",
   artistSales: "artistSales",
   supportTickets: "supportTickets",
+  /** User-filed bug reports from the "Report an issue" button in the
+   *  header. Separate from supportTickets because bugs have a fixed
+   *  category taxonomy and get triaged by engineering, not support. */
+  bugReports: "bugReports",
   artistConnections: "artistConnections",
   affiliateProducts: "affiliateProducts",
   blogs: "blogs",
@@ -1756,6 +1760,38 @@ export interface SupportTicketDoc {
   message: string;
   status: "open" | "answered" | "closed";
   createdAt: FirebaseFirestore.Timestamp;
+}
+
+export type BugReportCategory =
+  | "payment"
+  | "shipping"
+  | "nfc"
+  | "coa"
+  | "onboarding"
+  | "profile"
+  | "listing"
+  | "other";
+
+export type BugReportStatus = "new" | "triaged" | "resolved";
+
+// Pre-launch feedback captured by the "Report an issue" button
+// behind the BETA chip. Categories are fixed so admin can filter
+// without having to read every message to figure out what area
+// it lives in.
+export interface BugReportDoc {
+  userId: string | null;
+  userEmail: string | null;
+  userRole: "customer" | "artist" | "aggregator" | "admin" | null;
+  category: BugReportCategory;
+  description: string;
+  pagePath: string | null;
+  screenshotPath: string | null;
+  userAgent: string | null;
+  status: BugReportStatus;
+  adminNote: string | null;
+  createdAt: FirebaseFirestore.Timestamp;
+  triagedAt: FirebaseFirestore.Timestamp | null;
+  resolvedAt: FirebaseFirestore.Timestamp | null;
 }
 
 export interface ArtistConnectionDoc {

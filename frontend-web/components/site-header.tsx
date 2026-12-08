@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Building2,
+  Bug,
   ClipboardList,
   Heart,
   Menu,
@@ -35,6 +36,7 @@ import {
   navigationMenuTriggerStyle,
 } from "@/components/ui/navigation-menu";
 import { useMarketplaceOverview } from "@/hooks/useArtworks";
+import { ReportBugDialog } from "@/features/support/report-bug-dialog";
 import {
   ROLE_SECTION_HOME,
   readSessionRole,
@@ -106,6 +108,9 @@ export function SiteHeader() {
   const [mobileQuery, setMobileQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // Pre-launch feedback — behind the BETA chip + "Report issue" button.
+  // Any signed-in user can file one; signed-out visitors are sent to sign-in.
+  const [reportBugOpen, setReportBugOpen] = useState(false);
 
   // The cart is API-backed now (TanStack Query), so the count comes from
   // whatever is in the query cache. 0 while the query is pending so SSR
@@ -128,7 +133,7 @@ export function SiteHeader() {
     <div className="sticky top-0 z-50 flex flex-col">
       <header className="w-full border-b border-border/60 bg-background/75 backdrop-blur-md">
         <div className="mx-auto flex h-20 max-w-[1440px] items-center justify-between gap-4 px-6 lg:px-10">
-          <div className="flex flex-1 items-center">
+          <div className="flex flex-1 items-center gap-2">
             <Link
               href={sessionRole ? ROLE_SECTION_HOME[sessionRole] : "/"}
               className="flex items-center gap-2.5"
@@ -138,6 +143,17 @@ export function SiteHeader() {
                 GALLERYZONE
               </span>
             </Link>
+            {/* Pre-launch BETA chip. Clicking it opens the Report-an-issue
+                dialog if signed in; signed-out visitors go to /register so
+                they can file one from an account. */}
+            <button
+              type="button"
+              onClick={() => (sessionRole ? setReportBugOpen(true) : router.push("/register"))}
+              title="We've just launched — tell us if anything looks wrong"
+              className="hidden items-center gap-1 rounded-full border border-gold-bright/40 bg-gold-bright/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-gold-bright transition hover:bg-gold-bright/20 sm:inline-flex"
+            >
+              Beta
+            </button>
           </div>
 
           <NavigationMenu className="hidden justify-center lg:flex">
@@ -288,6 +304,16 @@ export function SiteHeader() {
 
             {sessionRole ? (
               <div className="hidden items-center gap-4 md:flex">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Report an issue"
+                  title="Report an issue"
+                  className="size-10"
+                  onClick={() => setReportBugOpen(true)}
+                >
+                  <Bug className="size-4" strokeWidth={1.75} />
+                </Button>
                 <Link
                   href={ROLE_SECTION_HOME[sessionRole]}
                   className="text-sm font-medium text-foreground/85 transition-colors hover:text-foreground"
@@ -333,16 +359,21 @@ export function SiteHeader() {
 
             {/* Brand + account block — always at the top */}
             <div className="flex items-start justify-between gap-3">
-              <Link
-                href={sessionRole ? ROLE_SECTION_HOME[sessionRole] : "/"}
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2"
-              >
-                <BrandMark className="h-7 w-auto shrink-0" />
-                <span className="text-xs font-medium tracking-[0.18em] text-foreground">
-                  GALLERYZONE
+              <div className="flex items-center gap-2">
+                <Link
+                  href={sessionRole ? ROLE_SECTION_HOME[sessionRole] : "/"}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex items-center gap-2"
+                >
+                  <BrandMark className="h-7 w-auto shrink-0" />
+                  <span className="text-xs font-medium tracking-[0.18em] text-foreground">
+                    GALLERYZONE
+                  </span>
+                </Link>
+                <span className="inline-flex items-center rounded-full border border-gold-bright/40 bg-gold-bright/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-gold-bright">
+                  Beta
                 </span>
-              </Link>
+              </div>
 
               {sessionRole ? (
                 <div className="flex flex-col items-end gap-1">
@@ -493,6 +524,27 @@ export function SiteHeader() {
               </div>
             )}
 
+            {sessionRole ? (
+              <div className="mt-6 border-t border-border/60 pt-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    setReportBugOpen(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-foreground/90 transition-colors hover:bg-muted"
+                >
+                  <Bug className="size-4 shrink-0 text-gold-bright" strokeWidth={1.75} />
+                  <span className="flex flex-col items-start gap-0.5 text-left">
+                    <span>Report an issue</span>
+                    <span className="text-xs text-muted-foreground">
+                      We&rsquo;re in beta — tell us if anything looks wrong
+                    </span>
+                  </span>
+                </button>
+              </div>
+            ) : null}
+
             <div className="mt-auto flex items-center justify-between border-t border-border/60 pt-6">
               <span className="text-xs text-muted-foreground">Theme</span>
               <SwitchMode />
@@ -501,6 +553,9 @@ export function SiteHeader() {
         </Dialog>
       </header>
       <SignOutDialog open={signOutOpen} onOpenChange={setSignOutOpen} />
+      {sessionRole ? (
+        <ReportBugDialog open={reportBugOpen} onOpenChange={setReportBugOpen} />
+      ) : null}
     </div>
   );
 }
