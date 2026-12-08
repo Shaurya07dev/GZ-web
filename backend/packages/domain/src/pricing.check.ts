@@ -54,22 +54,18 @@ const R = (rupees: number) => Math.round(rupees * 100);
   // fee itself) is added on top of the customer price in both marketplace and
   // aggregator sales, rather than absorbed into GalleryZone's margin.
   //
-  // Client update, 12 Nov 2026: the 2% base is the FULL amount Razorpay
-  // processes — displayPrice (GST inc) + delivery — not just the pre-GST
-  // artwork portion. The previous base of R(1_30_000) was under-recovering
-  // the 2% on the GST portion and on the delivery leg every order.
-  //
-  // New base: R(136_500) + R(2_500) delivery = R(139_000).
-  // 2% × R(139_000) = R(2_780). 18% service GST on R(2_780) = 50_040 paise
-  // (₹500.40). We deliberately keep the paise precision — client reversed the
-  // rounding decision 13 Nov 2026 so the buyer pays the exact fee Razorpay
-  // deducts rather than us absorbing a few paise into margin.
-  assert.equal(checkout.convenienceFee, R(2_780), "Razorpay fee: 2% of (displayPrice + delivery)");
-  assert.equal(checkout.convenienceGst, 50_040, "18% service GST on the Razorpay fee, exact paise");
+  // Client reversal 8 Dec 2026 ("flip" ask): marketplace customer no
+  // longer carries the Razorpay fee -- GalleryZone absorbs the gateway
+  // charge so the buyer sees display price + delivery and nothing else.
+  // The 2% convenience line now lives only on the aggregator channel
+  // via aggregatorConvenienceRate (deducted from the aggregator's
+  // commission, invisible to the walk-in buyer).
+  assert.equal(checkout.convenienceFee, 0, "marketplace no longer charges Razorpay passthrough");
+  assert.equal(checkout.convenienceGst, 0, "no service GST because no convenience fee");
   assert.equal(
     checkout.total,
-    R(139_000) + R(2_780) + 50_040,
-    "display + flat delivery + Razorpay fee + its GST, exact paise",
+    R(139_000),
+    "display + flat delivery, nothing else",
   );
 
   // Payout sheet, marketplace column: nothing comes off but TDS, and TDS only
@@ -85,9 +81,10 @@ const R = (rupees: number) => Math.round(rupees * 100);
   assert.equal(pastTheLine.net, R(99_900));
   assert.equal(pastTheLine.technologyDeduction, 0, "no technology charge on the marketplace");
 
-  // GalleryZone's real margin — the Razorpay fee + its GST are added on top
-  // of the price, then paid straight through to Razorpay, so they're
-  // deducted from the residual the same way GST and delivery are. The 30%
+  // GalleryZone's real margin. Convenience + its GST are still in the
+  // formula (they're 0 on marketplace now, but will be nonzero if an
+  // admin re-enables customerConvenienceRate for a special run), so the
+  // residual still holds whichever direction the rate goes. The 30%
   // markup over the artist's price is what the business actually keeps.
   const galleryZoneKeeps =
     checkout.total
@@ -137,29 +134,26 @@ const R = (rupees: number) => Math.round(rupees * 100);
 }
 
 // --- Customer invoice sheet ------------------------------------------------
-// Two columns: an aggregator sale priced at ₹1,50,000 pre-GST, and a plain
-// marketplace sale at ₹1,30,000 pre-GST. The Razorpay fee rides on top of
-// the display price at 2% + 18% service GST, per the client (18 Oct 2026).
+// Both columns hit checkoutTotal (the marketplace flow). After the 8 Dec
+// 2026 flip, convenience is 0 and the buyer's total is just display +
+// delivery. The aggregator channel does NOT use checkoutTotal -- its
+// postings live in aggregatorSalePostings/aggregatorCommissionOf, which
+// is where the new aggregatorConvenienceRate deduction lands.
 {
   const withAggregator = R(157_500); // withGst(1,50,000)
   const marketplaceOnly = R(136_500); // withGst(1,30,000)
 
   const live = checkoutTotal(withAggregator, rates);
   assert.equal(live.gstIncluded, R(7_500), "5% GST on the goods");
-  // Razorpay fee: 2% × (displayPrice + delivery) = 2% × R(160_000) = R(3_200).
-  // 18% service GST on R(3_200) = R(576). Clean whole-rupee numbers at this
-  // scale, but still computed in exact paise (no rounding function applied).
-  assert.equal(live.convenienceFee, R(3_200), "2% Razorpay fee on (₹1,57,500 + ₹2,500 delivery)");
-  assert.equal(live.convenienceGst, R(576), "18% service GST on the Razorpay fee");
-  assert.equal(live.total, R(160_000) + R(3_200) + R(576), "157,500 + 2,500 delivery + 3,776 Razorpay");
+  assert.equal(live.convenienceFee, 0, "flip: no Razorpay passthrough to buyer");
+  assert.equal(live.convenienceGst, 0);
+  assert.equal(live.total, R(160_000), "157,500 + 2,500 delivery, nothing else");
 
-  // The marketplace-only path has a smaller base and ends up with sub-rupee
-  // paise in the service-GST line — kept precise, UI displays .XX.
   const marketplaceInvoice = checkoutTotal(marketplaceOnly, rates);
   assert.equal(marketplaceInvoice.gstIncluded, R(6_500));
-  assert.equal(marketplaceInvoice.convenienceFee, R(2_780), "2% of (₹1,36,500 + ₹2,500 delivery)");
-  assert.equal(marketplaceInvoice.convenienceGst, 50_040, "18% of 2,780 = 500.40, kept as 50,040 paise");
-  assert.equal(marketplaceInvoice.total, R(139_000) + R(2_780) + 50_040);
+  assert.equal(marketplaceInvoice.convenienceFee, 0);
+  assert.equal(marketplaceInvoice.convenienceGst, 0);
+  assert.equal(marketplaceInvoice.total, R(139_000));
 }
 
 // --- Service-charge sheet: everything GalleryZone bills carries 18% GST ----

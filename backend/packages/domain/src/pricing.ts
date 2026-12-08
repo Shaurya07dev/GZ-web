@@ -162,9 +162,15 @@ export const DEFAULT_RATE_SEED: PricingRates = {
   artistConvenienceRate: 0.02,
   artistTechnologyRate: 0.01,
   artistOtherChargePaise: 0,
-  // Razorpay charges 2% + 18% GST; the whole fee is added on top of the
-  // customer-facing price so GalleryZone's margin is unaffected.
-  customerConvenienceRate: 0.02,
+  // Was 0.02 ("flip" client ask, 8 Dec 2026): a direct marketplace
+  // customer no longer pays a 2% Razorpay-passthrough line. GalleryZone
+  // absorbs the gateway fee on marketplace orders so the buyer sees
+  // display price + delivery and nothing else. On aggregator-channel
+  // sales a 2% platform-service fee is charged separately via
+  // `aggregatorConvenienceRate` (deducted from the aggregator's
+  // commission) -- that lives outside the buyer's visible price, so the
+  // walk-in customer still just pays the display tag.
+  customerConvenienceRate: 0,
   nfcTagChargePaise: 10_000, // ₹100
   subscriptionFeePaise: 120_000, // ₹1,200
   deliveryChargePaise: 250_000, // ₹2,500

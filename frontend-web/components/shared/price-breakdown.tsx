@@ -73,12 +73,19 @@ export function PriceBreakdown({
         <Row label="Platform fee" amount={platformFee} />
       ) : null}
 
-      <Row
-        label="Payment processing"
-        amount={paymentProcessing}
-        freeWhenZero
-        subLabel={convenienceGst > 0 ? "Includes 18% GST" : undefined}
-      />
+      {/* Marketplace flipped to absorbing the Razorpay fee (8 Dec 2026),
+          so paymentProcessing is 0 for direct customer orders. Hide the
+          row entirely rather than render "Payment processing: Free",
+          which reads like a lingering fee the buyer still has to think
+          about. Aggregator-channel order flows still carry a nonzero
+          value where it renders normally. */}
+      {paymentProcessing > 0 ? (
+        <Row
+          label="Payment processing"
+          amount={paymentProcessing}
+          subLabel={convenienceGst > 0 ? "Includes 18% GST" : undefined}
+        />
+      ) : null}
 
       <div className="mt-3 h-px bg-border" aria-hidden="true" />
       <Row label={totalLabel} amount={total} emphasized />
