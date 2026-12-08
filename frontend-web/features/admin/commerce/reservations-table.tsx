@@ -1,17 +1,28 @@
 "use client";
 
+import { useState } from "react";
 import { Lock, Package } from "lucide-react";
 import {
   AdminDataTable,
   type AdminDataTableColumn,
 } from "@/features/admin/admin-data-table";
 import { useAdminReservations } from "@/hooks/useAdminReservations";
-import { formatINR } from "@/lib/utils";
-import type { AdminReservationRow } from "@/services/adminReservationsService";
+import { formatINR, cn } from "@/lib/utils";
+import type {
+  AdminReservationRow,
+  AdminReservationStatusFilter,
+} from "@/services/adminReservationsService";
 import { DownloadDeliveryChallanButton } from "@/components/shared/download-delivery-challan-button";
 
+const STATUS_FILTERS: { value: AdminReservationStatusFilter; label: string }[] = [
+  { value: "active", label: "Active" },
+  { value: "returned", label: "Cancelled / Returned" },
+  { value: "all", label: "Everything" },
+];
+
 export function ReservationsTable() {
-  const { data, isPending } = useAdminReservations();
+  const [statusFilter, setStatusFilter] = useState<AdminReservationStatusFilter>("active");
+  const { data, isPending } = useAdminReservations(statusFilter);
   const rows = data?.rows ?? [];
 
   const totalEscrow = rows.reduce((sum, r) => sum + r.escrowedPaise, 0);
@@ -107,6 +118,24 @@ export function ReservationsTable() {
         ),
     },
     {
+      key: "status",
+      header: "Status",
+      render: (row) => (
+        <span
+          className={cn(
+            "inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium",
+            row.status === "reserved" && "border border-gold/40 bg-gold/10 text-gold-bright",
+            row.status === "sold_pending_settlement" && "border border-emerald-400/40 bg-emerald-400/10 text-emerald-300",
+            row.status === "returned" && "border border-muted bg-muted text-muted-foreground",
+          )}
+        >
+          {row.status === "sold_pending_settlement" ? "sold" : row.status}
+        </span>
+      ),
+      sortable: true,
+      sortValue: (row) => row.status,
+    },
+    {
       key: "challan",
       header: "Challan",
       render: (row) => (
@@ -135,7 +164,26 @@ export function ReservationsTable() {
 
   return (
     <div className="space-y-4">
-      {rows.length > 0 && (
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter reservations by status">
+        {STATUS_FILTERS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={statusFilter === opt.value}
+            onClick={() => setStatusFilter(opt.value)}
+            className={cn(
+              "flex h-9 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+              statusFilter === opt.value
+                ? "border-transparent bg-gold text-[#171310]"
+                : "border-border text-foreground/80 hover:border-gold/50 hover:text-foreground",
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {statusFilter === "active" && rows.length > 0 && (
         <div className="flex items-center gap-3 rounded-md border border-gold/30 bg-gold/5 px-4 py-3">
           <Lock className="size-4 text-gold-bright" aria-hidden />
           <p className="text-sm text-foreground">

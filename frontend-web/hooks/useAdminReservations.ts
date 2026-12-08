@@ -1,9 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { adminReservationsService } from "@/services/adminReservationsService";
+import {
+  adminReservationsService,
+  type AdminReservationStatusFilter,
+} from "@/services/adminReservationsService";
 
-export function useAdminReservations() {
+export function useAdminReservations(status: AdminReservationStatusFilter = "active") {
   return useQuery({
-    queryKey: ["admin-reservations"],
-    queryFn: () => adminReservationsService.list(),
+    queryKey: ["admin-reservations", status],
+    queryFn: () => adminReservationsService.list(status),
   });
 }

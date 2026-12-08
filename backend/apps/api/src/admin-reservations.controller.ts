@@ -11,7 +11,7 @@
 // Future: per-row actions (force-refund, extend, etc.) land here when the
 // product lead has approved the UX.
 
-import { Controller, Get, Inject } from "@nestjs/common";
+import { Controller, Get, Inject, Query } from "@nestjs/common";
 import {
   Collections,
   type AggregatorHoldingDoc,
@@ -20,8 +20,18 @@ import {
   type ReservationIntentDoc,
   type UserDoc,
 } from "@galleryzone/db";
+import type { HoldingStatus } from "@galleryzone/domain";
 import { Roles } from "./auth/roles.decorator.ts";
 import { DB } from "./db.module.ts";
+
+const HOLDING_STATUSES: readonly HoldingStatus[] = [
+  "reserved",
+  "sold_pending_settlement",
+  "returned",
+];
+function isHoldingStatus(s: string): s is HoldingStatus {
+  return (HOLDING_STATUSES as readonly string[]).includes(s);
+}
 
 export interface AdminReservationRow {
   holdingId: string;
@@ -50,12 +60,23 @@ export class AdminReservationsController {
 
   @Roles("admin")
   @Get()
-  async list(): Promise<{ rows: AdminReservationRow[] }> {
-    // Pull every active (reserved OR sold_pending_settlement) holding.
-    // Returned holdings are history — not shown here.
+  async list(@Query("status") statusParam?: string): Promise<{ rows: AdminReservationRow[] }> {
+    // Default: active reservations (reserved + sold_pending_settlement).
+    // Pass ?status=returned to see cancelled / returned history — admin
+    // needs this to pull a challan for a reservation that was refunded
+    // and shipped back (a cancelled aggregator leg still has a stamped
+    // Rule 55 challan the courier needs on the return trip).
+    // ?status=all shows everything.
+    const requested =
+      statusParam === "all"
+        ? HOLDING_STATUSES
+        : statusParam && isHoldingStatus(statusParam)
+          ? [statusParam]
+          : (["reserved", "sold_pending_settlement"] as const);
+
     const holdingsSnap = await this.db
       .collection(Collections.aggregatorHoldings)
-      .where("status", "in", ["reserved", "sold_pending_settlement"])
+      .where("status", "in", requested as HoldingStatus[])
       .get();
     if (holdingsSnap.empty) return { rows: [] };
 

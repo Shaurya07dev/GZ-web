@@ -4,6 +4,13 @@
 
 import { http } from "@/lib/api";
 
+export type AdminReservationStatusFilter =
+  | "active"
+  | "reserved"
+  | "sold_pending_settlement"
+  | "returned"
+  | "all";
+
 export interface AdminReservationRow {
   holdingId: string;
   aggregatorId: string;
@@ -11,7 +18,7 @@ export interface AdminReservationRow {
   artistName: string;
   artworkId: string;
   artworkTitle: string;
-  status: "reserved" | "sold_pending_settlement";
+  status: "reserved" | "sold_pending_settlement" | "returned";
   cycleMonth: number;
   advancePaise: number;
   deliveryDepositPaise: number;
@@ -25,6 +32,10 @@ export interface AdminReservationRow {
 }
 
 export const adminReservationsService = {
-  list: (): Promise<{ rows: AdminReservationRow[] }> =>
-    http.get<{ rows: AdminReservationRow[] }>("/v1/admin/reservations"),
+  list: (status: AdminReservationStatusFilter = "active"): Promise<{ rows: AdminReservationRow[] }> => {
+    // "active" is the backend default (no query param); every other filter
+    // goes through as a status query.
+    const qs = status === "active" ? "" : `?status=${encodeURIComponent(status)}`;
+    return http.get<{ rows: AdminReservationRow[] }>(`/v1/admin/reservations${qs}`);
+  },
 };
