@@ -250,6 +250,21 @@ export class Emails {
     await this.deliver(`deactivation-${input.approved ? "approved" : "rejected"}/${input.userId}`, user.email, T.deactivationDecided({ approved: input.approved, note: input.note, role: user.role }));
   }
 
+  /** Formal account-deletion confirmation. Called when admin confirms a
+   *  user-initiated deletion request. Separate from deactivationDecided:
+   *  this one's copy is long-form and specifically crafted for the
+   *  Indian DPDP Act 2023 "formal written confirmation" expectation.
+   *  Client flag 7 Dec 2026. */
+  async accountDeletionConfirmed(input: { userId: string }) {
+    const user = await this.user(input.userId);
+    if (!user) return;
+    await this.deliver(
+      `account-deletion-confirmed/${input.userId}`,
+      user.email,
+      T.accountDeletionConfirmed({ name: user.name, email: user.email, phone: user.phone ?? null, role: user.role }),
+    );
+  }
+
   // ── Artworks ──────────────────────────────────────────────────────────
 
   /** Keyed per submission: an artist who is returned a piece and resubmits it the same day must still reach the review queue. */

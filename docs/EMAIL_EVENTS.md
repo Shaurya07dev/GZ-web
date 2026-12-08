@@ -66,6 +66,7 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | Your payout account was changed | The payout bank account is changed or removed | Live | `bank-account-changed` |
 | We've received your deactivation request | They ask to deactivate their account | Live | `deactivation-requested` |
 | Your deactivation was approved or put on hold | An admin decides the request | Live | `deactivation-decided` |
+| Your account deletion has been processed | An admin completes a deletion request (PII scrubbed, transaction records retained 8yr per section 194-O) | Live | `account-deletion-confirmed` |
 | We've got your message | They send a support message | Live | `support-ack` |
 
 ### Collectors (13)

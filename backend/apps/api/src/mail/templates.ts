@@ -214,6 +214,38 @@ export function deactivationRequestedAdmin(i: { name: string; reason: string }, 
   };
 }
 
+/**
+ * Formal account-deletion confirmation. Sent when admin approves a user-
+ * initiated deletion request; verbatim from client, 7 Dec 2026 — the
+ * long-form support-style copy fits the Indian DPDP Act 2023 "formal
+ * written request" expectation better than our shorter deactivation note.
+ * Soft-delete only: transaction records are retained for the tax-law
+ * 8-year window per Section 194-O; the "permanent deletion" wording
+ * refers to PII (name, email, phone, address, KYC) being scrubbed.
+ */
+export function accountDeletionConfirmed(i: { name: string; email: string; phone: string | null; role: string }): Content {
+  const phoneLine = i.phone ? `\n    •    Registered Phone Number: ${i.phone}` : "";
+  return {
+    subject: "Your GalleryZone account deletion has been processed",
+    category: "transactional",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Account deletion confirmed",
+      paragraphs: [
+        "Dear GalleryZone User,",
+        "We're writing to confirm that the permanent deletion of your GalleryZone account and all associated personal data has been processed, in accordance with our Privacy Policy and the Digital Personal Data Protection Act, 2023.",
+        `Account details for your records:
+    •    Full Name: ${i.name}
+    •    Registered Email Address: ${i.email}${phoneLine}`,
+        "Note on retained records: by law, we retain anonymised transaction records (orders, settlements, invoices) for the statutory period of 8 years under Section 194-O of the Income Tax Act. These records no longer carry your personal identifiers. All profile information, contact details, and KYC documentation have been removed from our active systems.",
+        "If this deletion was made in error, or if you'd like to re-open an account with GalleryZone in future, please write to us at the address below within 30 days — after that, no restoration is possible.",
+        "Thank you for having been part of GalleryZone.",
+        "Best regards,\nGalleryZone Support Team",
+      ],
+    },
+  };
+}
+
 export function deactivationDecided(i: { approved: boolean; note?: string | undefined; role: string }): Content {
   return {
     subject: i.approved ? "Your account has been deactivated" : "We couldn't deactivate your account yet",
@@ -1276,6 +1308,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "bank-account-changed", who: "Everyone", when: "The payout bank account is changed or removed", make: (c) => bankAccountChanged({ maskedAccount: "•••• 4821", role: "artist" }, c) },
   { id: "deactivation-requested", who: "Everyone", when: "They ask to deactivate their account", make: () => deactivationRequested({ role: "artist" }) },
   { id: "deactivation-decided", who: "Everyone", when: "An admin decides the request", make: () => deactivationDecided({ approved: false, note: "A settlement of ₹4,200 is still open.", role: "artist" }) },
+  { id: "account-deletion-confirmed", who: "Everyone", when: "An admin completes a deletion request (PII scrubbed, transaction records retained 8yr per section 194-O)", make: () => accountDeletionConfirmed({ name: "Khushi Sharma", email: "khushi@example.in", phone: "9876543210", role: "customer" }) },
   { id: "support-ack", who: "Everyone", when: "They send a support message", make: (c) => supportAck({ subject: "My payout is late", role: "artist" }, c) },
 
   { id: "order-paid-buyer", who: "Collector", when: "Their payment is captured", make: (c) => orderPaidBuyer({ orderId: "ord_8f3k2", title: T, totalPaise: 1_850_000 }, c) },

@@ -189,7 +189,13 @@ export const DEFAULT_RATE_SEED: PricingRates = {
   minCustomerWithdrawalPaise: 50_000, // ₹500, matches customerWalletService
   insuranceThresholdPaise: 2_000_000, // ₹20,000, matches PlatformSettings.insuranceThreshold
   earningsAbove5LThresholdPaise: 50_000_000, // ₹5,00,000
-  nfcShipmentGateEnforced: false,
+  // Mandatory per client, 7 Dec 2026: an artwork cannot be dispatched until
+  // its NFC tag is locked. When this is on, advancing a marketplace order to
+  // `transit` or an aggregator sale to `dispatched` throws `nfc_lock_required`
+  // unless admin has explicitly overridden the gate for the specific piece.
+  // The prior false default meant the gate ran in log-only mode; flipping to
+  // true is the actual launch config. Client flag 7 Dec 2026.
+  nfcShipmentGateEnforced: true,
 };
 
 /**

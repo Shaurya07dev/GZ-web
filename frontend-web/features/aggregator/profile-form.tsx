@@ -35,6 +35,8 @@ import {
   useAggregatorProfile,
   useUpdateAggregatorProfileMutation,
 } from "@/hooks/useAggregatorProfile";
+import { profileApi } from "@/services/profileApi";
+import { useQueryClient } from "@tanstack/react-query";
 import { useVerifyGstinMutation } from "@/hooks/useVerification";
 import { usePincodeAutofill } from "@/hooks/usePincodeAutofill";
 import { Button } from "@/components/ui/button";
@@ -187,6 +189,8 @@ function ProfileFormBody({ profile }: { profile: AggregatorProfileData }) {
   const updateProfileMutation = useUpdateAggregatorProfileMutation();
   const updateBankMutation = useUpdateAggregatorProfileMutation();
   const updateIdentityMutation = useUpdateAggregatorProfileMutation();
+  const queryClient = useQueryClient();
+  const [photoUploading, setPhotoUploading] = useState(false);
   const verifyGstinMutation = useVerifyGstinMutation();
 
   const initialPhone = splitPhone(profile.coordinatorPhone);
@@ -204,12 +208,12 @@ function ProfileFormBody({ profile }: { profile: AggregatorProfileData }) {
   const [identitySubmitted, setIdentitySubmitted] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
-  // No real backend to upload to (see NEXT_SESSION_PROMPT.md) — this reads
-  // the file locally and stores it as a data URL, same as every other field
-  // on this profile. Capped well under localStorage's per-origin quota so one
-  // large photo can't crowd out the rest of the mock DB.
-  const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
-  function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
+  // Profile photo upload — real backend via profileApi.uploadPhoto, which
+  // uses the presigned-PUT flow at /v1/me/profile/photo/upload-url and
+  // then /confirm. Same endpoint the artist dashboard uses; it's role-
+  // generic. The earlier data-URL stash was a mock-era leftover (fixed 7
+  // Dec 2026 after client reported "aggregator can't post DP").
+  async function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -217,23 +221,20 @@ function ProfileFormBody({ profile }: { profile: AggregatorProfileData }) {
       toast.error("Choose an image file");
       return;
     }
-    if (file.size > MAX_AVATAR_BYTES) {
-      toast.error("Image is too large", {
-        description: "Keep it under 2MB.",
-      });
-      return;
+    setPhotoUploading(true);
+    try {
+      await profileApi.uploadPhoto(file);
+      // The /me endpoint carries the photoUrl via the aggregator view, so
+      // bust the aggregator profile cache rather than optimistically
+      // writing the (not-yet-public) object URL.
+      await queryClient.invalidateQueries({ queryKey: ["aggregator-profile"] });
+      await queryClient.invalidateQueries({ queryKey: ["current-user"] });
+      toast.success("Photo updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not upload photo");
+    } finally {
+      setPhotoUploading(false);
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      updateProfileMutation.mutate(
-        { avatar: reader.result as string },
-        {
-          onSuccess: () => toast.success("Photo updated"),
-          onError: (error) => toast.error(error.message),
-        },
-      );
-    };
-    reader.readAsDataURL(file);
   }
 
   const {
@@ -374,10 +375,10 @@ function ProfileFormBody({ profile }: { profile: AggregatorProfileData }) {
               type="button"
               aria-label="Change photo"
               onClick={() => avatarInputRef.current?.click()}
-              disabled={updateProfileMutation.isPending}
+              disabled={photoUploading}
               className="absolute inset-0 flex items-center justify-center bg-background/0 text-transparent transition-colors hover:bg-background/60 hover:text-foreground disabled:cursor-not-allowed"
             >
-              {updateProfileMutation.isPending ? (
+              {photoUploading ? (
                 <Loader2 className="size-4 animate-spin text-foreground" />
               ) : (
                 <Camera className="size-4" />
