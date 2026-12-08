@@ -172,6 +172,10 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
     artistName: artwork.artistName,
     artistSignatureDataUrl: passport?.artistSignatureDataUrl ?? null,
     category: artwork.category,
+    // Yash handoff 2026-12-05: coaFieldRows prefers artworkType when present
+    // ("Madhubani (Mithila) Painting" instead of generic "Painting"). Falls
+    // back to category when artworkType is null/empty/"Other".
+    artworkType: artwork.artworkType ?? null,
     medium: artwork.medium,
     dimensions: artwork.dimensions,
     yearCreated: artwork.yearCreated,
