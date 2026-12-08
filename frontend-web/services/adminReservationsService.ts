@@ -32,10 +32,11 @@ export interface AdminReservationRow {
 }
 
 export const adminReservationsService = {
-  list: (status: AdminReservationStatusFilter = "active"): Promise<{ rows: AdminReservationRow[] }> => {
-    // "active" is the backend default (no query param); every other filter
-    // goes through as a status query.
-    const qs = status === "active" ? "" : `?status=${encodeURIComponent(status)}`;
-    return http.get<{ rows: AdminReservationRow[] }>(`/v1/admin/reservations${qs}`);
-  },
+  // Static path so the client-routes checker can resolve the URL; axios
+  // leaves undefined params out of the wire request, so "active" (the
+  // backend's own default) sends no query string.
+  list: (status: AdminReservationStatusFilter = "active"): Promise<{ rows: AdminReservationRow[] }> =>
+    http.get<{ rows: AdminReservationRow[] }>("/v1/admin/reservations", {
+      params: { status: status === "active" ? undefined : status },
+    }),
 };

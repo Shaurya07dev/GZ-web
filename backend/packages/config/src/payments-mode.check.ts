@@ -20,9 +20,13 @@ const load = (extra: Record<string, string | undefined>) => loadEnv({ ...base, .
 // missing GSTIN, CIN, or the field-encryption key. Supply them for every test
 // that exercises NODE_ENV=production so each test only exercises the one
 // variable it is actually about.
+// Fixture GSTIN starts with 29 = Karnataka, so the companion state code is
+// "KA". Mismatching these pair-coupled values throws in the state-code
+// consistency gate below -- intentional, exercised in its own assertion.
 const PROD_REQUIRED = {
   NODE_ENV: "production",
   INVOICE_SELLER_GSTIN: "29ABCDE1234F1Z5",
+  INVOICE_SELLER_STATE_CODE: "KA",
   INVOICE_SELLER_CIN: "U72200KA2024PTC123456",
   FINANCIAL_ENC_KEY: "0".repeat(64), // 32 bytes hex, test-only value
 } as const;
@@ -68,6 +72,28 @@ assert.throws(
 assert.throws(
   () => load({ ...PROD_REQUIRED, PAYMENTS_MODE: "razorpay", FINANCIAL_ENC_KEY: "not-hex-64-chars" }),
   /FINANCIAL_ENC_KEY must be 32 bytes/,
+);
+// GSTIN-vs-state-code consistency gate: an invoice stamped with a GSTIN
+// whose first two digits disagree with INVOICE_SELLER_STATE_CODE is a
+// GST-law violation (the buyer's ITC claim gets rejected), so the boot
+// refuses. This was the 8 Dec 2026 "Bengaluru/Karnataka printed on a
+// Telangana GSTIN invoice" incident -- the placeholder dev fallback
+// drifted into prod when the Railway env was missed.
+assert.throws(
+  () => load({ ...PROD_REQUIRED, PAYMENTS_MODE: "razorpay", INVOICE_SELLER_STATE_CODE: "TS" }),
+  /INVOICE_SELLER_STATE_CODE="TS" but GSTIN=29ABCDE1234F1Z5 belongs to state KA/,
+);
+// Unknown numeric prefix (first two digits of the GSTIN not in the state
+// map) is also refused -- it means the GSTIN itself is malformed.
+assert.throws(
+  () =>
+    load({
+      ...PROD_REQUIRED,
+      PAYMENTS_MODE: "razorpay",
+      INVOICE_SELLER_GSTIN: "99ABCDE1234F1Z5",
+      INVOICE_SELLER_STATE_CODE: "XX",
+    }),
+  /is not a known state numeric code/,
 );
 
 // Cashfree's own environment is the other switch that must not drift open. It
