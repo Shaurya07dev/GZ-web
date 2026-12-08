@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PriceTag } from "@/components/shared/price-tag";
+import { DownloadDeliveryChallanButton } from "@/components/shared/download-delivery-challan-button";
 import { ArtworkPassportCard } from "@/features/verify/artwork-passport-card";
 import { ExpiryCountdown } from "./expiry-countdown";
 import { CycleStepper } from "./cycle-stepper";
@@ -298,6 +299,19 @@ export function HoldingDetail({ holdingId }: { holdingId: string }) {
             )}
           </div>
         )}
+
+        {/* Delivery challan — the Rule 55 paperwork for the artist ->
+            aggregator shipment leg. Only renders when the challan has
+            actually been stamped (the button itself surfaces a clean
+            message otherwise). */}
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            Delivery challan
+          </p>
+          <div>
+            <DownloadDeliveryChallanButton holdingId={holding.id} leg="inbound" />
+          </div>
+        </div>
 
         {isReserved && (
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">

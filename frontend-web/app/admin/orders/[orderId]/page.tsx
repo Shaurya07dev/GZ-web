@@ -15,7 +15,8 @@ import {
   useAdminUser,
 } from "@/hooks/useAdminCommerce";
 import { useArtwork } from "@/hooks/useArtwork";
-import { Download, Lock } from "lucide-react";
+import { Lock } from "lucide-react";
+import { DownloadInvoiceButton } from "@/components/shared/download-invoice-button";
 import { formatINR } from "@/lib/utils";
 import type { OrderStatus } from "@/types/order";
 
@@ -242,15 +243,9 @@ export default function AdminOrderDetailPage(
              *  is only available once the order has reached `paid` or
              *  later. For pending orders we show why it's missing. */}
             {INVOICE_AVAILABLE_FROM.includes(order.status) ? (
-              <a
-                href={`/v1/orders/${order.id}/invoice.pdf`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border border-gold-bright/40 bg-gold-bright/10 px-3 py-2 text-sm font-medium text-gold-bright transition-colors hover:bg-gold-bright/20"
-              >
-                <Download className="size-4" />
-                Download tax invoice (PDF)
-              </a>
+              <div className="mt-4">
+                <DownloadInvoiceButton orderId={order.id} />
+              </div>
             ) : (
               <p className="mt-4 text-xs text-muted-foreground">
                 Tax invoice becomes downloadable after payment captures.

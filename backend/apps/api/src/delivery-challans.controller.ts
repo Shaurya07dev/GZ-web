@@ -93,7 +93,7 @@ export class DeliveryChallansController {
     @Inject(ENV) private readonly env: AppEnv,
   ) {}
 
-  @Roles("aggregator", "artist", "platform_admin")
+  @Roles("aggregator", "artist", "admin", "platform_admin")
   @Get(":holdingId/delivery-challan.pdf")
   @Header("Content-Type", "application/pdf")
   async download(
@@ -121,7 +121,7 @@ export class DeliveryChallansController {
     // Access control: aggregator who owns the holding, artist whose
     // piece is on the holding, or an admin. Anyone else → 404.
     const grants = req.authUser.grants;
-    const isAdmin = grants.includes("platform_admin");
+    const isAdmin = req.authUser.role === "admin" || grants.includes("platform_admin");
     const isOwningAggregator = holding.aggregatorId === req.authUser.uid;
     let isOwningArtist = false;
     if (!isAdmin && !isOwningAggregator) {

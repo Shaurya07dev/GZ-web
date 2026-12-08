@@ -8,6 +8,7 @@ import {
 import { useAdminReservations } from "@/hooks/useAdminReservations";
 import { formatINR } from "@/lib/utils";
 import type { AdminReservationRow } from "@/services/adminReservationsService";
+import { DownloadDeliveryChallanButton } from "@/components/shared/download-delivery-challan-button";
 
 export function ReservationsTable() {
   const { data, isPending } = useAdminReservations();
@@ -104,6 +105,15 @@ export function ReservationsTable() {
         ) : (
           <span className="text-xs text-muted-foreground">—</span>
         ),
+    },
+    {
+      key: "challan",
+      header: "Challan",
+      render: (row) => (
+        <div onClick={(e) => e.stopPropagation()}>
+          <DownloadDeliveryChallanButton holdingId={row.holdingId} leg="inbound" label="PDF" />
+        </div>
+      ),
     },
     {
       key: "window",
