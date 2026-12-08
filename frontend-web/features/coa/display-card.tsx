@@ -224,8 +224,15 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
 }
 
 /** The card on screen with a print button. Printing mounts a copy straight under <body> at the card's real size
- *  (148 x 93 mm), because the dialog's own transform would otherwise shift a fixed-position print layer. */
-export function DisplayCardView({ input }: { input: DisplayCardInput }) {
+ *  (148 x 93 mm), because the dialog's own transform would otherwise shift a fixed-position print layer.
+ *
+ *  The print button can be hidden with `printable={false}` — used on the
+ *  public /verify page AFTER ownership has transferred to the collector.
+ *  Client directive 7 Dec 2026: the display card is a marketing / shop-
+ *  floor artefact that only has a job BEFORE the piece is sold; once the
+ *  piece belongs to a collector the certificate takes its place and the
+ *  card becomes view-only (no download) to prevent misuse. */
+export function DisplayCardView({ input, printable = true }: { input: DisplayCardInput; printable?: boolean }) {
   const [qr, setQr] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
 
@@ -260,15 +267,17 @@ export function DisplayCardView({ input }: { input: DisplayCardInput }) {
       <div className="w-full overflow-hidden rounded-lg shadow-2xl shadow-black/50">
         <DisplayCard input={input} qr={qr} />
       </div>
-      <button
-        type="button"
-        onClick={() => setPrinting(true)}
-        disabled={!qr}
-        className="inline-flex items-center justify-center gap-1.5 rounded-md border border-gold/60 px-4 py-2.5 text-sm font-medium text-gold-bright transition-colors hover:border-gold hover:bg-gold/10 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        <Printer className="size-3.5" />
-        Print display card
-      </button>
+      {printable && (
+        <button
+          type="button"
+          onClick={() => setPrinting(true)}
+          disabled={!qr}
+          className="inline-flex items-center justify-center gap-1.5 rounded-md border border-gold/60 px-4 py-2.5 text-sm font-medium text-gold-bright transition-colors hover:border-gold hover:bg-gold/10 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Printer className="size-3.5" />
+          Print display card
+        </button>
+      )}
       {printing &&
         createPortal(
           <div className="gz-print-area">

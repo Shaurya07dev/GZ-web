@@ -112,7 +112,13 @@ function PassportSkeleton() {
 
 // The certificate is a landscape document set in small type. On a phone it reads as a picture of one, so tapping it
 // opens it wide enough to read, and the sheet pans sideways.
-function CertificatePanel({ input }: { input: CoaPdfInput }) {
+//
+// `downloadable` controls whether the Download button renders. On the
+// public /verify page this is OFF per client directive 7 Dec 2026 —
+// post-transfer the certificate is view-only on the passport. The
+// owner, artist and admin all still have their own download paths
+// (/account/collection/<id>, /dashboard/artworks/<id>, /admin/...).
+function CertificatePanel({ input, downloadable = true }: { input: CoaPdfInput; downloadable?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="flex flex-col gap-4">
@@ -133,7 +139,9 @@ function CertificatePanel({ input }: { input: CoaPdfInput }) {
         </DialogContent>
       </Dialog>
       <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
-        <DownloadCoaButton certificate={input} className="min-h-11 rounded-full px-5 whitespace-nowrap" />
+        {downloadable && (
+          <DownloadCoaButton certificate={input} className="min-h-11 rounded-full px-5 whitespace-nowrap" />
+        )}
         <button type="button" onClick={() => setOpen(true)} className={cn(TEXT_LINK, "cursor-pointer")}>
           View full size
         </button>
@@ -199,6 +207,11 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
   const delivered = (passport?.lifecycle ?? []).some((step) => step.kind === "delivered");
   const heldBy = onDisplay ? onDisplay.toName : delivered ? CUSTODY_PARTY_LABEL.customer : CUSTODY_PARTY_LABEL[custody.custodian];
   const location = onDisplay ? "On display" : delivered ? "With the collector" : custody.locationLabel;
+  // Ownership transfer indicator for the display-card → certificate swap.
+  // Two signals: (a) backend stamped a collector on the passport, OR (b)
+  // provenance lifecycle shows a delivery step. Either is enough. An
+  // aggregator display loan does NOT count — the artist still owns it.
+  const transferred = passport?.owner.kind === "collector" || delivered;
 
   const custodyFacts: [string, string][] = [
     ["Owner", ownerName],
@@ -253,7 +266,7 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
                   </dl>
                 )}
 
-                {coaNumber && (
+                {coaNumber && transferred && (
                   <div className="pp-in flex flex-col gap-1 border-t border-passport-rule pt-6" style={at(5)}>
                     <p className="text-sm text-passport-ink-2">Certificate of Authenticity</p>
                     <p className="text-lg font-medium tabular-nums">{coaNumber}</p>
@@ -262,7 +275,7 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
                 )}
 
                 <div className="pp-in flex flex-wrap items-center gap-x-8 gap-y-1" style={at(6)}>
-                  {coaNumber && (
+                  {coaNumber && transferred && (
                     <a href="#certificate" className={TEXT_LINK}>
                       See the certificate
                     </a>
@@ -297,8 +310,24 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
           </div>
         </section>
 
-        {/* ── The Display card, for everyone who is not the owner, the artist or an admin ─────── */}
-        {!coaNumber && (
+        {/* ── Display Card BEFORE ownership transfer, Certificate AFTER ───────────────────
+         *
+         * Client directive, 7 Dec 2026: the Display Card is the marketing /
+         * shop-floor artefact shown WHILE the piece is for sale. Once
+         * ownership has transferred to a collector (passport.owner.kind ===
+         * "collector", stamped on buyer-confirmed delivery), the Display
+         * Card is retired and the Certificate takes its place. The
+         * Certificate itself is view-only on the public /verify page — the
+         * DownloadCoaButton inside CertificatePanel is gated by `coaNumber`
+         * which the backend hides from strangers (`PublicArtworkView` only
+         * includes the COA number for the owner/artist/admin).
+         *
+         * Pre-transfer: Display Card visible + printable (artist/gallery
+         *   needs to print the physical card that sits next to the piece).
+         * Post-transfer: Certificate visible, Display Card hidden, print
+         *   button on the Display Card is suppressed via `printable={false}`
+         *   even if someone deep-links to it. */}
+        {!transferred && (
           <section aria-labelledby="card-heading" className={cn(PAGE, "mt-28 sm:mt-36")}>
             <h2 id="card-heading" className={H2}>
               Display card
@@ -321,13 +350,15 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
         )}
 
         {/* ── The certificate itself ──────────────────────────────────────────────────── */}
-        {coaNumber && (
+        {coaNumber && transferred && (
           <section id="certificate" aria-labelledby="certificate-heading" className={cn(PAGE, "mt-28 scroll-mt-6 sm:mt-36")}>
             <h2 id="certificate-heading" className={H2}>
               Certificate of Authenticity
             </h2>
             <div className="mt-10">
-              <CertificatePanel input={certificate} />
+              {/* View-only on the public /verify page — collectors download
+               *  from their own /account/collection/<id>. */}
+              <CertificatePanel input={certificate} downloadable={false} />
             </div>
           </section>
         )}
