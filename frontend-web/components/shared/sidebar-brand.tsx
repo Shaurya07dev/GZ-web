@@ -14,11 +14,11 @@ export function SidebarBrand({ collapsed }: { collapsed?: boolean }) {
       <BrandMark priority className="h-8 w-auto shrink-0" />
       <span
         className={cn(
-          "text-xs font-medium tracking-[0.18em] text-sidebar-foreground",
+          "font-wordmark text-sm tracking-[0.12em] text-sidebar-foreground",
           collapsed && "lg:hidden",
         )}
       >
-        GALLERYZONE
+        GalleryZone
       </span>
     </Link>
   );

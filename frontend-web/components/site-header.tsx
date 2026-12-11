@@ -139,8 +139,8 @@ export function SiteHeader() {
               className="flex items-center gap-2.5"
             >
               <BrandMark priority className="h-9 w-auto shrink-0" />
-              <span className="text-sm font-medium tracking-[0.18em] text-foreground">
-                GALLERYZONE
+              <span className="font-wordmark text-base tracking-[0.12em] text-foreground">
+                GalleryZone
               </span>
             </Link>
             {/* Pre-launch BETA chip. Clicking it opens the Report-an-issue
@@ -366,8 +366,8 @@ export function SiteHeader() {
                   className="flex items-center gap-2"
                 >
                   <BrandMark className="h-7 w-auto shrink-0" />
-                  <span className="text-xs font-medium tracking-[0.18em] text-foreground">
-                    GALLERYZONE
+                  <span className="font-wordmark text-sm tracking-[0.12em] text-foreground">
+                    GalleryZone
                   </span>
                 </Link>
                 <span className="inline-flex items-center rounded-full border border-gold-bright/40 bg-gold-bright/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em] text-gold-bright">

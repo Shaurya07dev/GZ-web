@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme/app_theme.dart';
 
 /// Production's brand mark (`gallery-web/public/brand/gz-logo.png`), with its
 /// white studio background keyed out so it sits on any surface.
@@ -37,10 +38,12 @@ class BrandMark extends StatelessWidget {
         if (showWordmark) ...[
           const SizedBox(height: 6),
           Text(
-            'GALLERYZONE',
+            'GalleryZone',
             style: theme.textTheme.bodyMedium?.copyWith(
+              fontFamily: AppTheme.wordmarkFamily,
               fontWeight: FontWeight.w500,
-              letterSpacing: 3.5,
+              fontSize: 17,
+              letterSpacing: 2.5,
             ),
           ),
         ],

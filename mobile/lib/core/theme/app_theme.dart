@@ -95,6 +95,11 @@ class AppTheme {
   static const sansFamily = 'Inter';
   static const serifFamily = 'Playfair Display';
 
+  /// The GalleryZone wordmark: Cinzel with a crossbar-less A, like the brand
+  /// banner (client, 11 Dec 2026). Written 'GalleryZone'; its lowercase are
+  /// small capitals. Built by assets/fonts/make_wordmark_font.py.
+  static const wordmarkFamily = 'GZ Wordmark';
+
   /// iPhone, iPad or Mac: where the app should behave like an Apple app
   /// (tab bar, tap highlights) rather than an Android one.
   static bool get isApple =>
