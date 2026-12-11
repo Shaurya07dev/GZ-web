@@ -160,7 +160,7 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
       {/* Brand */}
       <Image src="/brand/gz-logo.png" alt="GalleryZone" width={822} height={560} priority style={abs({ left: u(2.4), top: u(-0.9), width: u(17.4) })} />
       <div style={abs({ left: u(21.4), top: u(2.6), width: u(36) })}>
-        <p className="font-display font-black leading-none" style={{ fontSize: u(5.4), letterSpacing: "-0.01em" }}>Galleryzone</p>
+        <p className="font-wordmark leading-none" style={{ fontSize: u(4.8), letterSpacing: "0.02em" }}>GalleryZone</p>
         <div className="flex items-center" style={{ gap: u(0.8), margin: `${u(0.7)} 0 ${u(0.8)}` }}>
           <span className="flex-1" style={{ height: u(0.2), background: GOLD }} />
           <span style={{ width: u(0.9), height: u(0.9), background: GOLD, transform: "rotate(45deg)" }} />
@@ -205,7 +205,7 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
             style={{ width: u(8.4), height: u(8.4), border: `${u(0.3)} solid ${GOLD}` }}
           >
             <span className="font-display font-bold leading-none" style={{ fontSize: u(3), color: GOLD }}>GZ</span>
-            <span className="font-display leading-none" style={{ fontSize: u(0.95), color: GOLD, marginTop: u(0.3) }}>GALLERYZONE</span>
+            <span className="font-wordmark leading-none" style={{ fontSize: u(0.95), color: GOLD, marginTop: u(0.3) }}>GalleryZone</span>
           </span>
         </div>
       </div>

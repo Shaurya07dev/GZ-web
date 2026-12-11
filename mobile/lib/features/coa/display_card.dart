@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/verify_url.dart';
 
 /// The "FOR SALE" display card that travels with a piece (artist MOU 8.2 and
@@ -149,14 +150,14 @@ class DisplayCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Galleryzone',
+                          // The brand wordmark (client, 11 Dec 2026).
+                          'GalleryZone',
                           maxLines: 1,
                           style: TextStyle(
-                            fontFamily: 'Playfair Display',
-                            fontWeight: FontWeight.w900,
-                            fontSize: 5.4 * u,
+                            fontFamily: AppTheme.wordmarkFamily,
+                            fontSize: 4.8 * u,
                             height: 1,
-                            letterSpacing: -0.01 * 5.4 * u,
+                            letterSpacing: 0.02 * 4.8 * u,
                           ),
                         ),
                         SizedBox(height: 0.7 * u),
@@ -585,11 +586,11 @@ class _QrPanel extends StatelessWidget {
                   ),
                   SizedBox(height: 0.3 * u),
                   Text(
-                    'GALLERYZONE',
+                    'GalleryZone',
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(
-                      fontFamily: 'Playfair Display',
+                      fontFamily: AppTheme.wordmarkFamily,
                       fontSize: 0.95 * u,
                       height: 1,
                       color: _gold,
