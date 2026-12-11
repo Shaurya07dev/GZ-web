@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Playfair_Display, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { ThemeProvider } from "@/components/theme-provider";
 import { QueryProvider } from "@/components/providers/query-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -13,6 +14,16 @@ const playfair = Playfair_Display({
   subsets: ["latin"],
   weight: ["500", "600", "700", "900"],
   style: ["normal", "italic"],
+});
+
+// The GalleryZone wordmark: Cinzel (OFL) with the A's crossbar taken off, like
+// the brand banner (client, 11 Dec 2026). Built by
+// mobile/assets/fonts/make_wordmark_font.py. Write it "GalleryZone": its
+// lowercase are small capitals.
+const wordmark = localFont({
+  src: "./fonts/GZWordmark-Medium.ttf",
+  variable: "--font-wordmark-raw",
+  weight: "500",
 });
 
 const inter = Inter({
@@ -46,7 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       // client if the user has that stored in their preference; its inline
       // script runs before React hydrates, and suppressHydrationWarning
       // tolerates that one-time server/client class mismatch.
-      className={`${playfair.variable} ${inter.variable} dark h-full antialiased`}
+      className={`${playfair.variable} ${inter.variable} ${wordmark.variable} dark h-full antialiased`}
     >
       <body
         className="min-h-full flex flex-col bg-background text-foreground pb-16 lg:pb-0"

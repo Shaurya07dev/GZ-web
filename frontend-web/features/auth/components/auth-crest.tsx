@@ -7,8 +7,8 @@ export function AuthCrest() {
   return (
     <div className="flex flex-col items-center gap-1 text-center">
       <BrandMark priority className="h-24 w-auto" />
-      <span className="text-sm font-medium tracking-[0.25em] text-foreground">
-        GALLERYZONE
+      <span className="font-wordmark text-lg tracking-[0.14em] text-foreground">
+        GalleryZone
       </span>
       {/* The old line was two words, which is why it carried 0.3em tracking.
           A full sentence at that spacing runs past the form card and breaks in

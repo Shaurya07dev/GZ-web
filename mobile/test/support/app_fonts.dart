@@ -25,6 +25,7 @@ Future<void> loadAppFonts() async {
       'PlayfairDisplay-Black.ttf',
     ],
     'Tinos': ['Tinos-Regular.ttf'],
+    'GZ Wordmark': ['GZWordmark-Medium.ttf'],
   };
   for (final entry in families.entries) {
     final loader = FontLoader(entry.key);

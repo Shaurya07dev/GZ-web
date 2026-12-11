@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/adaptive.dart';
 import '../../../core/launch.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../data/models/auth.dart';
 import '../../../data/models/artwork.dart' show SocialProofPlatform;
 import '../../auth/providers/auth_providers.dart';
@@ -121,9 +122,11 @@ class AboutScreen extends ConsumerWidget {
                           ),
                           const SizedBox(width: 10),
                           Text(
-                            'GALLERYZONE',
+                            'GalleryZone',
                             style: theme.textTheme.labelMedium?.copyWith(
-                              letterSpacing: 3,
+                              fontFamily: AppTheme.wordmarkFamily,
+                              fontSize: 15,
+                              letterSpacing: 2.5,
                             ),
                           ),
                         ],

@@ -67,8 +67,8 @@ export function SiteFooter() {
           >
             <div className="flex items-center gap-2.5">
               <BrandMark className="h-10 w-auto shrink-0" />
-              <span className="text-sm font-medium tracking-[0.18em] text-foreground">
-                GALLERYZONE
+              <span className="font-wordmark text-base tracking-[0.12em] text-foreground">
+                GalleryZone
               </span>
             </div>
 
@@ -126,8 +126,8 @@ export function SiteFooter() {
           className="-mb-6 mt-16 overflow-hidden text-center sm:-mb-10 lg:-mb-14"
           aria-hidden
         >
-          <p className="translate-y-[0.1em] bg-gradient-to-b from-gold/25 to-gold/0 bg-clip-text font-display text-[12vw] leading-none font-bold tracking-tight text-transparent select-none lg:text-[11vw]">
-            GALLERYZONE
+          <p className="translate-y-[0.1em] bg-gradient-to-b from-gold/25 to-gold/0 bg-clip-text font-wordmark text-[12vw] leading-none tracking-tight text-transparent select-none lg:text-[11vw]">
+            GalleryZone
           </p>
         </div>
       </div>
