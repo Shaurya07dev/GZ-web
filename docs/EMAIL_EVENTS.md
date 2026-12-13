@@ -155,6 +155,7 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | An aggregator wants more time | An aggregator asks for more time | Live | `holding-extension-requested` |
 | An aggregator reported a problem | An aggregator reports a problem with a piece | Live | `holding-report-filed` |
 | A refund needs doing by hand | An automatic reservation refund fails | Live | `refund-failed-admin` |
+| A courier needs booking | A packed order's courier could not be booked | Live | `courier-booking-failed-admin` |
 
 ## Not built
 

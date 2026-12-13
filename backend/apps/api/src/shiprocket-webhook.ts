@@ -19,6 +19,7 @@ import { Collections, orderStatusEventsCol, type Db, type OrderDoc } from "@gall
 import { orderStateMachine, type OrderStatus } from "@galleryzone/domain";
 import {
   classifyWebhookStatus,
+  courierWasRequested,
   type FulfilmentException,
   type ShiprocketStage,
   type WebhookPayload,
@@ -263,6 +264,11 @@ export async function applyShiprocketWebhook(
           fulfilmentException: exception,
           ...(event.awb ? { shiprocketTrackingId: event.awb } : {}),
           ...(event.carrier ? { shiprocketCarrier: event.carrier } : {}),
+          // Booked from the ShipRocket dashboard: nothing left to retry. An
+          // AWB alone doesn't say so; our own booking sends that scan too.
+          ...((order.courierPending || order.bookingFailed) && courierWasRequested(currentStatus)
+            ? { courierPending: false, bookingFailed: false }
+            : {}),
           ...(hops.length ? { status } : {}),
           ...(firstNotice ? { notificationKeys: [...notified, key] } : {}),
         },

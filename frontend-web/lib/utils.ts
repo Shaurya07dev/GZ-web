@@ -9,6 +9,11 @@ export function cn(...inputs: ClassValue[]) {
 // this (never an ad-hoc toLocaleString call), per the Global Constraints.
 // maximumFractionDigits: 0 because every price in this product is a whole
 // rupee amount (see mock-data/artworks.ts).
+/** A courier date ("2026-12-15" or "2026-12-15 12:41:22") as "15 Dec 2026". No time zone shifts the day. */
+export function formatCourierDate(date: string): string {
+  return new Date(date.slice(0, 10)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 // Catalogue values arrive as slugs ("acrylic-on-canvas") — show them as a
 // person would write them ("Acrylic on canvas").
 export function humanize(slug: string): string {

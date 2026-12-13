@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import { z } from "zod";
 import { orderStatusValues } from "@galleryzone/contracts";
 import {
@@ -6,14 +6,23 @@ import {
   FirestoreRateConfigStore,
   advanceOrderStatus,
   artworkPricingCol,
+  assertNfcDispatchAllowed,
+  claimForRefund,
+  completeShipmentBooking,
   getAddressAdmin,
   getOrder,
   getOrderAdmin,
+  hasShipment,
   listOrdersAdmin,
   markOrderRefunded,
   postArtistSale,
+  settlementPricingOf,
   providerPaymentIdForOrder,
+  recordManualBooking,
   recordNotifications,
+  recordShipmentCancelled,
+  refundRefusal,
+  releaseRefundClaim,
   type ArtworkPricingDoc,
   type Db,
   type OrderDoc,
@@ -21,11 +30,12 @@ import {
 } from "@galleryzone/db";
 import { marketplaceCheckoutPostings } from "@galleryzone/domain";
 import { FieldValue } from "firebase-admin/firestore";
-import { bookOutboundOrderShipment } from "./shiprocket-booking.ts";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { Emails } from "./mail/emails.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
+import { BookingInProgressError, bookOutboundOrderShipment } from "./shiprocket-booking.ts";
+import { cancelShiprocketOrder } from "./shiprocket.ts";
 import { DB } from "./db.module.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
@@ -48,9 +58,19 @@ type StatusPatchBody = z.infer<typeof statusPatchSchema>;
 const refundSchema = z
   .object({
     reason: z.string().min(1, "Give a short reason — it is logged on the audit trail.").max(500),
+    /** The admin called the courier off themselves; needed when the API can't. */
+    shipmentCancelledByHand: z.boolean().optional(),
   })
   .strict();
 type RefundBody = z.infer<typeof refundSchema>;
+
+const manualBookingSchema = z
+  .object({
+    awb: z.string().trim().min(3).max(60),
+    carrier: z.string().trim().min(1).max(80),
+  })
+  .strict();
+type ManualBookingBody = z.infer<typeof manualBookingSchema>;
 
 @Controller("v1/admin")
 export class AdminOrdersController {
@@ -129,15 +149,15 @@ export class AdminOrdersController {
   }
 
   /**
-   * Admin-approved refund. Issues the Razorpay refund against the captured
-   * payment, then marks the order cancelled with a `refundedAt` stamp and
-   * writes an audit-log entry under the admin's uid.
+   * Admin-approved refund. Calls off the courier (BH-15), issues the Razorpay
+   * refund against the captured payment, marks the order cancelled with a
+   * `refundedAt` stamp, writes an audit-log entry under the admin's uid and
+   * mails the buyer and the artist.
    *
    * Guard rails:
-   *  - Order must exist, must be paid/confirmed/packed (not pending,
-   *    delivered or already cancelled). Delivered means the piece has
-   *    shipped — a refund here would strand the collector with no money
-   *    and no piece.
+   *  - Order must exist, must be paid/confirmed/packed (not pending or
+   *    already cancelled), and the courier must not have collected it. A
+   *    refund then would leave the piece in transit with no order behind it.
    *  - A captured provider payment id must exist. Simulated orders
    *    (PAYMENTS_MODE=simulated) have no real payment to refund — those
    *    get a clear 409 instead of a silent no-op.
@@ -158,7 +178,16 @@ export class AdminOrdersController {
     if (!order) {
       throw new NotFoundException({ type: "about:blank", title: "Order not found", status: 404, code: "not_found" });
     }
-    if (!["paid", "confirmed", "packed"].includes(order.status)) {
+    const refusal = refundRefusal(order);
+    if (refusal === "collected") {
+      throw new ConflictException({
+        type: "about:blank",
+        title: "The courier already has this parcel, so it can't be refunded here. Returns (RTO) are handled by hand for now.",
+        status: 409,
+        code: "parcel_collected",
+      });
+    }
+    if (refusal) {
       throw new ConflictException({
         type: "about:blank",
         title: `Order cannot be refunded in status "${order.status}"`,
@@ -177,17 +206,21 @@ export class AdminOrdersController {
       });
     }
 
-    const refund = await this.razorpay.createRefund({
-      providerPaymentId,
-      amountPaise: order.totalPaise,
-      receipt: `refund-${id}`.slice(0, 40),
-      notes: { gzOrderId: id, reason: body.reason.slice(0, 200), approvedBy: req.authUser.uid },
-    });
-
-    await markOrderRefunded(this.db, id, {
-      providerRefundId: refund.id,
-      reason: body.reason,
-    });
+    // The claim keeps a booking from starting between here and the cancelled order.
+    const claimed = await claimForRefund(this.db, id);
+    let refund: { id: string; status: string };
+    try {
+      await this.cancelShipment(req.authUser.uid, id, claimed, body.shipmentCancelledByHand === true);
+      refund = await this.razorpay.createRefund({
+        providerPaymentId,
+        amountPaise: order.totalPaise,
+        receipt: `refund-${id}`.slice(0, 40),
+        notes: { gzOrderId: id, reason: body.reason.slice(0, 200), approvedBy: req.authUser.uid },
+      });
+      await markOrderRefunded(this.db, id, { providerRefundId: refund.id, reason: body.reason });
+    } finally {
+      await releaseRefundClaim(this.db, id).catch(() => undefined);
+    }
 
     // Audit log matches the shape admin-artworks.ts writes.
     await this.db.collection(Collections.auditLog).add({
@@ -200,11 +233,113 @@ export class AdminOrdersController {
       createdAt: FieldValue.serverTimestamp(),
     });
 
+    void this.emails
+      .orderStatus({
+        orderId: id,
+        customerId: order.customerId,
+        artistId: order.artwork?.artistId ?? null,
+        title: order.artwork?.title ?? "your artwork",
+        status: "cancelled",
+      })
+      .catch(this.emails.swallow("order refunded mail"));
+
     return { orderId: id, providerRefundId: refund.id, status: refund.status };
   }
 
   /**
-   * Run the paid-side effects (settlement, Shiprocket booking, notifications,
+   * No money goes back while a courier may still collect the piece (BH-15).
+   * ShipRocket bookings are cancelled through their API. A courier booked
+   * outside it, or a cancel they refuse, needs the admin to say it is done.
+   */
+  private async cancelShipment(adminId: string, orderId: string, order: OrderDoc, cancelledByHand: boolean): Promise<void> {
+    // Nothing booked, or called off by an earlier attempt whose refund then failed.
+    if (!hasShipment(order) || (order.shiprocketCancelledAt && order.courierPending)) return;
+    if ((!order.shiprocketOrderId || order.courierBookedByHand) && !cancelledByHand) {
+      throw new ConflictException({
+        type: "about:blank",
+        title: "Cancel this courier yourself first, then refund with shipmentCancelledByHand",
+        status: 409,
+        code: "shipment_needs_manual_cancel",
+        detail: `It was not booked through the API: AWB ${order.shiprocketTrackingId ?? "unknown"}, ${order.shiprocketCarrier ?? "courier unknown"}.`,
+      });
+    }
+    if (order.shiprocketOrderId) {
+      try {
+        await cancelShiprocketOrder(order.shiprocketOrderId);
+      } catch (error) {
+        if (!cancelledByHand) {
+          throw new BadGatewayException({
+            type: "about:blank",
+            title: "The courier could not be cancelled, so nothing was refunded. Cancel it in ShipRocket, then refund with shipmentCancelledByHand",
+            status: 502,
+            code: "shipment_cancel_failed",
+            detail: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
+    await recordShipmentCancelled(this.db, orderId);
+    await this.audit(adminId, "order.shipment_cancelled", orderId, {
+      shiprocketOrderId: order.shiprocketOrderId ?? null,
+      awb: order.shiprocketTrackingId ?? null,
+      byHand: cancelledByHand,
+    });
+  }
+
+  /** Book the courier again for a packed order whose booking failed (BH-13). */
+  @Roles("admin")
+  @Post("orders/:id/booking/retry")
+  async retryBooking(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
+    await this.assertDispatchAllowed(id);
+    let booked: boolean;
+    try {
+      booked = await bookOutboundOrderShipment(this.db, id, this.ewayBill);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (error instanceof BookingInProgressError) {
+        throw new ConflictException({ type: "about:blank", title: "A booking is already running for this order", status: 409, code: "booking_in_progress" });
+      }
+      throw new BadGatewayException({ type: "about:blank", title: "The courier could not be booked", status: 502, code: "booking_failed", detail });
+    }
+    if (!booked) {
+      throw new ConflictException({ type: "about:blank", title: "This order has nothing left to book", status: 409, code: "nothing_to_book" });
+    }
+    await this.audit(req.authUser.uid, "order.courier_booking_retried", id, {});
+    return { orderId: id, booked: true };
+  }
+
+  /** The admin booked a courier outside the API and enters its AWB (BH-13). */
+  @Roles("admin")
+  @Post("orders/:id/booking/manual")
+  async manualBooking(@Req() req: AuthenticatedRequest, @Param("id") id: string, @Body(new ZodValidationPipe(manualBookingSchema)) body: ManualBookingBody) {
+    await this.assertDispatchAllowed(id);
+    await recordManualBooking(this.db, id, body);
+    await completeShipmentBooking(this.db, "outbound_order", id);
+    await this.audit(req.authUser.uid, "order.courier_booked_manually", id, body);
+    return { orderId: id, trackingId: body.awb, carrier: body.carrier };
+  }
+
+  /** Booking a courier is dispatching the piece, so the NFC gate applies. */
+  private async assertDispatchAllowed(orderId: string): Promise<void> {
+    const order = (await this.db.collection(Collections.orders).doc(orderId).get()).data() as OrderDoc | undefined;
+    if (!order) throw new NotFoundException({ type: "about:blank", title: "Order not found", status: 404, code: "not_found" });
+    await assertNfcDispatchAllowed(this.db, order.artworkId, { channel: "marketplace", refId: orderId });
+  }
+
+  private async audit(adminId: string, action: string, orderId: string, detail: Record<string, unknown>): Promise<void> {
+    await this.db.collection(Collections.auditLog).add({
+      adminId,
+      action,
+      entityType: "order",
+      entityId: orderId,
+      entityLabel: null,
+      detail,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  }
+
+  /**
+   * Run the paid-side effects (settlement, notifications,
    * emails) on an order that is already in "paid" state but had those
    * effects skipped. Used after the scripts/revive-order-direct.ts fallback,
    * which writes paid state directly to Firestore and deliberately skips
@@ -212,7 +347,6 @@ export class AdminOrdersController {
    *
    * Each sub-step is idempotent-ish:
    *   - postArtistSale uses saleKey so a repeat is a no-op
-   *   - bookOutboundOrderShipment refuses if an AWB already exists
    *   - recordNotifications uses the email idempotency key, so a second
    *     call never creates a duplicate bell
    *   - emails.orderPaid has its own idempotency key under the hood
@@ -247,7 +381,10 @@ export class AdminOrdersController {
         .doc("data")
         .get();
       if (!pricingSnap.exists) throw new Error(`No pricing doc for ${order.artworkId}`);
-      const pricing = pricingSnap.data() as ArtworkPricingDoc;
+      // The price frozen when the buyer's total was fixed, and their coupon,
+      // exactly as markOrderPaid settles: not the live price, which the artist
+      // may have changed since.
+      const pricing = settlementPricingOf(order, pricingSnap.data() as ArtworkPricingDoc);
       const rateStore = new FirestoreRateConfigStore(this.db);
       const version = await rateStore.getActiveVersion(order.createdAt.toDate());
       if (!version) throw new Error("No active rate config");
@@ -264,6 +401,7 @@ export class AdminOrdersController {
             artistPricePaise: pricing.artistPricePaise,
             rates: version.rates,
             tdsApplies,
+            couponDiscountPaise: order.couponDiscountPaise ?? 0,
           }),
       });
       results.settlement = `ok:${transactionId}`;
@@ -280,17 +418,11 @@ export class AdminOrdersController {
       }
     }
 
-    // 2. Shiprocket outbound booking
-    try {
-      await bookOutboundOrderShipment(this.db, id, this.ewayBill);
-      const refreshed = await this.db.collection(Collections.orders).doc(id).get();
-      const data = refreshed.data() as OrderDoc;
-      results.shiprocket = `ok: stage=${data.shiprocketStage} awb=${data.shiprocketTrackingId} carrier=${data.shiprocketCarrier}`;
-    } catch (error) {
-      results.shiprocket = `failed: ${error instanceof Error ? error.message : String(error)}`;
-    }
+    // The courier is not booked here: that happens when the artist marks the
+    // order Ready to ship (BH-12).
+    results.shiprocket = "not booked: the courier is booked when the artist marks it Ready to ship";
 
-    // 3. In-app notifications + emails (one call, handles both)
+    // 2. In-app notifications + emails (one call, handles both)
     try {
       const [buyerSnap, artistSnap, artworkSnap] = await Promise.all([
         this.db.collection(Collections.users).doc(order.customerId).get(),

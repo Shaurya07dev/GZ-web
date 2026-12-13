@@ -1,16 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { RejectReasonDialog } from "@/features/admin/reject-reason-dialog";
 import {
   useAdminAdvanceOrderStatusMutation,
   useAdminFinishRevivedOrderMutation,
   useAdminRefundOrderMutation,
 } from "@/hooks/useAdminCommerce";
-import type { OrderStatus } from "@/types/order";
+import { isApiError } from "@/lib/api";
+import { notify } from "@/lib/notify";
+import { adminService } from "@/services/adminService";
+import type { Order, OrderStatus } from "@/types/order";
 
 // What the admin can do on this order right now, derived from its current
 // status. Mirrors backend `orderStateMachine` in packages/domain: only the
@@ -74,14 +79,13 @@ const canFinishRevived = (s: OrderStatus) => s === "paid";
  * order, and (b) advance-status endpoint had no caller so dispatch was
  * invisible to buyers.
  */
-export function AdminOrderActions({
-  orderId,
-  status,
-}: {
-  orderId: string;
-  status: OrderStatus;
-}) {
+export function AdminOrderActions({ order }: { order: Order }) {
+  const { id: orderId, status } = order;
   const [refundOpen, setRefundOpen] = useState(false);
+  const [cancelledByHand, setCancelledByHand] = useState(false);
+  const [cancelRefused, setCancelRefused] = useState(false);
+  // Offered only when we can't call the courier off ourselves, or just failed to.
+  const askCancelledByHand = !order.shiprocketOrderId || cancelRefused;
   const refund = useAdminRefundOrderMutation(orderId);
   const advance = useAdminAdvanceOrderStatusMutation(orderId);
   const finishRevived = useAdminFinishRevivedOrderMutation(orderId);
@@ -142,6 +146,7 @@ export function AdminOrderActions({
               {advanceLabel(next)}
             </Button>
           )}
+          {status === "packed" && (!order.trackingId || order.courierPending) && <BookingActions orderId={orderId} />}
           {canRefund(status) && (
             <Button
               variant="destructive"
@@ -232,6 +237,12 @@ export function AdminOrderActions({
             This reverses the Razorpay charge on the captured payment and marks
             the order cancelled. The reason is written to the audit log and
             shown to the buyer in their account history.
+            {askCancelledByHand && (
+              <label className="mt-3 flex items-center gap-2 text-foreground">
+                <input type="checkbox" checked={cancelledByHand} onChange={(event) => setCancelledByHand(event.target.checked)} />
+                I cancelled the courier myself
+              </label>
+            )}
           </>
         }
         label="Reason for refund"
@@ -240,18 +251,63 @@ export function AdminOrderActions({
         helpText="Recorded on the audit log. Refund is processed by Razorpay immediately."
         isPending={refund.isPending}
         onSubmit={(reason) =>
-          refund.mutate(reason, {
+          refund.mutate({ reason, shipmentCancelledByHand: askCancelledByHand && cancelledByHand }, {
             onSuccess: () => {
               toast.success("Refund issued");
               setRefundOpen(false);
             },
-            onError: (error) =>
+            onError: (error) => {
+              if (isApiError(error) && (error.code === "shipment_cancel_failed" || error.code === "shipment_needs_manual_cancel")) setCancelRefused(true);
               toast.error(
                 error instanceof Error ? error.message : "Refund failed",
-              ),
+              );
+            },
           })
         }
       />
     </>
+  );
+}
+
+/** A packed order with no courier coming (BH-13). */
+function BookingActions({ orderId }: { orderId: string }) {
+  const queryClient = useQueryClient();
+  const [awb, setAwb] = useState("");
+  const [carrier, setCarrier] = useState("");
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["admin-order", orderId] });
+    queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
+  };
+  const retry = useMutation({
+    mutationFn: () => adminService.retryBooking(orderId),
+    onSuccess: () => notify.success("Courier booked"),
+    onError: notify.error("The booking failed again"),
+    onSettled: refresh,
+  });
+  const manual = useMutation({
+    mutationFn: () => adminService.enterAwb(orderId, { awb: awb.trim(), carrier: carrier.trim() }),
+    onSuccess: () => notify.success("AWB recorded"),
+    onError: notify.error("Couldn't record the AWB"),
+    onSettled: refresh,
+  });
+
+  return (
+    <div className="w-full space-y-2">
+      <Button variant="outline" onClick={() => retry.mutate()} disabled={retry.isPending}>
+        {retry.isPending && <Loader2 className="size-4 animate-spin" />}
+        Retry booking
+      </Button>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          manual.mutate();
+        }}
+      >
+        <Input aria-label="AWB number" placeholder="AWB number" className="w-40" required value={awb} onChange={(event) => setAwb(event.target.value)} />
+        <Input aria-label="Courier" placeholder="Courier" className="w-40" required value={carrier} onChange={(event) => setCarrier(event.target.value)} />
+        <Button type="submit" variant="outline" disabled={manual.isPending}>Enter AWB</Button>
+      </form>
+    </div>
   );
 }

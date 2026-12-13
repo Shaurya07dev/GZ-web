@@ -9,7 +9,11 @@
 
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  COURIER_CLAIM_MS,
   Collections,
+  completeShipmentBooking,
+  courierBooked,
+  courierPhone,
   findIndianState,
   getOrCreateArtistReturnDeliveryChallan,
   getOrCreateHoldingDeliveryChallan,
@@ -25,7 +29,7 @@ import {
 } from "@galleryzone/db";
 import { invoiceUrlForShiprocket } from "./invoices.controller.ts";
 import { challanUrlForShiprocket } from "./delivery-challans.controller.ts";
-import { bookShipment, isShiprocketConfigured, pickupNicknameFor, registerPickupLocation } from "./shiprocket.ts";
+import { bookShipment, generateShippingLabel, isShiprocketConfigured, pickupNicknameFor, registerPickupLocation } from "./shiprocket.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import {
   formatNicDate,
@@ -205,6 +209,8 @@ export async function bookInboundShipment(
   if (!pickup.profile?.pickupLine1 || !pickup.profile.pickupPincode) {
     throw new Error(`booking: ${pickup.role} ${pickup.userId} has no pickup address`);
   }
+  const pickupPhone = courierPhone(pickup.user?.phone);
+  if (!pickupPhone) throw new Error(`booking: ${pickup.role} ${pickup.userId} has no mobile number on file`);
   // Register the pickup party as a Shiprocket warehouse. Works for both
   // artists AND aggregators via ensurePickupNickname.
   const pickupNickname = await ensurePickupNickname(
@@ -292,7 +298,7 @@ export async function bookInboundShipment(
         pickup.profile?.companyName ??
         pickup.user?.name ??
         (pickup.role === "artist" ? "GalleryZone Artist" : "GalleryZone Aggregator"),
-      phone: pickup.user?.phone ?? "0000000000",
+      phone: pickupPhone,
       line1: pickup.profile.pickupLine1,
       line2: pickup.profile.pickupLine2,
       city: pickup.profile.pickupCity ?? "",
@@ -334,29 +340,70 @@ export async function bookInboundShipment(
     );
 }
 
+/** Another caller holds the claim: nothing failed, and nothing is booked yet. */
+export class BookingInProgressError extends Error {}
+
+/** The order, claimed for this caller to book; null when there is nothing left to book. */
+function claimOutboundBooking(db: Db, orderId: string): Promise<OrderDoc | null> {
+  const ref = db.collection(Collections.orders).doc(orderId);
+  return db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    if (!order) throw new Error(`booking: no order ${orderId}`);
+    // Booked already, or past needing a courier (refunded, called off for a refund, or handed over).
+    if (courierBooked(order) || order.shiprocketCancelledAt || order.status === "cancelled" || order.status === "transit" || order.status === "delivered") return null;
+    if (order.status !== "packed") {
+      throw new Error(`booking: order ${orderId} is ${order.status}; the courier is booked at Ready to ship`);
+    }
+    if ((order.bookingClaimedUntil?.toMillis() ?? 0) > Date.now()) {
+      throw new BookingInProgressError(`booking: order ${orderId} is already being booked`);
+    }
+    tx.update(ref, { bookingClaimedUntil: Timestamp.fromMillis(Date.now() + COURIER_CLAIM_MS) });
+    return order;
+  });
+}
+
 /**
- * Books the artist → buyer leg for a marketplace purchase once the
- * customer payment has settled. Previously, admin had to create the
- * Shiprocket shipment by hand from the dashboard and then click
- * "Mark as packed / shipped / delivered" on the admin order page. This
- * runs the same bookShipment() call used for the inbound leg, keyed by
- * `order-<orderId>` so the courier-webhook controller can route events
- * back to the Order doc.
+ * Books the artist → buyer leg of a marketplace order, once the artist has
+ * marked it Ready to ship (BH-12), with the parcel they measured. Keyed by
+ * `order-<orderId>` so the courier webhook can route events back to the Order.
  *
- * Fire-and-forget by the caller: a Shiprocket outage must never fail
- * the payment settlement. 9 Nov 2026.
+ * Books once per order: ShipRocket's ids are saved as soon as it has the order,
+ * and a later call carries on from there instead of creating another. Throws
+ * until a courier is actually coming, so every caller retries or reports it.
+ * An order whose courier is booked, or that is cancelled or handed over, is left
+ * alone (false); one that isn't packed yet throws; and of two concurrent calls
+ * only one books (the other throws BookingInProgressError).
  */
 export async function bookOutboundOrderShipment(
   db: Db,
   orderId: string,
   ewayBillService: EwayBillService | null = null,
-): Promise<void> {
+): Promise<boolean> {
   if (!isShiprocketConfigured()) throw new Error("ShipRocket is not configured; outbound order booking was not created");
 
-  const orderSnap = await db.collection(Collections.orders).doc(orderId).get();
-  const order = orderSnap.data() as OrderDoc | undefined;
-  if (!order) throw new Error(`booking: no order ${orderId}`);
+  const order = await claimOutboundBooking(db, orderId);
+  if (!order) return false;
+  try {
+    await bookClaimedOrder(db, orderId, order, ewayBillService);
+    return true;
+  } catch (error) {
+    // Free the claim so a retry doesn't wait it out. A failed release only delays the retry.
+    await db.collection(Collections.orders).doc(orderId).update({ bookingClaimedUntil: null }).catch(() => undefined);
+    throw error;
+  }
+}
 
+async function bookClaimedOrder(db: Db, orderId: string, order: OrderDoc, ewayBillService: EwayBillService | null): Promise<void> {
+  const orderRef = db.collection(Collections.orders).doc(orderId);
+  // ShipRocket already has this order: an earlier attempt stopped part-way.
+  const progress = order.shiprocketOrderId && order.shiprocketShipmentId
+    ? {
+        shiprocketOrderId: order.shiprocketOrderId,
+        shiprocketShipmentId: order.shiprocketShipmentId,
+        awb: order.shiprocketTrackingId ?? null,
+        carrier: order.shiprocketCarrier ?? null,
+      }
+    : undefined;
   const [artworkSnap, addressSnap, buyerSnap] = await Promise.all([
     db.collection(Collections.artworks).doc(order.artworkId).get(),
     db.collection(Collections.addresses).doc(order.addressId).get(),
@@ -377,6 +424,10 @@ export async function bookOutboundOrderShipment(
   if (!artistProfile?.pickupLine1 || !artistProfile.pickupPincode) {
     throw new Error(`booking: artist ${artwork.artistId} has no pickup address`);
   }
+  const artistPhone = courierPhone(artistUser?.phone);
+  if (!artistPhone) throw new Error(`booking: artist ${artwork.artistId} has no mobile number on file`);
+  const buyerPhone = buyer?.phone?.trim();
+  if (!buyerPhone) throw new Error(`booking: buyer ${order.customerId} has no phone on file`);
 
   // Lazy-register the artist as a Shiprocket pickup location if we haven't
   // already. Without this the courier would be routed to GalleryZone HQ.
@@ -401,6 +452,7 @@ export async function bookOutboundOrderShipment(
   const consigneeStateMeta = findIndianState(address.state);
   let outboundEwbNo: string | null = null;
   if (
+    !progress &&
     ewayBillService &&
     order.invoice?.number &&
     consignorStateMeta &&
@@ -447,6 +499,18 @@ export async function bookOutboundOrderShipment(
 
   const booked = await bookShipment({
     orderReference: `order-${orderId}`,
+    ...(progress ? { progress } : {}),
+    onProgress: async (saved) => {
+      await orderRef.set(
+        {
+          shiprocketOrderId: saved.shiprocketOrderId,
+          shiprocketShipmentId: saved.shiprocketShipmentId,
+          courierPending: true,
+          ...(saved.awb ? { shiprocketTrackingId: saved.awb, shiprocketCarrier: saved.carrier } : {}),
+        },
+        { merge: true },
+      );
+    },
     ...(outboundEwbNo ? { ewayBillNo: outboundEwbNo } : {}),
     pickupLocationNickname: pickupNickname,
     // Price-drift mitigation: use the exact courier from the quote the
@@ -458,7 +522,7 @@ export async function bookOutboundOrderShipment(
       : {}),
     pickup: {
       name: artistUser?.name ?? "GalleryZone Artist",
-      phone: artistUser?.phone ?? "0000000000",
+      phone: artistPhone,
       line1: artistProfile.pickupLine1,
       line2: artistProfile.pickupLine2,
       city: artistProfile.pickupCity ?? "",
@@ -467,14 +531,16 @@ export async function bookOutboundOrderShipment(
     },
     dropoff: {
       name: buyer?.name ?? "GalleryZone Buyer",
-      phone: buyer?.phone ?? "0000000000",
+      phone: buyerPhone,
       line1: address.line1,
       line2: address.line2 ?? null,
       city: address.city,
       state: address.state,
       pincode: address.pincode,
     },
-    weightKg: artwork.physical?.weightKg ?? 2,
+    // The packed parcel. An order an admin moved to packed by hand has none.
+    weightKg: order.packing?.weightKg ?? artwork.physical?.weightKg ?? 2,
+    ...(order.packing ? { lengthCm: order.packing.lengthCm, breadthCm: order.packing.breadthCm, heightCm: order.packing.heightCm } : {}),
     artworkTitle: artwork.title,
     valueInr: Math.max(1, Math.round(order.totalPaise / 100)),
     // Tax invoice URL — Shiprocket fetches + prints it onto the label
@@ -487,15 +553,42 @@ export async function bookOutboundOrderShipment(
 
   // Same mirror pattern as the inbound booking — the webhook will push
   // stage transitions as the courier moves the parcel.
-  await db.collection(Collections.orders).doc(orderId).set(
+  await orderRef.set(
     {
-      shiprocketStage: booked.stage,
-      shiprocketTrackingId: booked.trackingId,
-      shiprocketCarrier: booked.carrier,
-      shiprocketTrackedAt: Timestamp.now(),
+      shiprocketOrderId: booked.shiprocketOrderId,
+      shiprocketShipmentId: booked.shiprocketShipmentId,
+      // The AWB only: a shipment id shown as a tracking number can't be tracked.
+      ...(booked.awb ? { shiprocketTrackingId: booked.awb, shiprocketCarrier: booked.carrier } : {}),
+      courierPending: !booked.courierRequested,
+      bookingClaimedUntil: null,
+      ...(booked.courierRequested
+        ? {
+            shiprocketStage: booked.stage,
+            shiprocketTrackedAt: Timestamp.now(),
+            pickupScheduledDate: booked.pickupScheduledDate,
+            estimatedDeliveryDate: estimatedDeliveryDate(booked.pickupScheduledDate, order.shippingQuote?.estimatedDeliveryDays),
+            bookingFailed: false,
+          }
+        : {}),
     },
     { merge: true },
   );
+  if (!booked.courierRequested) {
+    throw new Error(`ShipRocket has order-${orderId} but no courier is coming: ${booked.failure ?? "no AWB was assigned"}`);
+  }
+  // A queued retry is done with, whoever booked it. The sweep also clears it.
+  await completeShipmentBooking(db, "outbound_order", orderId).catch(() => undefined);
+
+  // After the booking is on record: a slow or missing label must not lose it.
+  const labelUrl = booked.awb ? await generateShippingLabel(booked.shiprocketShipmentId) : null;
+  if (labelUrl) await orderRef.set({ shiprocketLabelUrl: labelUrl }, { merge: true });
+}
+
+/** The pickup day (today when ShipRocket named none) plus the quoted courier days. */
+function estimatedDeliveryDate(pickupScheduledDate: string | null, days: number | null | undefined): string | null {
+  if (!days) return null;
+  const pickup = Date.parse(pickupScheduledDate?.slice(0, 10) ?? "") || Date.now();
+  return new Date(pickup + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 /**

@@ -45,7 +45,9 @@ export async function listOrdersAdmin(
 export async function getOrderAdmin(db: Firestore, orderId: string): Promise<AdminOrderView | null> {
   const snap = await db.collection(Collections.orders).doc(orderId).get();
   if (!snap.exists) return null;
-  const [view] = await withNfc(db, [await decorate(db, snap.id, snap.data() as OrderDoc)]);
+  const order = snap.data() as OrderDoc;
+  // decorate() leaves the label out of the shared view; an admin may need to print it.
+  const [view] = await withNfc(db, [{ ...(await decorate(db, snap.id, order)), shiprocketLabelUrl: order.shiprocketLabelUrl ?? null }]);
   return view ?? null;
 }
 

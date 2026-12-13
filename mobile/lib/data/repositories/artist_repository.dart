@@ -70,12 +70,61 @@ class ArtworkSavedAsDraft implements Exception {
   String toString() => 'Exception: $message';
 }
 
-/// An order for one of this artist's pieces, with what she actually receives.
+/// An order for one of this artist's pieces, with what she actually receives
+/// and where its courier booking stands.
 class ArtistOrder {
-  const ArtistOrder({required this.order, required this.artistPayout});
+  const ArtistOrder({
+    required this.order,
+    required this.artistPayout,
+    this.courierStage,
+    this.trackingId,
+    this.carrier,
+    this.labelUrl,
+    this.pickupDate,
+    this.expectedDate,
+    this.courierPending = false,
+    this.bookingFailed = false,
+  });
 
   final Order order;
   final double artistPayout;
+
+  /// `pickup`, `in_transit`, `out_for_delivery` or `delivered`; null until booked.
+  final String? courierStage;
+  final String? trackingId;
+  final String? carrier;
+
+  /// The courier's label, to print and stick on the parcel.
+  final String? labelUrl;
+
+  /// ISO dates; [pickupDate] carries the courier's time of day too.
+  final String? pickupDate;
+  final String? expectedDate;
+
+  /// The courier company has the order but nobody is assigned yet.
+  final bool courierPending;
+
+  /// Retries won't fix it: GalleryZone books it by hand.
+  final bool bookingFailed;
+}
+
+/// What Ready to ship asks about the packed parcel.
+class ParcelInput {
+  const ParcelInput({
+    required this.weightKg,
+    required this.lengthCm,
+    required this.breadthCm,
+    required this.heightCm,
+    required this.photoPaths,
+  });
+
+  final double weightKg;
+  final double lengthCm;
+  final double breadthCm;
+  final double heightCm;
+
+  /// Local files, 1 to 8.
+  final List<String> photoPaths;
 }
 
 /// An artwork of this artist's currently placed with an aggregator.
@@ -194,6 +243,13 @@ abstract class ArtistRepository {
   });
 
   Future<List<ArtistOrder>> listOrders();
+
+  /// Accepts a paid order.
+  Future<void> confirmOrder(String orderId);
+
+  /// Uploads the parcel photos and marks a confirmed order ready to ship, which
+  /// books the courier. False while no courier is assigned yet.
+  Future<bool> readyToShip(String orderId, ParcelInput parcel);
   Future<List<Settlement>> listSettlements();
   Future<List<GallerySpacePlacement>> listGallerySpaces();
 

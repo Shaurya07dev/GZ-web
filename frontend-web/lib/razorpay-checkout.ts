@@ -26,6 +26,9 @@ export interface RazorpaySession {
   name: string;
   description: string;
   prefill: { name: string; email: string; contact: string };
+  /** Seconds the sheet stays open, no longer than the checkout hold. Sent by the
+   *  order payment session only; absent means Razorpay's default. */
+  timeout?: number;
 }
 
 /** Checkout.js's success payload. Forwarded to the API, which verifies its HMAC. */
@@ -117,6 +120,9 @@ export async function openRazorpayCheckout(session: RazorpaySession): Promise<Ch
       name: session.name,
       description: session.description,
       prefill: session.prefill,
+      // Closes the sheet before the piece's hold runs out, so nobody pays for a
+      // piece another collector could already be buying.
+      ...(session.timeout ? { timeout: session.timeout } : {}),
       theme: { color: "#b8892b" },
       handler: (response: RazorpaySuccess) => finish({ success: response, dismissed: false, failureMessage: null }),
       modal: { ondismiss: () => finish({ success: null, dismissed: true, failureMessage: null }) },

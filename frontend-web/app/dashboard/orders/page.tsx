@@ -14,7 +14,7 @@ export default function ArtistOrdersPage() {
           Orders
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Track which of your pieces have sold and their fulfillment status.
+          Confirm each sale, then mark it ready to ship once it is packed. That books the courier.
         </p>
       </div>
 

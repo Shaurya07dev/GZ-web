@@ -18,6 +18,7 @@ import { DeliveryChallansController } from "./delivery-challans.controller.ts";
 import { AggregatorController } from "./aggregator.controller.ts";
 import { ModerationController } from "./moderation.controller.ts";
 import { ArtistArtworksController } from "./artist-artworks.controller.ts";
+import { ArtistFulfilmentController } from "./artist-fulfilment.controller.ts";
 import { CouponsController } from "./coupons.controller.ts";
 import { WithdrawalsController, AdminWithdrawalsController } from "./withdrawals.controller.ts";
 import { ArtistWalletController, AggregatorWalletController } from "./wallets.controller.ts";
@@ -114,6 +115,7 @@ import { DbModule } from "./db.module.ts";
     AggregatorController,
     ModerationController,
     ArtistArtworksController,
+    ArtistFulfilmentController,
     CouponsController,
     WithdrawalsController,
     AdminWithdrawalsController,

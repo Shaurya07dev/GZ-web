@@ -8,6 +8,8 @@
 //   DELETE /v1/artist/artworks/:id/images/:imageId
 //   PUT    /v1/artist/artworks/:id/images/order      {imageIds}
 //   GET    /v1/images/artworks/:artworkId/:file       public, immutable
+//   GET    /v1/images/packing/:orderId/:file          public, unguessable name
+//          (uploaded through artist-fulfilment.controller.ts)
 //
 // The bucket is private, so the serve route is the only way a browser
 // sees an image. Keys carry a random suffix and are never rewritten, so
@@ -51,13 +53,13 @@ import { CacheKeys, ReadCache } from "./read-cache.ts";
 import { Storage } from "./storage.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
-const uploadUrlSchema = z
+export const uploadUrlSchema = z
   .object({
     contentType: z.enum(IMAGE_CONTENT_TYPES),
     contentLength: z.number().int().positive().max(MAX_IMAGE_BYTES),
   })
   .strict();
-type UploadUrlBody = z.infer<typeof uploadUrlSchema>;
+export type UploadUrlBody = z.infer<typeof uploadUrlSchema>;
 
 const confirmSchema = z
   .object({
@@ -223,6 +225,18 @@ export class ImagesController {
   async serveProfilePhoto(@Param("uid") uid: string, @Param("file") file: string, @Res() res: Response) {
     if (!/^[A-Za-z0-9]+\.(jpg|png|webp)$/.test(file) || !/^[A-Za-z0-9_-]+$/.test(uid)) throw notFound();
     await this.stream(res, `profiles/${uid}/${file}`);
+  }
+
+  /**
+   * Photos of a packed parcel. The parcel is photographed before its label
+   * exists, and the name is 128 random bits, so only someone given the link
+   * (the artist, an admin) can open it.
+   */
+  @Public()
+  @Get("images/packing/:orderId/:file")
+  async servePackingPhoto(@Param("orderId") orderId: string, @Param("file") file: string, @Res() res: Response) {
+    if (!/^[a-f0-9]{32}\.(jpg|png|webp)$/.test(file) || !/^[^/]+$/.test(orderId)) throw notFound();
+    await this.stream(res, `packing/${orderId}/${file}`);
   }
 
   private async stream(res: Response, key: string): Promise<void> {

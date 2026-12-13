@@ -54,4 +54,17 @@ export interface Order {
   /** When the shipment was booked — pair with estimatedDeliveryDays to
    *  compute the ETA date on the customer UI. */
   shiprocketTrackedAt?: string | null;
+  /** The courier booking, on artist and admin reads. The label carries the
+   *  artist's address, so a buyer's read never has it. */
+  shiprocketOrderId?: number | null;
+  shiprocketLabelUrl?: string | null;
+  /** "2026-12-15 12:41:22" (IST), as the courier sends it. */
+  pickupScheduledDate?: string | null;
+  /** "2026-12-19". */
+  estimatedDeliveryDate?: string | null;
+  /** ShipRocket has the order but no courier is coming yet. */
+  courierPending?: boolean;
+  /** Retries won't fix it: an admin retries or enters an AWB. */
+  bookingFailed?: boolean;
+  fulfilmentException?: "ndr" | "rto" | "rto_delivered" | "lost" | "damaged" | "pickup_failed" | "delayed" | null;
 }

@@ -9,6 +9,7 @@ import {
   type WebhookPayload,
   type WebhookStatus,
 } from "./shiprocket.ts";
+import { shippingQuoteCacheKey, weightBandKg } from "./shipping-quote-cache.ts";
 import {
   applyShiprocketWebhook,
   nextException,
@@ -317,4 +318,70 @@ assert.equal(s1.shiprocketStage, "delivered", "the sale leg never rewinds");
 assert.equal(s1.trackingId, "19041424751540");
 assert.equal(s1.carrier, "Delhivery Surface");
 
+// BH-18: quote cache bands follow ShipRocket's 0.5 kg steps.
+assert.deepEqual([0, 0.2, 0.5, 0.51, 1, 2, 2.01].map(weightBandKg), [0.5, 0.5, 0.5, 1, 1, 2, 2.5]);
+assert.equal(shippingQuoteCacheKey("400001", "560001", 1.2), "400001_560001_1.5");
+assert.notEqual(shippingQuoteCacheKey("400001", "560001", 1), shippingQuoteCacheKey("560001", "400001", 1), "direction matters");
+assert.ok(!shippingQuoteCacheKey("40/01", "560001", 1).includes("/"), "a typed pincode can't split the doc path");
+
+// --- The client: one shared login, and no request without a timeout ------------
+// A second copy of the module, loaded with credentials; fetch is faked.
+
+process.env.SHIPROCKET_EMAIL = "check@example.test";
+process.env.SHIPROCKET_PASSWORD = "check";
+process.env.SHIPROCKET_WEBHOOK_SECRET = "check";
+process.env.SHIPROCKET_BASE_URL = "https://shiprocket.invalid";
+const live = (await import(new URL("./shiprocket.ts?live", import.meta.url).href)) as typeof import("./shiprocket.ts");
+
+const timeouts = new Map<AbortSignal, number>();
+const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+AbortSignal.timeout = (ms: number) => {
+  const signal = realTimeout(ms);
+  timeouts.set(signal, ms);
+  return signal;
+};
+const requests: Array<[string, number | undefined]> = [];
+let loginStatus = 500;
+globalThis.fetch = (async (url: string, init: RequestInit) => {
+  const path = new URL(url).pathname;
+  requests.push([path, timeouts.get(init.signal!)]);
+  if (path === "/auth/login") return new Response(JSON.stringify({ token: "t" }), { status: loginStatus });
+  const body =
+    path === "/courier/serviceability"
+      ? { data: { available_courier_companies: [{ courier_company_id: 7, courier_name: "Delhivery Surface", rate: 120 }] } }
+      : path === "/orders/create/adhoc"
+        ? { order_id: 11, shipment_id: 22 }
+        : {};
+  return new Response(JSON.stringify(body), { status: 200 });
+}) as typeof fetch;
+
+const route = { pickupPincode: "400001", dropPincode: "560001", weightKg: 1, valueInr: 1000 };
+const logins = () => requests.filter(([path]) => path === "/auth/login").length;
+const eight = () => Array.from({ length: 8 }, () => live.getShippingRate(route));
+
+const failed = await Promise.allSettled(eight());
+assert.ok(failed.every((r) => r.status === "rejected"), "a failed login fails every waiter");
+assert.equal(logins(), 1, "8 parallel quotes make one login");
+
+loginStatus = 200;
+await Promise.all(eight());
+assert.equal(logins(), 2, "the failure isn't cached: the next call logs in again, once");
+
+const party = { name: "A B", phone: "+919800000000", line1: "1 Street", city: "Mumbai", state: "Maharashtra", pincode: "400001" };
+await live.bookShipment({ orderReference: "order-x", pickup: party, dropoff: party, weightKg: 1, artworkTitle: "T", valueInr: 1000 });
+await live.registerPickupLocation({ nickname: "artist-x", name: "A", email: "a@example.test", phone: "+919800000000", addressLine1: "1 Street", city: "Mumbai", state: "Maharashtra", pincode: "400001" });
+await live.pushEwayBillToShiprocket({ orderReference: "order-x", ewayBillNo: "123456789012" });
+
+const expected: Record<string, number> = {
+  "/auth/login": 10_000,
+  "/courier/serviceability": 10_000,
+  "/orders/create/adhoc": 20_000,
+  "/courier/assign/awb": 20_000,
+  "/courier/generate/pickup": 20_000,
+  "/settings/company/addpickup": 20_000,
+  "/orders/update": 20_000,
+};
+for (const [path, ms] of requests) assert.equal(ms, expected[path], `${path} has its timeout`);
+assert.deepEqual([...new Set(requests.map(([path]) => path))].sort(), Object.keys(expected).sort(), "every endpoint was exercised");
+AbortSignal.timeout = realTimeout;
 console.log("shiprocket check passed");

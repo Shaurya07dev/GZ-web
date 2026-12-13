@@ -678,6 +678,14 @@ export interface OrderShippingQuote {
   estimatedDeliveryDays: number | null;
 }
 
+export interface OrderPacking {
+  weightKg: number;
+  lengthCm: number;
+  breadthCm: number;
+  heightCm: number;
+  photoUrls: string[];
+}
+
 export interface OrderDoc {
   artworkId: string;
   customerId: string;
@@ -746,6 +754,27 @@ export interface OrderDoc {
   /** NDR, RTO, lost, ... from the webhook. Kept apart from `status` so an
    *  exception never rewinds it; null when the shipment is on track. */
   fulfilmentException?: "ndr" | "rto" | "rto_delivered" | "lost" | "damaged" | "pickup_failed" | "delayed" | null;
+  /** The courier was called off so the order could be refunded (BH-15); nothing books it again. */
+  shiprocketCancelledAt?: FirebaseFirestore.Timestamp | null;
+  /** An admin booked this courier outside the API, so only they can call it off. */
+  courierBookedByHand?: boolean;
+  /** ShipRocket's ids for the booked shipment; cancelling takes their order id. */
+  shiprocketOrderId?: number | null;
+  shiprocketShipmentId?: number | null;
+  /** ShipRocket has the order but no courier is coming yet; a retry carries on from there. */
+  courierPending?: boolean;
+  /** Held while one caller is booking the courier or refunding the order, so no one else can. */
+  bookingClaimedUntil?: FirebaseFirestore.Timestamp | null;
+  /** What the artist entered at Ready to ship. Never in a buyer's view (order-listings.ts). */
+  packing?: OrderPacking | null;
+  /** The courier's label. It carries the artist's address: never in a buyer's view. */
+  shiprocketLabelUrl?: string | null;
+  /** As ShipRocket sends it ("2026-12-15 12:41:22", IST). */
+  pickupScheduledDate?: string | null;
+  /** "2026-12-19": the pickup day plus the quoted courier days. */
+  estimatedDeliveryDate?: string | null;
+  /** No courier is coming and retries won't fix it: an admin retries or enters an AWB (BH-13). */
+  bookingFailed?: boolean;
   /** Permanent `order-<state>/<orderId>` keys of the status notices the
    *  courier webhook has already sent, so a repeat never notifies again. */
   notificationKeys?: string[];

@@ -1484,4 +1484,22 @@ export const catalogue: CatalogueEntry[] = [
   { id: "holding-extension-requested", who: "Admin", when: "An aggregator asks for more time", make: (c) => holdingExtensionRequested({ title: T, aggregatorName: "Kala Ghar Gallery", until: D, assurance: "A collector has seen it twice and is deciding this week.", artworkId: "art_44" }, c) },
   { id: "holding-report-filed", who: "Admin", when: "An aggregator reports a problem with a piece", make: (c) => holdingReportFiledAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", issueType: "damaged_in_transit", description: "The frame corner arrived cracked." }, c) },
   { id: "refund-failed-admin", who: "Admin", when: "An automatic reservation refund fails", make: (c) => refundFailedAdmin({ intentId: "ri_77", aggregatorName: "Kala Ghar Gallery", amountPaise: 370_000, reason: "BAD_REQUEST_ERROR: payment is not captured" }, c) },
+  { id: "courier-booking-failed-admin", who: "Admin", when: "A packed order's courier could not be booked", make: (c) => courierBookingFailedAdmin({ orderId: "ord_abc123", title: T, reason: "ShipRocket order create failed (422): wrong pincode" }, c) },
 ];
+
+export function courierBookingFailedAdmin(i: { orderId: string; title: string; reason: string }, c: Ctx): Content {
+  return {
+    subject: `Courier not booked: ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "A courier needs booking",
+      paragraphs: [
+        rich`${strong(i.title)} is packed, but no courier is coming for it yet. Booking is retried automatically for 24 hours. If it keeps failing, the order is flagged for you to retry, or to book by hand and enter the AWB.`,
+      ],
+      details: [["Order", i.orderId]],
+      note: { label: "What happened", text: i.reason },
+      cta: { label: "Open orders", url: `${c.site}/admin/orders` },
+    },
+  };
+}

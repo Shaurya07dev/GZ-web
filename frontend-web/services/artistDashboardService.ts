@@ -37,6 +37,7 @@ import type { DeactivationRequest, Settlement } from "@/types/admin";
 import { http } from "@/lib/api";
 import { ARTIST_PAYOUT_DAYS_AFTER_DELIVERY } from "@/lib/pricing";
 import { paiseToRupees, toOrder, type OrderDto } from "@/lib/api-mappers";
+import { compressImage } from "@/lib/image/compress";
 import { artistArtworkApi, toOwnerArtwork, type OwnerArtworkDto, type SubmitImage } from "@/services/artistArtworkApi";
 import { artistWalletApi } from "@/services/artistWalletApi";
 import { profileApi, type FreeAccess, type OwnProfileDto, type OwnProfilePatch } from "@/services/profileApi";
@@ -151,6 +152,14 @@ export interface ArtworkKpiMetric {
   delta: string;
   positive: boolean;
   icon: (typeof KPI_METRICS)[number]["icon"];
+}
+
+/** What Ready to ship asks about the packed parcel. */
+export interface ParcelInput {
+  weightKg: number;
+  lengthCm: number;
+  breadthCm: number;
+  heightCm: number;
 }
 
 export interface SubmitArtworkInput {
@@ -394,6 +403,27 @@ export const artistDashboardService = {
     const { orders } = await http.get<{ orders: (OrderDto & { artistNetPaise: number })[] }>("/v1/artist/orders");
     return orders.map((o) => ({ ...toOrder(o), artistPayout: paiseToRupees(o.artistNetPaise) }));
   },
+
+  // The artist's two steps on a paid order; the courier is booked at the second.
+  confirmOrder: (orderId: string) => http.post(`/v1/artist/orders/${encodeURIComponent(orderId)}/confirm`),
+
+  /** Uploads one photo of the packed parcel and returns the URL Ready to ship takes. */
+  uploadPackingPhoto: async (orderId: string, original: File): Promise<string> => {
+    const file = await compressImage(original, "artwork");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error(`"${file.name}" isn't a JPEG, PNG or WebP image.`);
+    if (file.size > 15 * 1024 * 1024) throw new Error(`"${file.name}" is larger than 15 MB. Please resize it and try again.`);
+    const slot = await http.post<{ uploadUrl: string; url: string; headers: Record<string, string> }>(
+      `/v1/artist/orders/${encodeURIComponent(orderId)}/packing-photos/upload-url`,
+      { contentType: file.type, contentLength: file.size },
+    );
+    const put = await fetch(slot.uploadUrl, { method: "PUT", headers: slot.headers, body: file }).catch(() => null);
+    if (!put?.ok) throw new Error(`"${file.name}" couldn't be uploaded. Check your connection and try again.`);
+    return slot.url;
+  },
+
+  // Booking the courier takes several ShipRocket calls, longer than the default timeout.
+  readyToShip: (orderId: string, parcel: ParcelInput & { photoUrls: string[] }) =>
+    http.post<{ booked: boolean }>(`/v1/artist/orders/${encodeURIComponent(orderId)}/ready-to-ship`, parcel, { timeout: 120_000 }),
 
   /**
    * Settlements the artist is party to. Prefers the real

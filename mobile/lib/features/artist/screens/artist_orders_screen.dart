@@ -11,6 +11,7 @@ import '../../account/widgets/order_widgets.dart';
 import '../../marketplace/widgets/artwork_card.dart';
 import '../providers/artist_providers.dart';
 import '../widgets/artist_widgets.dart';
+import '../widgets/order_fulfilment.dart';
 
 /// Port of `features/dashboard/orders-table.tsx` — orders for this artist's
 /// pieces, each showing what she actually receives rather than what the
@@ -202,6 +203,10 @@ class _ArtistOrdersTabState extends ConsumerState<ArtistOrdersTab> {
                                   label: 'Your payout',
                                   value: formatInr(entry.artistPayout),
                                   gold: true,
+                                ),
+                                OrderFulfilment(
+                                  key: ValueKey(entry.order.id),
+                                  entry: entry,
                                 ),
                               ],
                             ),

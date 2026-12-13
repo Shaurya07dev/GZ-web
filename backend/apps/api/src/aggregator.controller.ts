@@ -1,5 +1,5 @@
 // Aggregator (partner gallery) portal.
-//   GET  /v1/aggregator/inventory              reservable pieces with this month's terms
+//   GET  /v1/aggregator/inventory              reservable pieces with this month's terms (?limit=, ?cursor=)
 //   GET  /v1/aggregator/holdings               what I hold (any status)
 //   POST /v1/aggregator/holdings               reserve — sets the price (month 1 only), records the advance, takes the piece off the marketplace
 //   GET  /v1/aggregator/holdings/:id
@@ -9,7 +9,7 @@
 // The signed MOU and an approved GST number are preconditions for reserving
 // (custody without an agreement is not a state this platform allows).
 
-import { BadRequestException, Body, Controller, ConflictException, ForbiddenException, Get, Inject, NotFoundException, Param, Post, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, ConflictException, ForbiddenException, Get, Inject, NotFoundException, Param, Post, Query, Req } from "@nestjs/common";
 import {
   AggregatorFlowError,
   AggregatorReadError,
@@ -22,6 +22,7 @@ import {
   hasSignedCurrentMou,
   listAggregatorHoldings,
   listAggregatorInventory,
+  parseInventoryCursor,
   recordAggregatorSale,
   requestHoldingExtension,
   reserveHolding,
@@ -46,7 +47,7 @@ import { DB } from "./db.module.ts";
 import { ReadCache } from "./read-cache.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 import { bookInboundShipment, bookOutboundAggregatorSaleShipment, bookReturnShipment } from "./shiprocket-booking.ts";
-import { getShippingRate } from "./shiprocket.ts";
+import { cachedShippingRatePaise } from "./shipping-quote-cache.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 
 const notFound = () => new NotFoundException({ type: "about:blank", title: "Not found", status: 404, code: "not_found" });
@@ -74,14 +75,13 @@ export class AggregatorController {
   }
 
   /**
-   * Returns a callback that asks Shiprocket for a live artist→aggregator
-   * shipping quote (in paise). Reads the two profiles just-in-time and
-   * caches nothing — correct for the inventory browse where every
-   * artwork is a different artist, and fine for the reserve path too.
+   * Returns a callback that gives the artist→aggregator shipping quote
+   * (in paise) for the inventory browse, cached for 24 h (see
+   * shipping-quote-cache.ts). The reservation intent reads the same cache,
+   * so the charge matches the number shown here.
    * Returns null when either pincode is missing or Shiprocket refuses
    * the pair (unserviceable route) so callers fall through to the
-   * rate-config default. Shared by inventory listing + reservation so
-   * both show the same number.
+   * rate-config default.
    */
   private deliveryQuoteFor(aggregatorId: string) {
     return async (input: {
@@ -100,24 +100,29 @@ export class AggregatorController {
       const pickup = artistProfile?.pickupPincode?.trim();
       const drop = aggProfile?.pickupPincode?.trim();
       if (!pickup || !drop) return null;
-      const quote = await getShippingRate({
+      return cachedShippingRatePaise(this.db, {
         pickupPincode: pickup,
         dropPincode: drop,
         weightKg: input.artworkWeightKg,
         valueInr: input.declaredValueInr,
       });
-      return quote ? quote.ratePaise : null;
     };
   }
 
   @Roles("aggregator")
   @Get("inventory")
-  async inventory(@Req() req: AuthenticatedRequest) {
-    return {
-      artworks: await listAggregatorInventory(this.db, await this.rates(), req.authUser.uid, {
-        getDeliveryQuote: this.deliveryQuoteFor(req.authUser.uid),
-      }),
-    };
+  async inventory(@Req() req: AuthenticatedRequest, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
+    const after = cursor ? parseInventoryCursor(cursor) : null;
+    if (cursor && !after) throw new BadRequestException({ type: "about:blank", title: "Invalid cursor", status: 400 });
+    return listAggregatorInventory(this.db, await this.rates(), req.authUser.uid, {
+      getDeliveryQuote: this.deliveryQuoteFor(req.authUser.uid),
+      // No ?limit= means the whole list, as before: the website and installed
+      // app builds read only `artworks`, so paging them by default would hide
+      // every piece after the first page (and the website's reserve screen
+      // looks the piece up in this same list).
+      limit: limit === undefined ? Number.MAX_SAFE_INTEGER : Math.min(100, Math.max(1, Math.trunc(Number(limit)) || 30)),
+      ...(after ? { after } : {}),
+    });
   }
 
   @Roles("aggregator")
