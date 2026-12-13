@@ -11,18 +11,20 @@ export function useArtwork(id: string) {
 }
 
 /**
- * Live reservation state for one artwork. Polled every 10 seconds while
- * the artwork detail page is open so the Buy Now disabled state reflects
- * what another collector is doing right now. refetchIntervalInBackground
- * is false so a tab left open doesn't keep hitting the server when no
- * one's watching it. Added 16 Nov 2026 for concurrent-buyer protection.
+ * Live reservation state for one artwork, so Buy Now is blocked while another
+ * collector holds the piece (added 16 Nov 2026). Polled only while a hold
+ * exists, to see it expire or clear; otherwise it is read on page view and on
+ * window focus. The server's claim at checkout is what enforces the hold.
  */
 export function useArtworkReservation(id: string) {
   return useQuery({
     queryKey: ["artwork", id, "reservation"],
     queryFn: () => artworkService.reservation(id),
     enabled: Boolean(id),
-    refetchInterval: 10_000,
+    // "always": coming back from checkout must not show the cached "no hold".
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => (query.state.data?.reserved ? 30_000 : false),
     refetchIntervalInBackground: false,
   });
 }
