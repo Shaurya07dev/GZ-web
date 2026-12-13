@@ -127,6 +127,13 @@ interface AuthCache {
 }
 
 let authCache: AuthCache | null = null;
+// Parallel quotes on a cold cache would each log in; they share one attempt.
+let pendingToken: Promise<string> | null = null;
+
+// A hung ShipRocket call must not hold a checkout or a booking open. Booking
+// calls get longer: giving up on one they are still working on costs a retry.
+const RATE_TIMEOUT_MS = 10_000;
+const BOOKING_TIMEOUT_MS = 20_000;
 
 export function isShiprocketConfigured(): boolean {
   return CONFIG !== null;
@@ -187,6 +194,7 @@ export async function registerPickupLocation(input: PickupLocationInput): Promis
       country: "India",
       pin_code: input.pincode,
     }),
+    signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
   });
   if (res.ok) {
     return { nickname: input.nickname, alreadyExisted: false };
@@ -261,7 +269,14 @@ async function persistToken(cache: AuthCache): Promise<void> {
   }
 }
 
-async function getToken(): Promise<string> {
+function getToken(): Promise<string> {
+  pendingToken ??= readOrFetchToken().finally(() => {
+    pendingToken = null;
+  });
+  return pendingToken;
+}
+
+async function readOrFetchToken(): Promise<string> {
   if (!isShiprocketConfigured()) throw new Error("ShipRocket credentials are not configured");
   // Tokens are valid for 10 days; refresh a day early to leave a cushion.
   if (authCache && authCache.expiresAt > Date.now() + 86_400_000) return authCache.token;
@@ -277,6 +292,7 @@ async function getToken(): Promise<string> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: CONFIG!.email, password: CONFIG!.password }),
+    signal: AbortSignal.timeout(RATE_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`ShipRocket auth failed (${res.status})`);
   const data = (await res.json()) as { token: string };
@@ -349,6 +365,7 @@ export async function getShippingRate(input: ShippingRateInput): Promise<Shippin
   const res = await fetch(`${CONFIG!.baseUrl}/courier/serviceability?${params.toString()}`, {
     method: "GET",
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(RATE_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -497,6 +514,7 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
   });
   if (!res.ok) {
     // Pre-launch audit: 422 responses carry the specific field that was
@@ -612,6 +630,7 @@ async function assignCourier(input: {
       Authorization: `Bearer ${input.token}`,
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
@@ -637,6 +656,7 @@ async function requestPickup(input: { shipmentId: number; token: string }): Prom
       Authorization: `Bearer ${input.token}`,
     },
     body: JSON.stringify({ shipment_id: [input.shipmentId] }),
+    signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
@@ -806,6 +826,7 @@ export async function pushEwayBillToShiprocket(input: {
         order_id: input.orderReference,
         ewaybill_no: input.ewayBillNo,
       }),
+      signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
     });
     if (!res.ok) {
       console.warn(
