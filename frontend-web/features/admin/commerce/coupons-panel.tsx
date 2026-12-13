@@ -193,10 +193,11 @@ function CreateCouponDialog({
   const [value, setValue] = useState<string>("10");
   const [minOrder, setMinOrder] = useState<string>("");
   const [maxDiscount, setMaxDiscount] = useState<string>("");
-  const [validFrom, setValidFrom] = useState(
+  // Lazy initialisers: read the clock once on mount, not on every render.
+  const [validFrom, setValidFrom] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
-  const [validUntil, setValidUntil] = useState(
+  const [validUntil, setValidUntil] = useState(() =>
     new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10),
   );
   const [usageCap, setUsageCap] = useState<string>("");

@@ -4,6 +4,7 @@ import { PhotoSwiper, sortedPhotos } from "@/components/shared/photo-swiper";
 import Link from "next/link";
 import { Heart, Pin, ShoppingBag } from "lucide-react";
 import { cn, humanize } from "@/lib/utils";
+import { useNow } from "@/lib/hooks/use-now";
 import { isPlaceholderImage } from "@/lib/api-mappers";
 import { useWishlistStore } from "@/store/useWishlistStore";
 import { PriceTag } from "@/components/shared/price-tag";
@@ -67,8 +68,12 @@ export function ArtworkCard({ artwork, className }: ArtworkCardProps) {
   const status = isAvailable ? null : (STATUS_LABEL[artwork.status] ?? "Unavailable");
   const details = [humanize(artwork.medium), artwork.yearCreated].filter(Boolean).join(", ");
   const size = artwork.dimensions?.replace(/\s+x\s+/gi, " × ");
+  const now = useNow();
+  // Until the clock is known (SSR/hydration) trust the stored pin, so the
+  // server HTML and the first client render agree.
   const isFeatured =
-    !!artwork.promotedUntil && new Date(artwork.promotedUntil).getTime() > Date.now();
+    !!artwork.promotedUntil &&
+    (now === null || new Date(artwork.promotedUntil).getTime() > now);
 
   return (
     <article
