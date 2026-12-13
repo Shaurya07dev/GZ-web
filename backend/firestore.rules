@@ -6,8 +6,9 @@ rules_version = '2';
 // the only reader of anything private. Admin SDK requests are NOT subject to
 // these rules at all. The website and app read and write through the API;
 // neither talks to Firestore directly. That keeps state-machine transitions,
-// ledger balance and audit logging enforceable (Firestore itself has no
-// triggers/constraints on the Spark plan this project is on).
+// ledger balance and audit logging enforceable. The project's billing plan
+// must be confirmed: the free Spark plan caps daily reads and has no backups
+// (BH-25), and production needs Blaze with a budget alert.
 //
 // NO CLIENT READ NEEDS A SIGN-IN (BH-24). A client may read only what is
 // public to everyone; everything else falls to the catch-all at the bottom.
