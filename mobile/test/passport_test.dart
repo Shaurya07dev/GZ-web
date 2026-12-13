@@ -124,9 +124,9 @@ void main() {
         );
         expect(text.any((line) => line.contains('24 × 36 in')), isTrue);
         expect(
-          text.any((line) => line.startsWith('Mixed media · Rajasthan')),
+          text.any((line) => line.startsWith('Phad Painting')),
           isTrue,
-          reason: 'the art form leads with the category, then its tradition',
+          reason: 'the art form is the tradition the artist chose, not the category',
         );
 
         // Ownership is not printed: a certificate is permanent, ownership is not.

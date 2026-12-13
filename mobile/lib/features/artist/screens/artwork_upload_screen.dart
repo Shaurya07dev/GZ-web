@@ -22,7 +22,6 @@ import '../painting_styles.dart';
 import '../providers/artist_providers.dart';
 import '../widgets/artist_widgets.dart';
 import '../widgets/artwork_type_picker.dart';
-import '../widgets/painting_style_picker.dart';
 
 enum _SubmitMode { draft, review }
 
@@ -304,14 +303,6 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
     final pick = await showArtworkTypePicker(context, selected: _type);
     if (pick == null || !mounted) return;
     setState(() => _type = pick.value ?? '');
-  }
-
-  // --- Painting style ----------------------------------------------------------------
-
-  Future<void> _pickStyle() async {
-    final pick = await showPaintingStylePicker(context, selected: _style);
-    if (pick == null || !mounted) return;
-    setState(() => _style = pick.name ?? '');
   }
 
   // --- Submitting --------------------------------------------------------------------
@@ -889,36 +880,6 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
               counterText: '',
             ),
           ),
-        ],
-        if (_category == 'painting') ...[
-          const SizedBox(height: 14),
-          InkWell(
-            onTap: _pickStyle,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            child: InputDecorator(
-              decoration: InputDecoration(
-                labelText: 'Painting style',
-                suffixIcon: const Icon(LucideIcons.chevronsUpDown, size: 16),
-                helperText:
-                    'One of ${paintingStyles.length} world painting traditions — search by name, region, '
-                    'or category.',
-                helperMaxLines: 2,
-              ),
-              isEmpty: _style.isEmpty,
-              child: Text(_style, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-          ),
-          if (_style == 'Other') ...[
-            const SizedBox(height: 10),
-            TextFormField(
-              controller: _styleOther,
-              maxLength: 80,
-              decoration: const InputDecoration(
-                hintText: 'Name the painting style',
-                counterText: '',
-              ),
-            ),
-          ],
         ],
         const SizedBox(height: 14),
         TextFormField(

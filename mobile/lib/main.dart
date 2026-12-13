@@ -82,6 +82,7 @@ Stream<LicenseEntry> _fontLicenses() async* {
     ('Inter', 'OFL-Inter.txt'),
     ('Playfair Display', 'OFL-PlayfairDisplay.txt'),
     ('Tinos', 'OFL-Tinos.txt'),
+    ('GZ Wordmark (Cinzel)', 'OFL-Cinzel.txt'),
   ]) {
     yield LicenseEntryWithLineBreaks([
       family,

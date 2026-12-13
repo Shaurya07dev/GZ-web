@@ -133,7 +133,7 @@ class _MoreRow extends StatelessWidget {
       title: Text(item.label, style: theme.textTheme.bodyMedium),
       subtitle: Text(item.subtitle, style: theme.textTheme.labelSmall),
       trailing: const Icon(Icons.chevron_right, size: 18),
-      onTap: () => context.push(item.route),
+      onTap: () => item.open(context),
     );
   }
 }

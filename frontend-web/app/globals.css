@@ -11,6 +11,7 @@
   --font-display: var(--font-display-raw);
   --font-mono: var(--font-body-raw);
   --font-heading: var(--font-display-raw);
+  --font-wordmark: var(--font-wordmark-raw);
 
   --color-gold: var(--gold);
   --color-gold-bright: var(--gold-bright);

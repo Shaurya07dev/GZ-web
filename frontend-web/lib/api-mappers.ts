@@ -18,6 +18,8 @@ export interface ArtworkDto {
   title: string;
   description: string;
   category: string;
+  /** The art form the artist chose ("Realism"). */
+  artworkType?: string | null;
   medium: string;
   dimensions: string | null;
   yearCreated: number | null;
@@ -110,6 +112,9 @@ export function toArtwork(dto: ArtworkDto): Artwork {
     artistName: dto.artistName,
     verifiedArtist: dto.verifiedArtist ?? false,
     category: dto.category,
+    // The certificate's and display card's Art Form (client, 11 Dec 2026: the
+    // verify page printed the category because this was dropped).
+    artworkType: dto.artworkType ?? null,
     medium: dto.medium,
     customerPrice: paiseToRupees(dto.displayPricePaise),
     thumbnailUrl: cover?.thumbnailUrl ?? ARTWORK_PLACEHOLDER_IMAGE,

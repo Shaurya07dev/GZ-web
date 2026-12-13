@@ -33,8 +33,8 @@ export default function NotFound() {
           className="mb-10 flex items-center gap-2.5 transition-opacity hover:opacity-85"
         >
           <BrandMark priority className="h-9 w-auto" />
-          <span className="text-sm font-medium tracking-[0.18em] text-foreground">
-            GALLERYZONE
+          <span className="font-wordmark text-base tracking-[0.12em] text-foreground">
+            GalleryZone
           </span>
         </Link>
 

@@ -180,7 +180,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     ),
                   ),
                   Transform.translate(
-                    offset: const Offset(0, 54),
+                    // Clear of the mark: since the 5 Dec icon, its ink reaches
+                    // 732/1024 of the box, 62 below the centre (client, 12 Dec
+                    // 2026: the letters sat on the logo).
+                    offset: const Offset(0, 92),
                     child: _Vanish(
                       away: _wordAway,
                       child: Column(
@@ -438,9 +441,9 @@ class _Wordmark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.labelLarge?.copyWith(
-      fontFamily: AppTheme.sansFamily,
+      fontFamily: AppTheme.wordmarkFamily,
       fontWeight: FontWeight.w500,
-      fontSize: 12.5,
+      fontSize: 16,
       color: AppColors.darkForeground.withValues(alpha: 0.86),
     );
     return AnimatedBuilder(
@@ -448,8 +451,8 @@ class _Wordmark extends StatelessWidget {
       builder: (context, _) {
         final t = reveal.value;
         final word = Text(
-          'GALLERYZONE',
-          style: style?.copyWith(letterSpacing: 5 + (1 - t) * 4),
+          'GalleryZone',
+          style: style?.copyWith(letterSpacing: 3.5 + (1 - t) * 4),
         );
         if (t == 1) return word;
         final edge = t * 1.3 - 0.15;

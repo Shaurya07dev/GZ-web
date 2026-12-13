@@ -38,8 +38,9 @@ enum AppBackdrop {
   final double strength;
 }
 
-/// Manish's four, in his order. The marketplace home shows one per day.
-const backdropRotation = [AppBackdrop.sunburst, AppBackdrop.facets, AppBackdrop.champagne, AppBackdrop.silk];
+/// Manish's four, in his order, less the sunburst: that one is for the sign-in
+/// screens only (client, 11 Dec 2026). The marketplace home shows one per day.
+const backdropRotation = [AppBackdrop.facets, AppBackdrop.champagne, AppBackdrop.silk];
 
 AppBackdrop rotationFor(DateTime day) =>
     backdropRotation[day.difference(DateTime(day.year)).inDays % backdropRotation.length];
@@ -57,7 +58,7 @@ AppBackdrop backdropFor(String location, {DateTime? today}) {
   if (under('/checkout') || under('/account/cart') || matches(r'^/marketplace/[^/]+$') || matches(r'^/account/transfers/[^/]+/pay$')) {
     return AppBackdrop.champagne;
   }
-  // Welcome: the first screens anyone sees.
+  // Welcome: the sign-in screens. The only place the sunburst appears.
   const welcome = ['/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/onboarding/verify'];
   if (welcome.any(under)) return AppBackdrop.sunburst;
   // Own and verify: passports, certificates and what a collector owns.

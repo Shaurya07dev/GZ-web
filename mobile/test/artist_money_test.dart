@@ -16,6 +16,7 @@ import 'package:gallery_zone/features/artist/providers/artist_providers.dart';
 import 'package:gallery_zone/features/artist/screens/artist_account_screens.dart';
 import 'package:gallery_zone/features/artist/screens/artist_catalog_screens.dart';
 import 'package:gallery_zone/features/artist/screens/artist_network_screen.dart';
+import 'package:gallery_zone/features/artist/screens/artist_sales_screen.dart';
 import 'package:gallery_zone/features/artist/screens/artist_settlements_screen.dart';
 import 'package:gallery_zone/features/artist/screens/artist_wallet_screen.dart';
 import 'package:gallery_zone/features/auth/providers/auth_providers.dart';
@@ -296,6 +297,19 @@ void main() {
   });
 
   group('earnings', () {
+    testWidgets(
+      'Orders and Earnings carry the website names, and the menu opens the one asked for (client, 12 Dec 2026)',
+      (tester) async {
+        await _show(tester, const ArtistSalesScreen(tab: 'orders'), artist: _Artist());
+        expect(find.text('Orders & Earnings'), findsOneWidget);
+        for (final name in ['Earnings', 'Orders', 'Settlements']) {
+          expect(find.widgetWithText(Tab, name), findsOneWidget, reason: name);
+        }
+        final tabs = DefaultTabController.of(tester.element(find.byType(TabBar)));
+        expect(tabs.index, 1, reason: '?tab=orders opens Orders');
+      },
+    );
+
     testWidgets(
       'names the three figures the website does, and no longer calls the split provisional',
       (tester) async {
