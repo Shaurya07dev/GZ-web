@@ -26,7 +26,9 @@ const emails = {
   courierBookingFailed: async () => undefined,
   swallow: () => () => undefined,
 };
-const controller = new ArtistFulfilmentController(db, emails as never, null as never);
+const storage = { presignUpload: async (key: string) => `https://bucket.invalid/${key}` };
+const env = { publicApiUrl: "https://api.example.test/" };
+const controller = new ArtistFulfilmentController(db, emails as never, null as never, storage as never, env as never);
 
 beforeEach(async () => {
   await resetDb();
@@ -115,4 +117,18 @@ test("the label and packing photos reach the artist, not the buyer", async () =>
   const [artistView] = await listArtistOrders(db, artistId);
   assert.ok(artistView!.shiprocketLabelUrl);
   assert.deepEqual(artistView!.packing?.photoUrls, packing.photoUrls);
+});
+
+test("only the order's artist gets a packing photo upload, and its URL passes Ready to ship", async () => {
+  const { orderId, artistId } = await seedMarketplaceOrder(db, { status: "confirmed" });
+  const stranger = await seedMarketplaceOrder(db);
+  const body = { contentType: "image/jpeg" as const, contentLength: 1000 };
+  await assert.rejects(controller.packingPhotoUploadUrl(as(stranger.artistId), orderId, body), /No order/);
+  await assert.rejects(controller.packingPhotoUploadUrl(as(stranger.artistId), stranger.orderId, body), code("not_ready_to_ship"));
+
+  const slot = await controller.packingPhotoUploadUrl(as(artistId), orderId, body);
+  assert.match(slot.key, new RegExp(`^packing/${orderId}/[a-f0-9]{32}\\.jpg$`));
+  assert.equal(slot.url, `https://api.example.test/v1/images/${slot.key}`);
+  await controller.readyToShip(as(artistId), orderId, { ...packing, photoUrls: [slot.url] });
+  assert.deepEqual((await orderDoc(orderId)).packing.photoUrls, [slot.url]);
 });

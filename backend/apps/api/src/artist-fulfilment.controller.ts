@@ -1,6 +1,7 @@
 // The artist's side of a marketplace order (BH-12): confirm it, then mark it
 // Ready to ship, which is what books the courier.
 
+import { randomUUID } from "node:crypto";
 import { BadRequestException, Body, ConflictException, Controller, HttpCode, Inject, Logger, Param, Post, Req } from "@nestjs/common";
 import { z } from "zod";
 import {
@@ -12,6 +13,7 @@ import {
   enqueueShipmentBooking,
   getArtistOrder,
   hasShipment,
+  imageUrlFor,
   markOrderPacked,
   type Db,
   type OrderDoc,
@@ -19,12 +21,15 @@ import {
   type ProfileDoc,
   type UserDoc,
 } from "@galleryzone/db";
+import type { AppEnv } from "@galleryzone/config";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
-import { DB } from "./db.module.ts";
+import { DB, ENV } from "./db.module.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
+import { uploadUrlSchema, type UploadUrlBody } from "./images.controller.ts";
 import { Emails } from "./mail/emails.ts";
 import { BookingInProgressError, bookOutboundOrderShipment } from "./shiprocket-booking.ts";
+import { Storage } from "./storage.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
 const centimetres = z.number().positive().max(300);
@@ -47,6 +52,8 @@ export class ArtistFulfilmentController {
     @Inject(DB) private readonly db: Db,
     private readonly emails: Emails,
     private readonly ewayBill: EwayBillService,
+    private readonly storage: Storage,
+    @Inject(ENV) private readonly env: AppEnv,
   ) {}
 
   private tell(orderId: string, order: OrderDoc, artistId: string, title: string, status: "confirmed" | "packed") {
@@ -62,6 +69,19 @@ export class ArtistFulfilmentController {
     const { order, artwork, changed } = await confirmOrder(this.db, id, req.authUser.uid);
     if (changed) this.tell(id, order, req.authUser.uid, artwork.title, "confirmed");
     return { orderId: id, status: "confirmed" };
+  }
+
+  /** Where to PUT one photo of the packed parcel; `url` then goes into Ready to ship's `photoUrls`. */
+  @Roles("artist")
+  @Post(":id/packing-photos/upload-url")
+  async packingPhotoUploadUrl(@Req() req: AuthenticatedRequest, @Param("id") id: string, @Body(new ZodValidationPipe(uploadUrlSchema)) body: UploadUrlBody) {
+    const { order } = await getArtistOrder(this.db, id, req.authUser.uid);
+    if (order.status !== "confirmed" && order.status !== "packed") {
+      throw new ConflictException({ type: "about:blank", title: `Packing photos can't be added to an order that is "${order.status}"`, status: 409, code: "not_ready_to_ship" });
+    }
+    const key = `packing/${id}/${randomUUID().replaceAll("-", "")}.${body.contentType.replace("image/", "").replace("jpeg", "jpg")}`;
+    const uploadUrl = await this.storage.presignUpload(key, body.contentType, body.contentLength);
+    return { key, uploadUrl, url: imageUrlFor(this.env.publicApiUrl, key), expiresInSeconds: 600, method: "PUT", headers: { "Content-Type": body.contentType } };
   }
 
   @Roles("artist")

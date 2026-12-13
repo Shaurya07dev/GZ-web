@@ -28,7 +28,7 @@ const emails = {
   courierBookingFailed: async (input: { orderId: string }) => void alerts.push(input),
   swallow: () => () => undefined,
 };
-const artist = new ArtistFulfilmentController(db, emails as never, null as never);
+const artist = new ArtistFulfilmentController(db, emails as never, null as never, null as never, null as never);
 const admin = new AdminOrdersController(db, emails as never, null as never, null as never);
 // The real sweep, to prove it picks `outbound_order` up.
 const sweep = new HoldingExpirySweep(db, { clear: () => undefined } as never, emails as never, null as never, { enabled: false } as never);

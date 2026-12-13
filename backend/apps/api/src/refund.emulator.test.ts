@@ -35,7 +35,7 @@ const razorpay = {
     return { id: "rfnd_1", status: "processed" };
   },
 };
-const artist = new ArtistFulfilmentController(db, emails as never, null as never);
+const artist = new ArtistFulfilmentController(db, emails as never, null as never, null as never, null as never);
 const admin = new AdminOrdersController(db, emails as never, razorpay as never, null as never);
 
 beforeEach(async () => {
