@@ -24,12 +24,20 @@ class PortalMenuItem {
     required this.label,
     required this.subtitle,
     required this.route,
+    this.switchesTab = false,
   });
 
   final IconData icon;
   final String label;
   final String subtitle;
   final String route;
+
+  /// The route is one of the bottom tabs: switch to it rather than stacking a
+  /// second copy on top of the menu.
+  final bool switchesTab;
+
+  void open(BuildContext context) =>
+      switchesTab ? context.go(route) : context.push(route);
 }
 
 /// A titled block of rows. The title is what tells someone which of four
@@ -194,6 +202,22 @@ final artistMenu = <PortalMenuSection>[
   const PortalMenuSection(
     title: 'Money',
     items: [
+      // The website's names, so an artist finds them where they look
+      // (client, 12 Dec 2026: "Orders and earnings not there in APK").
+      PortalMenuItem(
+        icon: LucideIcons.shoppingBag,
+        label: 'Orders',
+        subtitle: 'Every sale, and where it is now',
+        route: '/dashboard/sales?tab=orders',
+        switchesTab: true,
+      ),
+      PortalMenuItem(
+        icon: LucideIcons.wallet,
+        label: 'Earnings',
+        subtitle: 'Your balance, and withdrawing it',
+        route: '/dashboard/sales?tab=earnings',
+        switchesTab: true,
+      ),
       PortalMenuItem(
         icon: LucideIcons.receipt,
         label: 'Settlements',
@@ -587,7 +611,7 @@ class _MenuRow extends StatelessWidget {
         // Close first: the drawer belongs to the screen being left, and
         // popping it after the push animates the wrong route out.
         Navigator.of(context).pop();
-        if (!closeOnly) context.push(item.route);
+        if (!closeOnly) item.open(context);
       },
     );
   }

@@ -180,7 +180,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                     ),
                   ),
                   Transform.translate(
-                    offset: const Offset(0, 54),
+                    // Clear of the mark: since the 5 Dec icon, its ink reaches
+                    // 732/1024 of the box, 62 below the centre (client, 12 Dec
+                    // 2026: the letters sat on the logo).
+                    offset: const Offset(0, 92),
                     child: _Vanish(
                       away: _wordAway,
                       child: Column(

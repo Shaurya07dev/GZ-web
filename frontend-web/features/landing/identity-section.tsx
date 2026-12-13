@@ -74,7 +74,7 @@ export function IdentitySection() {
   const cards = CARDS.map((card) => (card.title === "Certificate" ? { ...card, href: certificateHref } : card));
 
   return (
-    <section className="relative overflow-hidden py-16 sm:py-28 md:py-36">
+    <section className="relative overflow-hidden pt-10 pb-16 sm:pt-14 sm:pb-28 md:pt-16 md:pb-36">
       <div className="mx-auto max-w-[1280px] px-6 lg:px-10">
         <motion.div
           className="mx-auto max-w-2xl text-center"

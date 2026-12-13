@@ -12,23 +12,34 @@ import 'artist_wallet_screen.dart' show ArtistWalletTab;
 /// Payouts is the per-sale settlement breakdown (also still reachable on its
 /// own from the More menu via [ArtistSettlementsScreen]).
 class ArtistSalesScreen extends StatelessWidget {
-  const ArtistSalesScreen({super.key});
+  const ArtistSalesScreen({super.key, this.tab});
 
   static const path = '/dashboard/sales';
 
+  /// `earnings`, `orders` or `settlements` (`?tab=` on [path]); Earnings when
+  /// absent. Named as on the website (client, 12 Dec 2026).
+  final String? tab;
+
+  static const _tabs = ['earnings', 'orders', 'settlements'];
+
   @override
   Widget build(BuildContext context) {
+    final index = _tabs.indexOf(tab ?? '');
     return DefaultTabController(
+      // A new key when the asked-for tab changes, so arriving from the menu
+      // opens that tab even when this screen is already alive in its branch.
+      key: ValueKey(tab),
       length: 3,
+      initialIndex: index < 0 ? 0 : index,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Sales & Earnings'),
+          title: const Text('Orders & Earnings'),
           actions: const [NotificationBell(), SizedBox(width: 4)],
           bottom: const TabBar(
             tabs: [
-              Tab(text: 'Overview'),
-              Tab(text: 'Sales'),
-              Tab(text: 'Payouts'),
+              Tab(text: 'Earnings'),
+              Tab(text: 'Orders'),
+              Tab(text: 'Settlements'),
             ],
           ),
         ),

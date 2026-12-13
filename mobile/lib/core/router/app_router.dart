@@ -540,7 +540,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: ArtistSalesScreen.path,
-                builder: (context, state) => const ArtistSalesScreen(),
+                builder: (context, state) =>
+                    ArtistSalesScreen(tab: state.uri.queryParameters['tab']),
               ),
             ],
           ),
