@@ -46,6 +46,8 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend-web/package-lock.json
       - run: npm ci
+      - name: Dependency audit
+        run: npm audit --omit=dev --audit-level=high
       # tsc needs the generated route types, which a clean checkout lacks.
       - name: Type-check
         run: npx next typegen && npx tsc --noEmit
