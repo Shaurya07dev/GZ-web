@@ -2,7 +2,8 @@
 // One Firestore doc per (pickup pincode, drop pincode, weight band), so it
 // survives restarts and is shared between instances.
 //
-// Browse only: the reservation intent asks ShipRocket for a live quote.
+// The inventory browse and the reservation intent both read it, so the charge
+// matches the quote the aggregator was shown.
 
 import type { Db } from "@galleryzone/db";
 import { getShippingRate, type ShippingRateInput } from "./shiprocket.ts";

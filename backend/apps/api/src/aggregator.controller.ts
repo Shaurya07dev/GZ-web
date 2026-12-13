@@ -77,8 +77,8 @@ export class AggregatorController {
   /**
    * Returns a callback that gives the artist→aggregator shipping quote
    * (in paise) for the inventory browse, cached for 24 h (see
-   * shipping-quote-cache.ts). The reservation intent quotes live, so the
-   * charge can differ from the number shown here.
+   * shipping-quote-cache.ts). The reservation intent reads the same cache,
+   * so the charge matches the number shown here.
    * Returns null when either pincode is missing or Shiprocket refuses
    * the pair (unserviceable route) so callers fall through to the
    * rate-config default.
@@ -116,7 +116,11 @@ export class AggregatorController {
     if (cursor && !after) throw new BadRequestException({ type: "about:blank", title: "Invalid cursor", status: 400 });
     return listAggregatorInventory(this.db, await this.rates(), req.authUser.uid, {
       getDeliveryQuote: this.deliveryQuoteFor(req.authUser.uid),
-      limit: Math.min(100, Math.max(1, Math.trunc(Number(limit)) || 30)),
+      // No ?limit= means the whole list, as before: the website and installed
+      // app builds read only `artworks`, so paging them by default would hide
+      // every piece after the first page (and the website's reserve screen
+      // looks the piece up in this same list).
+      limit: limit === undefined ? Number.MAX_SAFE_INTEGER : Math.min(100, Math.max(1, Math.trunc(Number(limit)) || 30)),
       ...(after ? { after } : {}),
     });
   }

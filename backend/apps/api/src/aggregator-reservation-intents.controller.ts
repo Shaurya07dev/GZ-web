@@ -39,7 +39,7 @@ import { DB, ENV } from "./db.module.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { bookInboundShipment } from "./shiprocket-booking.ts";
-import { getShippingRate } from "./shiprocket.ts";
+import { cachedShippingRatePaise } from "./shipping-quote-cache.ts";
 import { Emails } from "./mail/emails.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import type { ProfileDoc } from "@galleryzone/db";
@@ -63,7 +63,7 @@ export class AggregatorReservationIntentsController {
   ) {}
 
   /**
-   * Live Shiprocket serviceability quote for the artist → aggregator
+   * Shiprocket serviceability quote (24 h cache) for the artist → aggregator
    * leg. Returns null when either pincode is missing or Shiprocket
    * refuses the pair. Duplicated with AggregatorController — small
    * enough that a shared helper would just push an extra dependency
@@ -86,13 +86,14 @@ export class AggregatorReservationIntentsController {
       const pickup = artistProfile?.pickupPincode?.trim();
       const drop = aggProfile?.pickupPincode?.trim();
       if (!pickup || !drop) return null;
-      const quote = await getShippingRate({
+      // Same 24 h cache as the inventory browse (BH-18), so the delivery
+      // charge is the one the aggregator was shown.
+      return cachedShippingRatePaise(this.db, {
         pickupPincode: pickup,
         dropPincode: drop,
         weightKg: input.artworkWeightKg,
         valueInr: input.declaredValueInr,
       });
-      return quote ? quote.ratePaise : null;
     };
   }
 
