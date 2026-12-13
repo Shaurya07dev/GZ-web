@@ -214,6 +214,7 @@ const NAV_GROUPS: AdminNavGroup[] = [
     items: [
       { label: "Enquiries", href: "/admin/enquiries", icon: Inbox },
       { label: "Bug Reports", href: "/admin/bug-reports", icon: Bug },
+      { label: "Orphan Payments", href: "/admin/orphan-payments", icon: AlertTriangle },
       { label: "Broadcasts", href: "/admin/broadcasts", icon: Megaphone },
       { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText, tourId: "admin-audit-logs" },
       { label: "Reports", href: "/admin/reports", icon: FileChartColumn },

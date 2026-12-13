@@ -125,6 +125,8 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "GET", path: "/v1/admin/account-deletions", authRole: "admin", summary: "Deletion request queue, newest first", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/account-deletions/:userId/approve", authRole: "admin", summary: "Approve a deletion: scrub PII, revoke sessions, send confirmation email (transactions retained 8yr per section 194-O)", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/account-deletions/:userId/reject", authRole: "admin", summary: "Reject a deletion request, optional note", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/orphan-payments", authRole: "admin", summary: "Razorpay captures on already-cancelled orders (buyer closed sheet before webhook)", replaces: "n/a — new" },
+  { method: "PATCH", path: "/v1/admin/orphan-payments/:id", authRole: "admin", summary: "Move an orphan payment between new / refunded / reinstated / ignored, optional admin note", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/broadcasts/reach", authRole: "admin", summary: "How many artists and aggregators a broadcast would reach", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/broadcasts", authRole: "admin", summary: "Broadcasts sent so far, newest first", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/broadcasts", authRole: "admin", summary: "Send a message to every artist, every aggregator or both: lands in their Messages inbox and bell", replaces: "n/a — new" },
