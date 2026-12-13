@@ -34,6 +34,8 @@ export function fakeShiprocket(): FakeShiprocket {
       return { order_id: 9000 + nextId, shipment_id: 5000 + nextId };
     }
     if (path === "/courier/assign/awb") return { awb_assign_status: 1, response: { data: { awb_code: `AWB${5000 + nextId}`, courier_name: "Delhivery Surface" } } };
+    if (path === "/courier/generate/pickup") return { pickup_status: 1, response: { pickup_scheduled_date: "2026-12-15 12:00:00" } };
+    if (path === "/courier/generate/label") return { label_created: 1, label_url: `${BASE}/labels/${5000 + nextId}.pdf` };
     return {};
   };
 

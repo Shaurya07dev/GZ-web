@@ -43,6 +43,7 @@ export * from "./account-deletion.ts";
 export * from "./orphan-payments.ts";
 export * from "./order-listings.ts";
 export * from "./admin-orders.ts";
+export * from "./fulfilment.ts";
 export * from "./gallery-spaces.ts";
 export * from "./messaging.ts";
 export * from "./resale.ts";

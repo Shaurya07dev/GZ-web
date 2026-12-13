@@ -672,6 +672,14 @@ export interface OrderShippingQuote {
   estimatedDeliveryDays: number | null;
 }
 
+export interface OrderPacking {
+  weightKg: number;
+  lengthCm: number;
+  breadthCm: number;
+  heightCm: number;
+  photoUrls: string[];
+}
+
 export interface OrderDoc {
   artworkId: string;
   customerId: string;
@@ -736,6 +744,14 @@ export interface OrderDoc {
   shiprocketShipmentId?: number | null;
   /** Held while one caller is booking the courier, so a second can't book it too. */
   bookingClaimedUntil?: FirebaseFirestore.Timestamp | null;
+  /** What the artist entered at Ready to ship. Never in a buyer's view (order-listings.ts). */
+  packing?: OrderPacking | null;
+  /** The courier's label. It carries the artist's address: never in a buyer's view. */
+  shiprocketLabelUrl?: string | null;
+  /** As ShipRocket sends it ("2026-12-15 12:41:22", IST). */
+  pickupScheduledDate?: string | null;
+  /** "2026-12-19": the pickup day plus the quoted courier days. */
+  estimatedDeliveryDate?: string | null;
   /** Permanent `order-<state>/<orderId>` keys of the status notices the
    *  courier webhook has already sent, so a repeat never notifies again. */
   notificationKeys?: string[];

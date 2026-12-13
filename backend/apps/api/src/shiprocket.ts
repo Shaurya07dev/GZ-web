@@ -66,6 +66,8 @@ export interface BookedShipment {
   /** ShipRocket's own ids. Cancelling takes their order id, not ours. */
   shiprocketOrderId: number;
   shiprocketShipmentId: number;
+  /** When the courier is due, as ShipRocket sends it; null if it gave none. */
+  pickupScheduledDate: string | null;
 }
 
 export interface ShipmentBookingInput {
@@ -112,6 +114,10 @@ export interface ShipmentBookingInput {
    * in between.
    */
   preferredCourierId?: number;
+  /** The packed parcel. Left out on the legs where nobody measures it. */
+  lengthCm?: number;
+  breadthCm?: number;
+  heightCm?: number;
 }
 
 export interface ShipmentParty {
@@ -500,9 +506,9 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     ],
     payment_method: "Prepaid",
     sub_total: input.valueInr,
-    length: 30,
-    breadth: 30,
-    height: 10,
+    length: input.lengthCm ?? 30,
+    breadth: input.breadthCm ?? 30,
+    height: input.heightCm ?? 10,
     weight: Math.max(0.5, input.weightKg),
     // Shiprocket fetches this URL and prints the invoice onto the label
     // sheet so the courier attaches it to the parcel (B2C GST-compliant
@@ -558,6 +564,7 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
   // our side.
   let awb = data.awb_code ?? null;
   let carrier = data.courier_name ?? null;
+  let pickupScheduledDate: string | null = null;
   try {
     // Courier assignment picks a specific courier and generates the AWB
     // barcode. We ALWAYS pick a courier ourselves — never let Shiprocket
@@ -600,7 +607,7 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     carrier = assigned.courierName ?? carrier;
     // Request pickup: tells the assigned courier to come. Without this
     // the AWB is generated but no one shows up.
-    await requestPickup({ shipmentId: data.shipment_id, token });
+    pickupScheduledDate = await requestPickup({ shipmentId: data.shipment_id, token });
   } catch (error) {
     console.warn(
       JSON.stringify({
@@ -620,6 +627,7 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     awb,
     shiprocketOrderId: data.order_id,
     shiprocketShipmentId: data.shipment_id,
+    pickupScheduledDate,
   };
 }
 
@@ -660,7 +668,8 @@ async function assignCourier(input: {
   };
 }
 
-async function requestPickup(input: { shipmentId: number; token: string }): Promise<void> {
+/** The pickup date ShipRocket scheduled, or null when the response names none. */
+async function requestPickup(input: { shipmentId: number; token: string }): Promise<string | null> {
   const res = await fetch(`${CONFIG!.baseUrl}/courier/generate/pickup`, {
     method: "POST",
     headers: {
@@ -674,6 +683,29 @@ async function requestPickup(input: { shipmentId: number; token: string }): Prom
     const detail = await res.text().catch(() => "");
     throw new Error(`courier/generate/pickup failed (${res.status})${detail ? `: ${detail.slice(0, 400)}` : ""}`);
   }
+  const data = (await res.json().catch(() => ({}))) as { response?: { pickup_scheduled_date?: string | null } };
+  return data.response?.pickup_scheduled_date ?? null;
+}
+
+/**
+ * The printable label for a shipment that has an AWB. Null when ShipRocket
+ * gives none: the label can still be printed from their dashboard.
+ */
+export async function generateShippingLabel(shipmentId: number): Promise<string | null> {
+  try {
+    const res = await fetch(`${CONFIG!.baseUrl}/courier/generate/label`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` },
+      body: JSON.stringify({ shipment_id: [shipmentId] }),
+      signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
+    });
+    const data = (await res.json()) as { label_url?: string | null };
+    if (res.ok && data.label_url) return data.label_url;
+    console.warn(JSON.stringify({ event: "shiprocket.label.failed", shipmentId, status: res.status }));
+  } catch (error) {
+    console.warn(JSON.stringify({ event: "shiprocket.label.failed", shipmentId, error: String(error) }));
+  }
+  return null;
 }
 
 // ShipRocket's webhook body carries a `current_status` string. We map it onto

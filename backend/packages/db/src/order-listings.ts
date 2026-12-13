@@ -21,9 +21,12 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
   ]);
   const pay = paySnap.docs[0]?.data() as PaymentDoc | undefined;
   const artwork = artworkSnap.data() as ArtworkDoc | undefined;
+  // The label and packing photos show the artist's address, so they are not part
+  // of the shared view; listArtistOrders adds them back for the artist.
+  const { packing: _packing, shiprocketLabelUrl: _label, ...shared } = order;
   return {
     id,
-    ...order,
+    ...shared,
     artwork: artwork
       ? {
           title: artwork.title,
@@ -75,7 +78,12 @@ export async function listArtistOrders(db: Firestore, artistId: string): Promise
       // What the sale actually paid out (less any TDS). An order from before
       // sales were recorded has no record: the artist's price, which the old
       // rules only ever moved by 0.1%.
-      return { ...view, artistNetPaise: sales.get(d.id)?.netPaise ?? pricing?.artistPricePaise ?? 0 };
+      return {
+        ...view,
+        packing: order.packing ?? null,
+        shiprocketLabelUrl: order.shiprocketLabelUrl ?? null,
+        artistNetPaise: sales.get(d.id)?.netPaise ?? pricing?.artistPricePaise ?? 0,
+      };
     }),
   );
   return rows.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));

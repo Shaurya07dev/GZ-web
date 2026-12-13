@@ -1,0 +1,123 @@
+// The artist's side of a marketplace order (BH-12): confirm it, then mark it
+// Ready to ship, which is what books the courier.
+
+import { BadRequestException, Body, ConflictException, Controller, HttpCode, Inject, Logger, Param, Post, Req } from "@nestjs/common";
+import { z } from "zod";
+import {
+  Collections,
+  assertNfcDispatchAllowed,
+  confirmOrder,
+  courierPhone,
+  getArtistOrder,
+  hasShipment,
+  markOrderPacked,
+  type Db,
+  type OrderDoc,
+  type OrderPacking,
+  type ProfileDoc,
+  type UserDoc,
+} from "@galleryzone/db";
+import { Roles } from "./auth/roles.decorator.ts";
+import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
+import { DB } from "./db.module.ts";
+import { EwayBillService } from "./eway-bill/eway-bill.ts";
+import { Emails } from "./mail/emails.ts";
+import { BookingInProgressError, bookOutboundOrderShipment } from "./shiprocket-booking.ts";
+import { ZodValidationPipe } from "./zod-validation.pipe.ts";
+
+const centimetres = z.number().positive().max(300);
+const readyToShipSchema = z
+  .object({
+    weightKg: z.number().positive().max(100),
+    lengthCm: centimetres,
+    breadthCm: centimetres,
+    heightCm: centimetres,
+    /** Photos of the packed parcel. */
+    photoUrls: z.array(z.string().url().max(2000).startsWith("https://")).min(1).max(8),
+  })
+  .strict();
+
+@Controller("v1/artist/orders")
+export class ArtistFulfilmentController {
+  private readonly logger = new Logger(ArtistFulfilmentController.name);
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly emails: Emails,
+    private readonly ewayBill: EwayBillService,
+  ) {}
+
+  private tell(orderId: string, order: OrderDoc, artistId: string, title: string, status: "confirmed" | "packed") {
+    void this.emails
+      .orderStatus({ orderId, customerId: order.customerId, artistId, title, status })
+      .catch(this.emails.swallow("order status mail"));
+  }
+
+  @Roles("artist")
+  @HttpCode(200)
+  @Post(":id/confirm")
+  async confirm(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
+    const { order, artwork, changed } = await confirmOrder(this.db, id, req.authUser.uid);
+    if (changed) this.tell(id, order, req.authUser.uid, artwork.title, "confirmed");
+    return { orderId: id, status: "confirmed" };
+  }
+
+  @Roles("artist")
+  @HttpCode(200)
+  @Post(":id/ready-to-ship")
+  async readyToShip(@Req() req: AuthenticatedRequest, @Param("id") id: string, @Body(new ZodValidationPipe(readyToShipSchema)) body: OrderPacking) {
+    const artistId = req.authUser.uid;
+    const current = await getArtistOrder(this.db, id, artistId);
+    if (current.order.status !== "confirmed" && current.order.status !== "packed") {
+      throw new ConflictException({
+        type: "about:blank",
+        title: current.order.status === "paid" ? "Confirm the order first" : `This order is "${current.order.status}" and can't be marked ready to ship`,
+        status: 409,
+        code: "not_ready_to_ship",
+      });
+    }
+    // Everything the artist can put right is checked before anything is written.
+    if (!hasShipment(current.order)) {
+      await this.assertPickupDetails(artistId);
+      await assertNfcDispatchAllowed(this.db, current.order.artworkId, { channel: "marketplace", refId: id });
+    }
+
+    const { order, artwork, changed } = await markOrderPacked(this.db, id, artistId, body);
+    if (changed) this.tell(id, order, artistId, artwork.title, "packed");
+
+    try {
+      await bookOutboundOrderShipment(this.db, id, this.ewayBill);
+    } catch (error) {
+      // The order stays packed: the artist has done their part.
+      if (!(error instanceof BookingInProgressError)) this.logger.error(`courier booking failed for order ${id}: ${String(error)}`);
+    }
+
+    const after = (await this.db.collection(Collections.orders).doc(id).get()).data() as OrderDoc;
+    return {
+      orderId: id,
+      status: after.status,
+      /** False while we are still arranging the courier. */
+      booked: hasShipment(after),
+      trackingId: after.shiprocketTrackingId ?? null,
+      carrier: after.shiprocketCarrier ?? null,
+      labelUrl: after.shiprocketLabelUrl ?? null,
+      pickupScheduledDate: after.pickupScheduledDate ?? null,
+      estimatedDeliveryDate: after.estimatedDeliveryDate ?? null,
+    };
+  }
+
+  /** The courier is sent to the artist, so they need an address and a number they answer. */
+  private async assertPickupDetails(artistId: string): Promise<void> {
+    const [profileSnap, userSnap] = await Promise.all([
+      this.db.collection(`users/${artistId}/profile`).doc("data").get(),
+      this.db.collection(Collections.users).doc(artistId).get(),
+    ]);
+    const profile = profileSnap.data() as ProfileDoc | undefined;
+    if (!profile?.pickupLine1 || !profile.pickupPincode) {
+      throw new BadRequestException({ type: "about:blank", title: "Add your pickup address in My Profile first", status: 400, code: "pickup_address_required" });
+    }
+    if (!courierPhone((userSnap.data() as UserDoc | undefined)?.phone)) {
+      throw new BadRequestException({ type: "about:blank", title: "Add a 10-digit mobile number in My Profile, so the courier can call you", status: 400, code: "pickup_phone_required" });
+    }
+  }
+}

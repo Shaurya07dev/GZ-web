@@ -13,7 +13,8 @@ import "./testing/nest-loader.ts";
 process.env.GCLOUD_PROJECT = "demo-gz-test-booking";
 const shiprocket = fakeShiprocket();
 const { bookOutboundOrderShipment } = await import("./shiprocket-booking.ts");
-const { getTestDb, resetDb, seedArtist, seedArtwork, seedPendingOrder, seedUser } = await import("@galleryzone/db/src/testing/emulator.ts");
+const { getTestDb, resetDb } = await import("@galleryzone/db/src/testing/emulator.ts");
+const { seedMarketplaceOrder } = await import("./testing/seed-fulfilment.ts");
 
 const db = getTestDb();
 beforeEach(async () => {
@@ -22,16 +23,8 @@ beforeEach(async () => {
 });
 after(() => db.terminate());
 
-/** A paid-for order, packed, from an artist with a pickup address. */
-async function seedPackedOrder(extra: Record<string, unknown> = {}): Promise<string> {
-  const artist = await seedArtist(db);
-  await db.collection(`users/${artist.uid}/profile`).doc("data").set({ pickupLine1: "1 Studio Road", pickupCity: "Mumbai", pickupState: "Maharashtra", pickupPincode: "400001" });
-  const buyer = await seedUser(db);
-  const { artworkId } = await seedArtwork(db, { artistId: artist.uid });
-  const { orderId } = await seedPendingOrder(db, { customerId: buyer.uid, artworkId, addressId: buyer.addressId });
-  await db.collection("orders").doc(orderId).update({ status: "packed", ...extra });
-  return orderId;
-}
+/** An order the artist has marked Ready to ship, with `extra` on top. */
+const seedPackedOrder = async (extra: Record<string, unknown> = {}) => (await seedMarketplaceOrder(db, { status: "packed", ...extra })).orderId;
 
 const orderDoc = async (id: string) => (await db.collection("orders").doc(id).get()).data()!;
 

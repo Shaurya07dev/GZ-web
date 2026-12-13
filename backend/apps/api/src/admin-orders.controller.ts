@@ -21,7 +21,6 @@ import {
 } from "@galleryzone/db";
 import { marketplaceCheckoutPostings } from "@galleryzone/domain";
 import { FieldValue } from "firebase-admin/firestore";
-import { bookOutboundOrderShipment } from "./shiprocket-booking.ts";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { Emails } from "./mail/emails.ts";
@@ -203,7 +202,7 @@ export class AdminOrdersController {
   }
 
   /**
-   * Run the paid-side effects (settlement, Shiprocket booking, notifications,
+   * Run the paid-side effects (settlement, notifications,
    * emails) on an order that is already in "paid" state but had those
    * effects skipped. Used after the scripts/revive-order-direct.ts fallback,
    * which writes paid state directly to Firestore and deliberately skips
@@ -211,8 +210,6 @@ export class AdminOrdersController {
    *
    * Each sub-step is idempotent-ish:
    *   - postArtistSale uses saleKey so a repeat is a no-op
-   *   - bookOutboundOrderShipment does nothing if the order already has a
-   *     Shiprocket order id or an AWB
    *   - recordNotifications uses the email idempotency key, so a second
    *     call never creates a duplicate bell
    *   - emails.orderPaid has its own idempotency key under the hood
@@ -280,17 +277,11 @@ export class AdminOrdersController {
       }
     }
 
-    // 2. Shiprocket outbound booking
-    try {
-      await bookOutboundOrderShipment(this.db, id, this.ewayBill);
-      const refreshed = await this.db.collection(Collections.orders).doc(id).get();
-      const data = refreshed.data() as OrderDoc;
-      results.shiprocket = `ok: stage=${data.shiprocketStage} awb=${data.shiprocketTrackingId} carrier=${data.shiprocketCarrier}`;
-    } catch (error) {
-      results.shiprocket = `failed: ${error instanceof Error ? error.message : String(error)}`;
-    }
+    // The courier is not booked here: that happens when the artist marks the
+    // order Ready to ship (BH-12).
+    results.shiprocket = "not booked: the courier is booked when the artist marks it Ready to ship";
 
-    // 3. In-app notifications + emails (one call, handles both)
+    // 2. In-app notifications + emails (one call, handles both)
     try {
       const [buyerSnap, artistSnap, artworkSnap] = await Promise.all([
         this.db.collection(Collections.users).doc(order.customerId).get(),
