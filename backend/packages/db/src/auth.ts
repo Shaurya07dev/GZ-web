@@ -43,6 +43,8 @@ export interface VerifiedUser {
   emailVerified: boolean;
   /** Provider-supplied display name (Google etc.) — a default for the profile, never authoritative. */
   name: string | null;
+  /** True when this sign-in also passed a second factor (Firebase MFA). */
+  secondFactor: boolean;
 }
 
 /** Verifies a client-supplied Firebase ID token. Throws if invalid/expired.
@@ -54,7 +56,7 @@ export interface VerifiedUser {
 export async function verifyIdToken(idToken: string, checkRevoked = false): Promise<VerifiedUser> {
   try {
     const decoded = await authService().verifyIdToken(idToken, checkRevoked);
-    return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified === true, name: typeof decoded.name === "string" ? decoded.name : null };
+    return { uid: decoded.uid, email: decoded.email ?? null, emailVerified: decoded.email_verified === true, name: typeof decoded.name === "string" ? decoded.name : null, secondFactor: Boolean(decoded.firebase?.sign_in_second_factor) };
   } catch (error) {
     throw new AuthError(`Invalid or expired ID token: ${error instanceof Error ? error.message : String(error)}`);
   }

@@ -21,6 +21,7 @@ import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import { verifyIdToken, Collections, type Db, type UserDoc, type UserRole } from "@galleryzone/db";
 import { PUBLIC_KEY, ROLES_KEY } from "./roles.decorator.ts";
+import { lacksSecondFactor } from "./admin-mfa.ts";
 import { DB } from "../db.module.ts";
 
 export interface AuthenticatedRequest extends Request {
@@ -71,6 +72,10 @@ export class RolesGuard implements CanActivate {
 
     if (user.status === "suspended" || user.status === "blocked" || user.status === "deleted") {
       throw problem(HttpStatus.FORBIDDEN, `Account is ${user.status}`, "account_" + user.status);
+    }
+
+    if (lacksSecondFactor(user, verified.secondFactor)) {
+      throw problem(HttpStatus.FORBIDDEN, "Admin accounts must sign in with a second factor", "mfa_required");
     }
 
     const allowed = roles.some((r) => r === user.role || (user.roleGrants ?? []).includes(r));
