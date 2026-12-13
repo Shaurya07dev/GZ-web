@@ -84,8 +84,16 @@ export async function postLedgerEntriesInTx(db: Firestore, tx: Transaction, inpu
   // postings and resolve every account first, then issue every write.
   const postings = typeof input.postings === "function" ? await input.postings(tx) : input.postings;
   assertBalanced(postings);
+  // One lookup per account, however many legs name it: two legs looking up a
+  // missing account would otherwise each create one and split its balance.
+  const accounts = new Map<string, Promise<string>>();
   const accountIds = await Promise.all(
-    postings.map((posting) => getOrCreateAccountId(db, tx, posting.accountType, posting.ownerId)),
+    postings.map((posting) => {
+      const key = `${posting.accountType}|${posting.ownerId ?? ""}`;
+      const id = accounts.get(key) ?? getOrCreateAccountId(db, tx, posting.accountType, posting.ownerId);
+      accounts.set(key, id);
+      return id;
+    }),
   );
 
   postings.forEach((posting, index) => {

@@ -37,8 +37,8 @@ import {
 } from "@galleryzone/domain";
 import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
 import { DbError } from "./errors.ts";
-import { FieldValue } from "firebase-admin/firestore";
 import { appendArtworkStatus, latestStatusOf } from "./listing-projection.ts";
+import { postLedgerEntriesInTx } from "./ledger-repository.ts";
 
 async function requireActiveRates(db: Firestore): Promise<PricingRates> {
   const store = new FirestoreRateConfigStore(db);
@@ -381,16 +381,6 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
       status: "reserved",
       returnedAt: null,
     };
-    tx.set(holdingRef, holding);
-    const finalizedPatch: Partial<ReservationIntentDoc> = {
-      status: "finalized",
-      providerPaymentId: input.providerPaymentId,
-      paidAt: Timestamp.now(),
-      finalizedAt: Timestamp.now(),
-      holdingId: holdingRef.id,
-    };
-    tx.update(intentRef, finalizedPatch);
-
     // Ledger entries — CRITICAL. Without these the aggregator's Razorpay
     // payment lives in Razorpay's escrow (gateway_escrow in our model)
     // but our BOOKS show zero movement — the "Held in escrow" number on
@@ -401,44 +391,27 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
     // Idempotency key uses intentId so a retried finalize call writes
     // the same keys and Firestore rejects dupes rather than
     // double-posting.
-    const totalPaise = advance.advance + advance.deliveryCharge;
-    const postings = reservationIntentPayAndHoldPostings({
-      aggregatorId: input.aggregatorId,
-      advancePaise: advance.advance,
-      deliveryPaise: advance.deliveryCharge,
+    //
+    // Posted before the holding and intent are written: it reads the accounts,
+    // and a transaction refuses any read that follows a write.
+    await postLedgerEntriesInTx(db, tx, {
+      postings: reservationIntentPayAndHoldPostings({
+        aggregatorId: input.aggregatorId,
+        advancePaise: advance.advance,
+        deliveryPaise: advance.deliveryCharge,
+      }),
+      idempotencyPrefix: `intent:${input.intentId}:pay-and-hold`,
+      relatedHoldingId: holdingRef.id,
     });
-    const idempotencyPrefix = `intent:${input.intentId}:pay-and-hold`;
-    for (let i = 0; i < postings.length; i++) {
-      const posting = postings[i]!;
-      // Resolve account id — read + conditional create inside this
-      // same transaction so we stay consistent with the holding + intent
-      // writes above.
-      const accountQuery = db
-        .collection(Collections.ledgerAccounts)
-        .where("type", "==", posting.accountType)
-        .where("ownerId", "==", posting.ownerId ?? null);
-      const existingAcct = await tx.get(accountQuery);
-      let accountId: string;
-      if (existingAcct.empty) {
-        const acctRef = db.collection(Collections.ledgerAccounts).doc();
-        tx.set(acctRef, { type: posting.accountType, ownerId: posting.ownerId ?? null });
-        accountId = acctRef.id;
-      } else {
-        accountId = existingAcct.docs[0]!.id;
-      }
-      const entryId = `${idempotencyPrefix}:${i}`;
-      const entryRef = db.collection(Collections.ledgerEntries).doc(entryId);
-      tx.create(entryRef, {
-        transactionId: idempotencyPrefix,
-        accountId,
-        amountPaise: posting.amountPaise,
-        reason: posting.reason,
-        relatedOrderId: null,
-        relatedHoldingId: holdingRef.id,
-        idempotencyKey: entryId,
-        createdAt: FieldValue.serverTimestamp(),
-      });
-    }
+    tx.set(holdingRef, holding);
+    const finalizedPatch: Partial<ReservationIntentDoc> = {
+      status: "finalized",
+      providerPaymentId: input.providerPaymentId,
+      paidAt: Timestamp.now(),
+      finalizedAt: Timestamp.now(),
+      holdingId: holdingRef.id,
+    };
+    tx.update(intentRef, finalizedPatch);
 
     return {
       kind: "finalized" as const,
