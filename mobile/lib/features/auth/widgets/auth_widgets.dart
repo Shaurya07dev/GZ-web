@@ -1,5 +1,3 @@
-import 'dart:io' show Platform;
-
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -592,7 +590,8 @@ class _SocialAuthRowState extends ConsumerState<SocialAuthRow> {
     // Apple provider + backend accepting the Apple identity), hiding
     // Google on iOS is the only way to pass the Apple review. Android +
     // web are unaffected. Handoff doc 2026-12-05 §2 App Store, 2.
-    final isIOS = !kIsWeb && Platform.isIOS;
+    // The theme's platform, not dart:io's, so a test can render the iPhone side.
+    final isIOS = !kIsWeb && Theme.of(context).platform == TargetPlatform.iOS;
     if (isIOS) return const SizedBox.shrink();
 
     final theme = Theme.of(context);

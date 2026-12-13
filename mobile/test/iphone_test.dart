@@ -83,11 +83,8 @@ void main() {
     expect(find.byKey(google), findsOneWidget);
   });
 
-  // skip: SocialAuthRow reads dart:io Platform.isIOS, which a test on a
-  // desktop host cannot fake. Reading Theme.of(context).platform would make
-  // this testable.
   testWidgets('no Google button on an iPhone', (tester) async {
     await pumpSocialRow(tester, iphone(AppTheme.light));
     expect(find.byKey(google), findsNothing);
-  }, skip: true);
+  });
 }
