@@ -75,7 +75,8 @@ export function useMarkSettlementPaidMutation() {
 export function useAdminRefundOrderMutation(orderId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (reason: string) => adminService.refundOrder(orderId, reason),
+    mutationFn: ({ reason, shipmentCancelledByHand }: { reason: string; shipmentCancelledByHand: boolean }) =>
+      adminService.refundOrder(orderId, reason, shipmentCancelledByHand),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-order", orderId] });
       queryClient.invalidateQueries({ queryKey: ["admin-orders"] });

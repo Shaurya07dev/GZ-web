@@ -17,7 +17,7 @@ import {
 import { useArtwork } from "@/hooks/useArtwork";
 import { Lock } from "lucide-react";
 import { DownloadInvoiceButton } from "@/components/shared/download-invoice-button";
-import { formatINR } from "@/lib/utils";
+import { formatINR, humanize } from "@/lib/utils";
 import type { OrderStatus } from "@/types/order";
 
 /** Statuses at or after `paid` — the invoice is stamped when payment
@@ -146,6 +146,9 @@ export default function AdminOrderDetailPage(
               Added 16 Nov 2026 after client flagged the admin console
               had zero shipping signal. */}
           {(order.shiprocketStage ||
+            order.courierPending ||
+            order.bookingFailed ||
+            order.fulfilmentException ||
             order.status === "transit" ||
             order.status === "packed") && (
             <section className="rounded-xl border border-border bg-card p-5">
@@ -171,6 +174,21 @@ export default function AdminOrderDetailPage(
                   trackingId={order.trackingId}
                   carrier={order.carrier}
                 />
+              </div>
+              <div className="mt-3 space-y-1 text-sm">
+                {order.bookingFailed ? (
+                  <p className="text-destructive">Booking failed. Retry it, or book a courier yourself and enter the AWB.</p>
+                ) : order.courierPending ? (
+                  <p className="text-muted-foreground">Courier not assigned yet.</p>
+                ) : null}
+                {order.fulfilmentException ? (
+                  <p className="text-destructive">Courier exception: {humanize(order.fulfilmentException)}</p>
+                ) : null}
+                {order.shiprocketLabelUrl ? (
+                  <a href={order.shiprocketLabelUrl} target="_blank" rel="noreferrer" className="text-gold-bright underline underline-offset-2">
+                    Print label
+                  </a>
+                ) : null}
               </div>
             </section>
           )}
@@ -305,7 +323,7 @@ export default function AdminOrderDetailPage(
             )}
           </section>
 
-          <AdminOrderActions orderId={order.id} status={order.status} />
+          <AdminOrderActions order={order} />
         </div>
       </div>
     </div>

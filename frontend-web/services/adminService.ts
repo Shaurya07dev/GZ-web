@@ -414,8 +414,16 @@ export const adminService = {
    * backend refuses a refund on delivered / already-cancelled / pending
    * orders and on simulated-payment orders with no captured payment id.
    */
-  refundOrder: async (orderId: string, reason: string) => {
-    await http.post(`/v1/admin/orders/${encodeURIComponent(orderId)}/refund`, { reason });
+  refundOrder: async (orderId: string, reason: string, shipmentCancelledByHand = false) => {
+    await http.post(`/v1/admin/orders/${encodeURIComponent(orderId)}/refund`, { reason, ...(shipmentCancelledByHand ? { shipmentCancelledByHand } : {}) });
+  },
+
+  // The courier booking after it failed (BH-13): try ShipRocket again, or record a courier booked outside the API.
+  retryBooking: async (orderId: string) => {
+    await http.post(`/v1/admin/orders/${encodeURIComponent(orderId)}/booking/retry`, undefined, { timeout: 120_000 });
+  },
+  enterAwb: async (orderId: string, input: { awb: string; carrier: string }) => {
+    await http.post(`/v1/admin/orders/${encodeURIComponent(orderId)}/booking/manual`, input);
   },
 
   /**
