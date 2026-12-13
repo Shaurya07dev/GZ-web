@@ -21,7 +21,7 @@
 // the hold without cascading effects, and makes the read path on the
 // public artwork detail one extra get() rather than a collection query.
 
-import { FieldValue, type Firestore, type Timestamp } from "firebase-admin/firestore";
+import { FieldValue, type DocumentReference, type DocumentSnapshot, type Firestore, type Timestamp, type Transaction } from "firebase-admin/firestore";
 import { Collections } from "./collections.ts";
 import { DbError } from "./errors.ts";
 
@@ -64,35 +64,52 @@ export async function claimReservation(
   customerId: string,
 ): Promise<ActiveReservationView> {
   const ref = artworkReservationRef(db, artworkId);
-  const result = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const nowMs = Date.now();
-    if (snap.exists) {
-      const current = snap.data() as ArtworkReservationDoc;
-      const currentExpiresMs = current.expiresAt?.toMillis?.() ?? 0;
-      const stillValid = currentExpiresMs > nowMs;
-      const heldByOther = stillValid && current.customerId !== customerId;
-      if (heldByOther) {
-        throw new ReservationError(
-          "Another collector is completing their checkout for this piece right now. Try again in a few minutes.",
-        );
-      }
-    }
-    const expiresAtMs = nowMs + RESERVATION_WINDOW_MS;
-    tx.set(ref, {
-      artworkId,
-      customerId,
-      createdAt: FieldValue.serverTimestamp(),
-      expiresAt: new Date(expiresAtMs),
-    });
-    return { expiresAtMs };
-  });
+  const expiresAtMs = await db.runTransaction(async (tx) => claimReservationInTx(tx, ref, await tx.get(ref), artworkId, customerId));
+  return reservationView(artworkId, customerId, expiresAtMs);
+}
+
+export function reservationView(artworkId: string, customerId: string, expiresAtMs: number): ActiveReservationView {
   return {
     artworkId,
     customerId,
-    expiresAt: new Date(result.expiresAtMs).toISOString(),
-    secondsRemaining: Math.max(0, Math.floor((result.expiresAtMs - Date.now()) / 1000)),
+    expiresAt: new Date(expiresAtMs).toISOString(),
+    secondsRemaining: Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000)),
   };
+}
+
+/**
+ * The claim rule for a caller already inside a transaction, so the hold
+ * commits together with whatever it guards (createOrder writes the order in
+ * the same transaction). `snap` is the caller's own tx.get(ref): Firestore
+ * wants every read done before the first write. Returns the new expiry.
+ */
+export function claimReservationInTx(
+  tx: Transaction,
+  ref: DocumentReference,
+  snap: DocumentSnapshot,
+  artworkId: string,
+  customerId: string,
+): number {
+  const nowMs = Date.now();
+  if (snap.exists) {
+    const current = snap.data() as ArtworkReservationDoc;
+    const currentExpiresMs = current.expiresAt?.toMillis?.() ?? 0;
+    const stillValid = currentExpiresMs > nowMs;
+    const heldByOther = stillValid && current.customerId !== customerId;
+    if (heldByOther) {
+      throw new ReservationError(
+        "Another collector is completing their checkout for this piece right now. Try again in a few minutes.",
+      );
+    }
+  }
+  const expiresAtMs = nowMs + RESERVATION_WINDOW_MS;
+  tx.set(ref, {
+    artworkId,
+    customerId,
+    createdAt: FieldValue.serverTimestamp(),
+    expiresAt: new Date(expiresAtMs),
+  });
+  return expiresAtMs;
 }
 
 /** Clear a reservation after a successful sale. Idempotent. */

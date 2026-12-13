@@ -6,7 +6,7 @@
 // verification (payments.controller.ts) in production, or the customer's
 // own simulate-payment call in simulated mode. Idempotent on the order.
 
-import type { Firestore } from "firebase-admin/firestore";
+import type { DocumentReference, DocumentSnapshot, Firestore, Transaction } from "firebase-admin/firestore";
 import { FieldValue } from "firebase-admin/firestore";
 import {
   checkoutTotal,
@@ -19,8 +19,8 @@ import {
 import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
 import { getArtistSale, postArtistSale } from "./artist-sales.ts";
 import { redeemCouponTx, releaseCouponRedemption } from "./coupons.ts";
-import { claimReservation, clearReservation } from "./artwork-reservations.ts";
-import { Collections, artworkPricingCol, orderStatusEventsCol, type ArtworkPricingDoc, type OrderDoc, type PaymentDoc } from "./collections.ts";
+import { artworkReservationRef, claimReservationInTx, clearReservation } from "./artwork-reservations.ts";
+import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc } from "./collections.ts";
 import { appendArtworkStatus, latestStatusOf, refreshListing } from "./listing-projection.ts";
 import { recordSaleTransfer } from "./ownership.ts";
 import { DbError } from "./errors.ts";
@@ -76,73 +76,12 @@ export async function createOrder({
   couponCode,
   couponDiscountPaise,
 }: CreateOrderInput): Promise<CreateOrderResult> {
-  // Guard against duplicate orders for the same (customer, artwork) that
-  // happen when the client generates a fresh idempotencyKey on each tap
-  // (double-tap, React-retry after a flaky network, mobile tap+touch).
-  // Returns the existing pending order rather than creating a new one —
-  // the customer continues the exact checkout they started.
-  //
-  // CRITICAL (client flag 13 Nov 2026): when a stale pending order is
-  // returned, re-price it with the CURRENT delivery quote and pricing rules
-  // BEFORE handing back. Otherwise the review step the customer just saw
-  // (fresh quote, fresh rates) disagrees with the totalPaise the confirm
-  // step then sends to Razorpay — one artwork kept opening Razorpay at
-  // ₹165.50 while the review said ₹286. The re-price call snaps the stale
-  // order to the number the buyer is looking at right now.
-  const existing = await db
-    .collection(Collections.orders)
-    .where("customerId", "==", customerId)
-    .where("artworkId", "==", artworkId)
-    .where("status", "==", "pending")
-    .limit(1)
-    .get();
-  if (!existing.empty) {
-    const doc = existing.docs[0]!;
-    const { totalPaise } = await repricePendingOrder({
-      db,
-      orderId: doc.id,
-      ...(deliveryQuote ? { deliveryQuote, overrideStoredQuote: true } : {}),
-    });
-    return { orderId: doc.id, totalPaise };
-  }
-
   const pricingSnap = await db.collection(artworkPricingCol(artworkId)).doc("data").get();
   if (!pricingSnap.exists) throw new CheckoutError(`No artwork ${artworkId}`);
   const pricing = pricingSnap.data() as ArtworkPricingDoc;
-
-  // Both of these used to be taken on trust, which meant an order could be
-  // opened — and, in razorpay mode, actually paid — for a piece that was
-  // never for sale. markOrderPaid would then throw on the marketplace ->
-  // sold transition, AFTER the card was charged. Refusing here, before any
-  // money moves, is the only safe place for it. It also stops two buyers
-  // holding pending orders on the same one-of-a-kind original.
-  const artworkStatus = await latestStatusOf(db, artworkId);
-  if (artworkStatus !== "marketplace") {
-    throw new CheckoutError("This artwork is not available to buy");
-  }
-  // An aggregator-only piece is sold through galleries; the artist chose that, and the public
-  // marketplace already hides it. The id is still guessable, so refuse it here as well.
   const artworkDoc = (await db.collection(Collections.artworks).doc(artworkId).get()).data() as
     | { listingType?: string; displayPricePaise?: number }
     | undefined;
-  if (artworkDoc?.listingType === "aggregator_only") {
-    throw new CheckoutError("This artwork is not available to buy");
-  }
-
-  // Concurrent-buyer protection: claim the reservation atomically. Any
-  // other buyer trying to hit createOrder for the same artwork in the
-  // next 10 minutes will get a 409 and see "another collector is
-  // completing checkout". Idempotent for the same (artwork, customer)
-  // pair — a buyer re-opening their own checkout renews their hold.
-  // Added 16 Nov 2026 after the "two buyers one painting" scenario was
-  // flagged as the last pre-launch open risk. ReservationError is caught
-  // and re-wrapped as a CheckoutError so the controller can surface its
-  // 409 the same way it does for other race conditions.
-  try {
-    await claimReservation(db, artworkId, customerId);
-  } catch (error) {
-    throw new CheckoutError(error instanceof Error ? error.message : "This artwork is reserved by another collector");
-  }
 
   // Buyer must have a verified mobile number on file. Shiprocket's booking
   // API rejects without billing_phone, so without this gate the order
@@ -217,9 +156,6 @@ export async function createOrder({
     couponCode: couponCode ? couponCode.trim().toLowerCase() : null,
     couponDiscountPaise: discount > 0 ? discount : null,
   };
-  await orderRef.set(orderDoc);
-  await db.collection(orderStatusEventsCol(orderRef.id)).add({ status: "pending", changedAt: FieldValue.serverTimestamp() });
-
   const paymentDoc: PaymentDoc = {
     orderId: orderRef.id,
     provider: "razorpay",
@@ -231,12 +167,111 @@ export async function createOrder({
     rawWebhookPayload: null,
     createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
   };
-  // idempotencyKey as the doc ID, same pattern as ledger-repository.ts —
-  // a retried checkout request with the same key fails loudly instead of
-  // creating a second payment record.
-  await db.collection(Collections.payments).doc(idempotencyKey).create(paymentDoc);
+  // One transaction decides everything a second tap could race: the piece is
+  // still for sale, nobody else holds it, and whether this buyer already has
+  // a pending order for it. The hold and the new order commit together, so
+  // two taps (each with a fresh idempotencyKey) serialise on the hold doc and
+  // the second one finds the first one's order instead of opening another.
+  //
+  // A pending order used to be returned BEFORE any of these checks (BH-01),
+  // so one opened yesterday could be resumed and paid for a piece that had
+  // since sold, or that another collector was holding. Now the resume path
+  // goes through exactly the same checks and renews the buyer's own hold.
+  const pendingQuery = db
+    .collection(Collections.orders)
+    .where("customerId", "==", customerId)
+    .where("artworkId", "==", artworkId)
+    .where("status", "==", "pending")
+    .limit(1);
+  const holdRef = artworkReservationRef(db, artworkId);
+  const { orderId, resumed } = await db.runTransaction(async (tx) => {
+    await assertForSaleInTx(tx, db, artworkId);
+    const holdSnap = await tx.get(holdRef);
+    const pendingSnap = await tx.get(pendingQuery);
+    claimHoldInTx(tx, holdRef, holdSnap, artworkId, customerId);
+    const existing = pendingSnap.docs[0];
+    if (existing) return { orderId: existing.id, resumed: true };
+    tx.create(orderRef, orderDoc);
+    tx.create(db.collection(orderStatusEventsCol(orderRef.id)).doc(), { status: "pending", changedAt: FieldValue.serverTimestamp() });
+    // idempotencyKey as the doc ID, same pattern as ledger-repository.ts —
+    // a retried checkout request with the same key fails loudly instead of
+    // creating a second payment record (and, inside the transaction, the
+    // order is not left behind without one).
+    tx.create(db.collection(Collections.payments).doc(idempotencyKey), paymentDoc);
+    return { orderId: orderRef.id, resumed: false };
+  });
 
-  return { orderId: orderRef.id, totalPaise: checkout.total - discount };
+  if (resumed) {
+    // CRITICAL (client flag 13 Nov 2026): when a stale pending order is
+    // returned, re-price it with the CURRENT delivery quote and pricing rules
+    // BEFORE handing back. Otherwise the review step the customer just saw
+    // (fresh quote, fresh rates) disagrees with the totalPaise the confirm
+    // step then sends to Razorpay — one artwork kept opening Razorpay at
+    // ₹165.50 while the review said ₹286. The re-price call snaps the stale
+    // order to the number the buyer is looking at right now.
+    const { totalPaise } = await repricePendingOrder({
+      db,
+      orderId,
+      ...(deliveryQuote ? { deliveryQuote, overrideStoredQuote: true } : {}),
+    });
+    return { orderId, totalPaise };
+  }
+  return { orderId, totalPaise: checkout.total - discount };
+}
+
+/**
+ * Refuses, inside the caller's transaction, a piece that is not for sale on
+ * the marketplace right now.
+ *
+ * Both of these used to be taken on trust, which meant an order could be
+ * opened — and, in razorpay mode, actually paid — for a piece that was never
+ * for sale. markOrderPaid would then throw on the marketplace -> sold
+ * transition, AFTER the card was charged. Refusing before any money moves is
+ * the only safe place for it. An aggregator-only piece is sold through
+ * galleries; the public marketplace already hides it, but the id is
+ * guessable, so it is refused here as well.
+ */
+async function assertForSaleInTx(tx: Transaction, db: Firestore, artworkId: string): Promise<void> {
+  const latest = await tx.get(db.collection(artworkStatusEventsCol(artworkId)).orderBy("changedAt", "desc").limit(1));
+  const status = (latest.docs[0]?.data() as ArtworkStatusEventDoc | undefined)?.status ?? "draft";
+  const artwork = (await tx.get(db.collection(Collections.artworks).doc(artworkId))).data() as { listingType?: string } | undefined;
+  if (status !== "marketplace" || artwork?.listingType === "aggregator_only") {
+    throw new CheckoutError("This artwork is not available to buy");
+  }
+}
+
+/**
+ * Concurrent-buyer protection: any other buyer reaching checkout for the same
+ * artwork inside the hold window gets a 409 and "another collector is
+ * completing checkout". Idempotent for the same (artwork, customer) pair — a
+ * buyer re-opening their own checkout renews their hold. ReservationError is
+ * re-wrapped as a CheckoutError so the controllers surface it as the same 409
+ * as the other checkout races.
+ */
+function claimHoldInTx(tx: Transaction, ref: DocumentReference, snap: DocumentSnapshot, artworkId: string, customerId: string): void {
+  try {
+    claimReservationInTx(tx, ref, snap, artworkId, customerId);
+  } catch (error) {
+    throw new CheckoutError(error instanceof Error ? error.message : "This artwork is reserved by another collector");
+  }
+}
+
+/**
+ * Called when the buyer opens (or re-opens) the payment sheet for a pending
+ * order. The order may be hours old: re-run the same for-sale and hold checks
+ * createOrder runs, and renew this buyer's hold so it covers the session.
+ * Throws CheckoutError when the order can no longer be paid.
+ */
+export async function reclaimPendingOrder(db: Firestore, orderId: string, customerId: string): Promise<void> {
+  const orderRef = db.collection(Collections.orders).doc(orderId);
+  await db.runTransaction(async (tx) => {
+    const order = (await tx.get(orderRef)).data() as OrderDoc | undefined;
+    if (!order || order.customerId !== customerId) throw new CheckoutError(`No order ${orderId}`);
+    if (order.status !== "pending") throw new CheckoutError(`Order is already ${order.status}`);
+    await assertForSaleInTx(tx, db, order.artworkId);
+    const holdRef = artworkReservationRef(db, order.artworkId);
+    claimHoldInTx(tx, holdRef, await tx.get(holdRef), order.artworkId, customerId);
+  });
 }
 
 /**
