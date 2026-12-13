@@ -1270,6 +1270,29 @@ void main() {
       );
     });
 
+    test('only a deleted account wipes the device, not a suspended one', () async {
+      for (final (code, wipes) in [('account_deleted', 1), ('account_suspended', 0)]) {
+        final t = build();
+        var wiped = 0;
+        t.tokens.onAccountGone = () async => wiped++;
+        await t.tokens.start(
+          FirebaseSession(
+            uid: 'u',
+            email: null,
+            idToken: 'id',
+            refreshToken: 'r',
+            expiresAt: DateTime.now().add(const Duration(hours: 1)),
+          ),
+          remember: true,
+        );
+        t.api.problem('GET /v1/auth/me', 403, code, 'closed');
+
+        expect(await t.repo.resumeSession(), isNull);
+        expect(wiped, wipes, reason: code);
+        expect(t.tokens.hasSession, isFalse);
+      }
+    });
+
     test(
       'resuming a session: a refused one ends it, being offline does not',
       () async {

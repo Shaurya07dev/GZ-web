@@ -9,6 +9,7 @@ import '../data/remote/remote_checkout_repository.dart';
 import '../data/remote/remote_content_repository.dart';
 import '../data/remote/remote_customer_repository.dart';
 import '../data/remote/offline_queued_nfc_repository.dart';
+import '../data/storage/mock_db.dart';
 import '../data/remote/remote_nfc_repository.dart';
 import '../data/remote/remote_ownership_repository.dart';
 import '../features/account/providers/account_providers.dart';
@@ -25,6 +26,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth/token_manager.dart';
 import 'payments/payment_gateway.dart';
+
+/// Drops everything this device cached for an account that no longer exists.
+/// The NFC queue records no owner, but it replays under whoever is signed in,
+/// so its entries belong to the account that was.
+Future<void> wipeAccountData(SharedPreferences? nfcQueuePrefs) async {
+  await MockDb.clearAll();
+  await nfcQueuePrefs?.remove(OfflineQueuedNfcRepository.queueKey);
+}
 
 /// The composition root: the one place the real implementations are named.
 ///

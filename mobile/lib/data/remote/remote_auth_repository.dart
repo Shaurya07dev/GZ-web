@@ -287,6 +287,7 @@ class RemoteAuthRepository implements AuthRepository {
       // A refused session is over; a missing network is not.
       if (error.isUnauthorized || error.isAccountClosed) {
         await tokens.clear();
+        if (error.code == 'account_deleted') await tokens.onAccountGone?.call();
         return null;
       }
       rethrow;

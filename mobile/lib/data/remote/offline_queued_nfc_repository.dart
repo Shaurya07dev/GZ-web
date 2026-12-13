@@ -28,7 +28,7 @@ class OfflineQueuedNfcRepository implements NfcRepository {
   final NfcRepository inner;
   final SharedPreferences prefs;
 
-  static const _queueKey = 'nfc.offline_queue.v1';
+  static const queueKey = 'nfc.offline_queue.v1';
 
   @override
   Future<NfcCheckAction> check(
@@ -96,11 +96,11 @@ class OfflineQueuedNfcRepository implements NfcRepository {
       (q) => q.artworkId == call.artworkId && q.kind == call.kind,
     );
     list.add(call);
-    await prefs.setString(_queueKey, jsonEncode(list.map((q) => q.toJson()).toList()));
+    await prefs.setString(queueKey, jsonEncode(list.map((q) => q.toJson()).toList()));
   }
 
   List<_QueuedCall> _readQueue() {
-    final raw = prefs.getString(_queueKey);
+    final raw = prefs.getString(queueKey);
     if (raw == null || raw.isEmpty) return [];
     try {
       final parsed = jsonDecode(raw) as List;
@@ -135,9 +135,9 @@ class OfflineQueuedNfcRepository implements NfcRepository {
       }
     }
     if (survivors.isEmpty) {
-      await prefs.remove(_queueKey);
+      await prefs.remove(queueKey);
     } else {
-      await prefs.setString(_queueKey, jsonEncode(survivors.map((q) => q.toJson()).toList()));
+      await prefs.setString(queueKey, jsonEncode(survivors.map((q) => q.toJson()).toList()));
     }
   }
 

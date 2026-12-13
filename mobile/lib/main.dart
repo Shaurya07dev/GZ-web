@@ -53,6 +53,7 @@ Future<void> main() async {
     await tokens.load();
     if (!tokens.hasSession) role = null;
     final nfcQueuePrefs = await SharedPreferences.getInstance();
+    tokens.onAccountGone = () => wipeAccountData(nfcQueuePrefs);
     overrides.addAll(
       remoteBackendOverrides(
         tokens,
