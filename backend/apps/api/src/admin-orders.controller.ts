@@ -108,11 +108,12 @@ export class AdminOrdersController {
         });
       }
     }
-    await advanceOrderStatus(this.db, id, body.to);
+    // Two admins clicking at once: only the one that moved the order mails.
+    const { changed } = await advanceOrderStatus(this.db, id, body.to);
     // Until now a buyer heard nothing between paying and the parcel arriving.
     // Read back rather than trust the patch: the order carries who to tell,
     // and the decorated view already resolves the artwork's artist.
-    const order = await getOrder(this.db, id);
+    const order = changed ? await getOrder(this.db, id) : null;
     if (order) {
       void this.emails
         .orderStatus({
