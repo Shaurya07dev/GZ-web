@@ -224,6 +224,13 @@ export interface OrderDto {
   shiprocketTrackingId?: string | null;
   shiprocketCarrier?: string | null;
   shiprocketTrackedAt?: FirestoreTimestampLike | string | null;
+  shiprocketOrderId?: number | null;
+  shiprocketLabelUrl?: string | null;
+  pickupScheduledDate?: string | null;
+  estimatedDeliveryDate?: string | null;
+  courierPending?: boolean;
+  bookingFailed?: boolean;
+  fulfilmentException?: Order["fulfilmentException"];
   shippingQuote?: {
     carrier: string;
     ratePaise: number;
@@ -273,6 +280,13 @@ export function toOrder(dto: OrderDto): Order {
     ...(dto.shiprocketTrackingId !== undefined ? { trackingId: dto.shiprocketTrackingId } : {}),
     ...(dto.shiprocketCarrier !== undefined ? { carrier: dto.shiprocketCarrier } : {}),
     ...(dto.shiprocketTrackedAt ? { shiprocketTrackedAt: timestampToIso(dto.shiprocketTrackedAt) } : {}),
+    shiprocketOrderId: dto.shiprocketOrderId ?? null,
+    shiprocketLabelUrl: dto.shiprocketLabelUrl ?? null,
+    pickupScheduledDate: dto.pickupScheduledDate ?? null,
+    estimatedDeliveryDate: dto.estimatedDeliveryDate ?? null,
+    courierPending: dto.courierPending ?? false,
+    bookingFailed: dto.bookingFailed ?? false,
+    fulfilmentException: dto.fulfilmentException ?? null,
     ...(dto.shippingQuote?.estimatedDeliveryDays != null
       ? { estimatedDeliveryDays: dto.shippingQuote.estimatedDeliveryDays }
       : {}),

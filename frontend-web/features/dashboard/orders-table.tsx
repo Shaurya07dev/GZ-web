@@ -9,8 +9,9 @@ import {
   AdminStatusBadge,
   adminStatusLabel,
 } from "@/features/admin/admin-status-badge";
+import { OrderActions } from "@/features/dashboard/order-fulfilment";
 import { useArtistOrders } from "@/hooks/useArtistOrders";
-import { formatINR } from "@/lib/utils";
+import { formatCourierDate, formatINR } from "@/lib/utils";
 import type { Order, OrderStatus } from "@/types/order";
 
 type ArtistOrderRow = Order & { artistPayout: number };
@@ -71,6 +72,12 @@ export function OrdersTable() {
       key: "shipping",
       header: "Shipping",
       render: (row) => {
+        if (row.bookingFailed) {
+          return <span className="text-xs text-destructive">Booking failed: GalleryZone is on it</span>;
+        }
+        if (row.courierPending || (row.status === "packed" && !row.shiprocketStage)) {
+          return <span className="text-xs text-muted-foreground">Courier not assigned yet</span>;
+        }
         if (!row.shiprocketStage) {
           return <span className="text-xs text-muted-foreground">Not booked</span>;
         }
@@ -87,6 +94,17 @@ export function OrdersTable() {
             <p className="text-muted-foreground">
               {STAGE_LABEL[row.shiprocketStage] ?? row.shiprocketStage}
             </p>
+            {row.pickupScheduledDate && row.shiprocketStage === "pickup" && (
+              <p className="text-muted-foreground">Pickup {formatCourierDate(row.pickupScheduledDate)}</p>
+            )}
+            {row.estimatedDeliveryDate && row.shiprocketStage !== "delivered" && (
+              <p className="text-muted-foreground">Expected {formatCourierDate(row.estimatedDeliveryDate)}</p>
+            )}
+            {row.shiprocketLabelUrl && (
+              <a href={row.shiprocketLabelUrl} target="_blank" rel="noreferrer" className="font-medium text-gold-bright underline underline-offset-2">
+                Print label
+              </a>
+            )}
           </div>
         );
       },
@@ -123,6 +141,12 @@ export function OrdersTable() {
       ),
       sortable: true,
       sortValue: (row) => -new Date(row.createdAt).getTime(),
+    },
+    // No header: on phones the table renders such a column as the card's buttons.
+    {
+      key: "actions",
+      header: "",
+      render: (row) => (row.status === "paid" || row.status === "confirmed" ? <OrderActions order={row} /> : null),
     },
   ];
 
