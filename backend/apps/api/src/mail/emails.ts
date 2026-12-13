@@ -901,6 +901,11 @@ export class Emails {
     );
   }
 
+  /** Every admin hears about a new sale (BH-13 item 3). */
+  async newSale(input: { orderId: string; title: string; totalPaise: number }) {
+    await this.deliver(`new-sale-admin/${input.orderId}`, await this.admins(), T.newSaleAdmin(input, this.ctx));
+  }
+
   /**
    * A paid order that could not be completed (BH-02). Reads the order, so it
    * says how the refund actually went: the buyer hears once, the admins once

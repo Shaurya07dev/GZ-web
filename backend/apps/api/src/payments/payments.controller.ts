@@ -88,7 +88,7 @@ import {
   type Db,
   type ArtworkDoc,
 } from "@galleryzone/db";
-import { bookInboundShipment, bookOutboundOrderShipment } from "../shiprocket-booking.ts";
+import { bookInboundShipment } from "../shiprocket-booking.ts";
 import { EwayBillService } from "../eway-bill/eway-bill.ts";
 import { resolveShippingQuote } from "../shipping-quote.ts";
 import { startWalletTopupInputSchema, type StartWalletTopupInput } from "@galleryzone/contracts";
@@ -180,10 +180,23 @@ export class PaymentsController {
     void this.emails.paidConflict(conflict.orderId).catch(this.emails.swallow("paid conflict mail"));
   }
 
+  /**
+   * Verify and the webhook both come through here. markOrderPaid runs the mails
+   * for only the one that settles.
+   *
+   * No courier is booked at payment: booking moved to the artist's "Ready to
+   * ship" step (BH-12), which ships in the Shiprocket PR. Deploy the two
+   * together, or paid orders get no pickup.
+   */
   private async settle(orderId: string, capture: PaymentCapture) {
     let result;
     try {
-      result = await markOrderPaid(this.db, orderId, capture);
+      result = await markOrderPaid(this.db, orderId, capture, (sale) => {
+        void this.emails
+          .orderPaid({ orderId, customerId: sale.customerId, artistId: sale.artistId, title: sale.artworkTitle, totalPaise: sale.totalPaise, artistNetPaise: sale.artistNetPaise })
+          .catch(this.emails.swallow("order mail"));
+        void this.emails.newSale({ orderId, title: sale.artworkTitle, totalPaise: sale.totalPaise }).catch(this.emails.swallow("new sale mail"));
+      });
     } catch (error) {
       if (error instanceof PaymentConflictError) await this.refundConflict(error);
       throw error;
@@ -194,18 +207,6 @@ export class PaymentsController {
         .orphanPaymentDetected({ orderId, customerId: result.customerId, artworkId: result.artworkId, amountPaise: result.totalPaise, providerPaymentId: result.orphanedPaymentId, secondPayment: true })
         .catch(this.emails.swallow("orphan payment alert"));
     }
-    void this.emails
-      .orderPaid({ orderId, customerId: result.customerId, artistId: result.artistId, title: result.artworkTitle, totalPaise: result.totalPaise, artistNetPaise: result.artistNetPaise })
-      .catch(this.emails.swallow("order mail"));
-    // Book the artist → buyer Shiprocket pickup. Fire-and-forget: a
-    // Shiprocket outage must never fail the payment settlement that
-    // already committed. The webhook will fill the tracking row in
-    // asynchronously when it arrives (see shipping/courier-webhook).
-    // 9 Nov 2026: before this, admin had to create the shipment by
-    // hand in the Shiprocket dashboard before clicking "Mark packed".
-    void bookOutboundOrderShipment(this.db, orderId).catch((error) => {
-      console.error(JSON.stringify({ event: "shiprocket.outbound.failed", orderId, error: String(error) }));
-    });
     return result;
   }
 

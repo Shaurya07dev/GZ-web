@@ -265,10 +265,12 @@ export class OrdersController {
       }
     }
     try {
-      const result = await confirmSimulatedPayment(this.db, id);
+      const result = await confirmSimulatedPayment(this.db, id, (sale) => {
+        void this.emails.orderPaid({ orderId: id, customerId: sale.customerId, artistId: sale.artistId, title: sale.artworkTitle, totalPaise: sale.totalPaise, artistNetPaise: sale.artistNetPaise }).catch(this.emails.swallow("order mail"));
+        void this.emails.newSale({ orderId: id, title: sale.artworkTitle, totalPaise: sale.totalPaise }).catch(this.emails.swallow("new sale mail"));
+      });
       // The piece just left the marketplace and changed owner.
       this.cache.clear();
-      void this.emails.orderPaid({ orderId: id, customerId: result.customerId, artistId: result.artistId, title: result.artworkTitle, totalPaise: result.totalPaise, artistNetPaise: result.artistNetPaise }).catch(this.emails.swallow("order mail"));
       return { transactionId: result.transactionId };
     } catch (error) {
       if (error instanceof PaymentConflictError) {

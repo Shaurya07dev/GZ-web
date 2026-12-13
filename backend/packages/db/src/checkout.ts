@@ -19,7 +19,7 @@ import {
 import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
 import { getArtistSale, postArtistSaleInTx } from "./artist-sales.ts";
 import { redeemCouponTx, releaseCouponRedemption } from "./coupons.ts";
-import { artworkReservationRef, claimReservationInTx, clearReservation, type ArtworkReservationDoc } from "./artwork-reservations.ts";
+import { artworkReservationRef, claimReservationInTx, type ArtworkReservationDoc } from "./artwork-reservations.ts";
 import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc } from "./collections.ts";
 import { refreshListing } from "./listing-projection.ts";
 import { recordSaleTransfer } from "./ownership.ts";
@@ -400,17 +400,22 @@ export async function repricePendingOrder({
   }
 
   const gstPaise = gstIncludedIn(displayPrice, activeVersion.rates);
-  await orderRef.update({
-    displayPricePaise: checkout.displayPrice,
-    gstPaise,
-    deliveryChargePaise: checkout.deliveryCharge,
-    convenienceFeePaise: checkout.convenienceFee,
-    convenienceGstPaise: checkout.convenienceGst,
-    totalPaise: checkout.total,
-    rateConfigVersionId: activeVersion.id,
-    shippingQuote: effectiveQuote,
+  const changed = await db.runTransaction(async (tx) => {
+    // A payment may have settled the order since it was read: its numbers are final.
+    if (((await tx.get(orderRef)).data() as OrderDoc).status !== "pending") return false;
+    tx.update(orderRef, {
+      displayPricePaise: checkout.displayPrice,
+      gstPaise,
+      deliveryChargePaise: checkout.deliveryCharge,
+      convenienceFeePaise: checkout.convenienceFee,
+      convenienceGstPaise: checkout.convenienceGst,
+      totalPaise: checkout.total,
+      rateConfigVersionId: activeVersion.id,
+      shippingQuote: effectiveQuote,
+    });
+    return true;
   });
-  return { totalPaise: checkout.total, changed: true };
+  return { totalPaise: changed ? checkout.total : order.totalPaise, changed };
 }
 
 export interface PaymentCapture {
@@ -441,9 +446,15 @@ export interface PaymentConfirmation {
   orphanedPaymentId?: string;
 }
 
+/**
+ * The side effects of a sale (mails, notifications). Runs after the commit, and
+ * only in the one call that settled the order.
+ */
+export type OnSettled = (sale: PaymentConfirmation) => void;
+
 /** Simulated capture — only reachable while PAYMENTS_MODE=simulated (orders.controller.ts gates it). */
-export function confirmSimulatedPayment(db: Firestore, orderId: string): Promise<PaymentConfirmation> {
-  return markOrderPaid(db, orderId, { method: "simulated", providerPaymentId: null });
+export function confirmSimulatedPayment(db: Firestore, orderId: string, onSettled?: OnSettled): Promise<PaymentConfirmation> {
+  return markOrderPaid(db, orderId, { method: "simulated", providerPaymentId: null }, onSettled);
 }
 
 /** Records the gateway's order id against our payment doc so a webhook can find the order. */
@@ -589,23 +600,25 @@ export async function abandonPendingOrder(
   customerId: string,
 ): Promise<{ abandoned: boolean }> {
   const orderRef = db.collection(Collections.orders).doc(orderId);
-  const snap = await orderRef.get();
-  if (!snap.exists) return { abandoned: false };
-  const order = snap.data() as OrderDoc;
-  if (order.customerId !== customerId) return { abandoned: false };
-  if (order.status !== "pending") return { abandoned: false };
-
   // Mark it abandoned + put the artwork back in the customer's cart so the
   // buyer lands on their cart next time they open the app, not on a stale
-  // order they can't finish.
-  await orderRef.update({
-    status: "cancelled",
-    refundReason: "abandoned_at_payment",
+  // order they can't finish. One transaction, so a webhook settling at the
+  // same moment can't be overwritten with "cancelled".
+  const order = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(orderRef)).data() as OrderDoc | undefined;
+    if (!current || current.customerId !== customerId || current.status !== "pending") return null;
+    const holdRef = artworkReservationRef(db, current.artworkId);
+    const hold = (await tx.get(holdRef)).data() as ArtworkReservationDoc | undefined;
+    tx.update(orderRef, { status: "cancelled", refundReason: "abandoned_at_payment" });
+    tx.create(db.collection(orderStatusEventsCol(orderId)).doc(), { status: "cancelled", changedAt: FieldValue.serverTimestamp() });
+    // Release the hold so other collectors can checkout the same piece
+    // immediately, but only this buyer's own: theirs may have lapsed and
+    // somebody else be paying right now.
+    if (hold?.customerId === customerId) tx.delete(holdRef);
+    return current;
   });
-  await db.collection(orderStatusEventsCol(orderId)).add({
-    status: "cancelled",
-    changedAt: FieldValue.serverTimestamp(),
-  });
+  if (!order) return { abandoned: false };
+
   const cartRef = db.collection(Collections.carts).doc(customerId);
   const cartSnap = await cartRef.get();
   const existing = (cartSnap.data()?.artworkIds as string[] | undefined) ?? [];
@@ -618,11 +631,6 @@ export async function abandonPendingOrder(
       { merge: true },
     );
   }
-
-  // Release the reservation so other collectors can checkout the same
-  // piece immediately. Otherwise they'd have to wait out the 10-minute
-  // window even though this buyer has given up. Idempotent + silent.
-  await clearReservation(db, order.artworkId);
 
   return { abandoned: true };
 }
@@ -715,12 +723,13 @@ export async function sweepStalePendingOrders(
 }
 
 export async function markPaymentFailed(db: Firestore, orderId: string, detail: { providerPaymentId: string | null; rawWebhookPayload: unknown }): Promise<void> {
-  const snap = await db.collection(Collections.payments).where("orderId", "==", orderId).limit(1).get();
-  if (snap.empty) return;
-  const payment = snap.docs[0]!.data() as PaymentDoc;
-  // A failed attempt never overwrites a capture that already happened.
-  if (payment.status === "captured") return;
-  await snap.docs[0]!.ref.update({ status: "failed", providerPaymentId: detail.providerPaymentId, rawWebhookPayload: detail.rawWebhookPayload ?? null });
+  const query = db.collection(Collections.payments).where("orderId", "==", orderId).limit(1);
+  await db.runTransaction(async (tx) => {
+    const snap = (await tx.get(query)).docs[0];
+    // A failed attempt never overwrites a capture that already happened.
+    if (!snap || (snap.data() as PaymentDoc).status === "captured") return;
+    tx.update(snap.ref, { status: "failed", providerPaymentId: detail.providerPaymentId, rawWebhookPayload: detail.rawWebhookPayload ?? null });
+  });
 }
 
 /**
@@ -782,7 +791,7 @@ function gatewayFeesOf(capture: PaymentCapture): Record<string, number> {
  * and posts nothing. Throws PaymentConflictError, after committing
  * "paid_conflict", when the money has to go back.
  */
-export async function markOrderPaid(db: Firestore, orderId: string, capture: PaymentCapture): Promise<PaymentConfirmation> {
+export async function markOrderPaid(db: Firestore, orderId: string, capture: PaymentCapture, onSettled?: OnSettled): Promise<PaymentConfirmation> {
   const orderRef = db.collection(Collections.orders).doc(orderId);
   const orderSnap = await orderRef.get();
   if (!orderSnap.exists) throw new CheckoutError(`No order ${orderId}`);
@@ -924,8 +933,13 @@ export async function markOrderPaid(db: Firestore, orderId: string, capture: Pay
   }
   if (outcome.kind === "conflict") throw outcome.error;
 
-  if (outcome.kind === "settled" && outcome.revived) {
-    console.warn(JSON.stringify({ event: "orders.paid.revived_from_cancelled", orderId, providerPaymentId: capture.providerPaymentId }));
+  const confirmation = await confirmationFor(db, orderId, order, outcome.kind === "settled" ? outcome.transactionId : null);
+  if (outcome.kind === "settled") {
+    if (outcome.revived) {
+      console.warn(JSON.stringify({ event: "orders.paid.revived_from_cancelled", orderId, providerPaymentId: capture.providerPaymentId }));
+    }
+    // Before the follow-ups below: a retry would find the order settled and stay quiet.
+    onSettled?.(confirmation);
   }
 
   // Title passes on payment (user decision 2026-09-13; plan.md §3.2 said
@@ -967,8 +981,6 @@ export async function markOrderPaid(db: Firestore, orderId: string, capture: Pay
     }
   }
 
-  const transactionId = outcome.kind === "settled" ? outcome.transactionId : null;
-  const confirmation = await confirmationFor(db, orderId, order, transactionId);
   return outcome.otherPaymentId ? { ...confirmation, orphanedPaymentId: outcome.otherPaymentId } : confirmation;
 }
 

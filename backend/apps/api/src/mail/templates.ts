@@ -975,6 +975,20 @@ export function orphanPaymentAdmin(
   };
 }
 
+export function newSaleAdmin(i: { orderId: string; title: string; totalPaise: number }, c: Ctx): Content {
+  return {
+    subject: `New sale: ${inr(i.totalPaise)} for ${q(short(i.title, 40))}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "A piece has sold",
+      paragraphs: [rich`${q(i.title)} has been sold and paid for. Keep an eye on it until it is dispatched.`],
+      details: [["Order", i.orderId], ["Paid", inr(i.totalPaise)]],
+      cta: { label: "Open the order", url: `${c.site}/admin/orders/${i.orderId}` },
+    },
+  };
+}
+
 /** The buyer paid for a piece their order could no longer have (BH-02): say so, and that the money is coming back. */
 export function paidConflictBuyer(i: { orderId: string; title: string; amountPaise: number; reason: string }, c: Ctx): Content {
   return {
@@ -1016,7 +1030,7 @@ export function paidConflictAdmin(
         ["Refund status", i.refundStatus],
         ...(i.providerRefundId ? [["Razorpay refund id", i.providerRefundId] as [string, string]] : []),
       ],
-      cta: { label: "Open orders", url: `${c.site}/admin/orders` },
+      cta: { label: "Open the order", url: `${c.site}/admin/orders/${i.orderId}` },
     },
   };
 }
@@ -1464,6 +1478,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "holding-reserved-admin", who: "Admin", when: "An aggregator reserves a piece (every reservation)", make: (c) => holdingReservedAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", advancePaise: 390_000, deliveryPaise: 25_000, displayPricePaise: 8_190_000, paymentId: "pay_PHfZabc1234567", artworkId: "art_44", holdingId: "hld_FXnmm6" }, c) },
   { id: "holding-price-warning", who: "Admin", when: "A piece is reserved far above the offer", make: (c) => holdingPriceWarning({ title: T, aggregatorName: "Kala Ghar Gallery", sellingPricePaise: 3_000_000, offerPaise: 2_100_000, artworkId: "art_44" }, c) },
   { id: "orphan-payment-admin", who: "Admin", when: "Razorpay captures money for an already-cancelled order (buyer closed the sheet fast; /abandon raced the webhook)", make: (c) => orphanPaymentAdmin({ orderId: "ord_abc123", customerId: "cus_123", artworkId: "art_devine_ocean", amountPaise: 29_222, providerPaymentId: "pay_PhAbCd12345678" }, c) },
+  { id: "new-sale-admin", who: "Admin", when: "An artwork sells on the marketplace", make: (c) => newSaleAdmin({ orderId: "ord_8f3k2", title: T, totalPaise: 1_850_000 }, c) },
   { id: "paid-conflict-buyer", who: "Collector", when: "They paid for a piece that had already gone; the money is refunded", make: (c) => paidConflictBuyer({ orderId: "ord_8f3k2", title: T, amountPaise: 1_850_000, reason: "The artwork was sold to another collector before this payment arrived." }, c) },
   { id: "paid-conflict-admin", who: "Admin", when: "A payment arrives for a piece the order can no longer have (refunded, or the refund failed)", make: (c) => paidConflictAdmin({ orderId: "ord_8f3k2", title: T, amountPaise: 1_850_000, reason: "The artwork was sold to another collector before this payment arrived.", refundStatus: "failed", providerRefundId: null }, c) },
   { id: "holding-extension-requested", who: "Admin", when: "An aggregator asks for more time", make: (c) => holdingExtensionRequested({ title: T, aggregatorName: "Kala Ghar Gallery", until: D, assurance: "A collector has seen it twice and is deciding this week.", artworkId: "art_44" }, c) },

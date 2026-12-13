@@ -5,13 +5,13 @@
 // money is refunded (Razorpay is a plain function here).
 
 import assert from "node:assert/strict";
-import { after, beforeEach, test } from "node:test";
-import { abandonPendingOrder, createOrder, markOrderPaid, PaymentConflictError, refundPaymentConflict, type PaymentCapture, type RefundPayment } from "./checkout.ts";
+import { after, beforeEach, mock, test } from "node:test";
+import { abandonPendingOrder, createOrder, markOrderPaid, PaymentConflictError, refundPaymentConflict, type OnSettled, type PaymentCapture, type RefundPayment } from "./checkout.ts";
 import { artworkReservationRef } from "./artwork-reservations.ts";
 import { markSoldElsewhere } from "./artist-artworks.ts";
 import { advanceOrderStatus, listPaymentConflicts } from "./admin-orders.ts";
 import { getOrder } from "./order-listings.ts";
-import { Collections, artworkOwnershipEventsCol, type OrderDoc } from "./collections.ts";
+import { Collections, artworkOwnershipEventsCol, orderStatusEventsCol, type OrderDoc } from "./collections.ts";
 import { appendArtworkStatus, latestStatusOf } from "./listing-projection.ts";
 import { getTestDb, resetDb, seedArtist, seedArtwork, seedPendingOrder, seedUser, TEST_RATES } from "./testing/emulator.ts";
 
@@ -183,6 +183,43 @@ test("a second payment for a settled order is recorded as an orphan, and a refun
   await db.collection(Collections.orders).doc(orderId).update({ status: "cancelled", refundedAt: new Date(), providerRefundId: "rfnd_admin" });
   assert.equal((await conflictOf(markOrderPaid(db, orderId, upi("pay_1")))).refunded, true);
   assert.equal((await orderDoc(orderId)).status, "cancelled");
+});
+
+test("verify and the webhook racing give one paid event and one mail", async () => {
+  const { artworkId, alice } = await setup();
+  const orderId = await open(alice, artworkId);
+  const mail = mock.fn<OnSettled>();
+
+  const verify = () => markOrderPaid(db, orderId, upi("pay_1"), mail);
+  const webhook = () => markOrderPaid(db, orderId, { ...upi("pay_1"), gatewayFeeActualPaise: 236 }, mail);
+  const results = await Promise.allSettled([verify(), webhook()]);
+  // A transaction the emulator aborted is what Razorpay's webhook retry is for.
+  if (results.some((r) => r.status === "rejected")) await webhook();
+
+  assert.equal(mail.mock.callCount(), 1);
+  const events = await db.collection(orderStatusEventsCol(orderId)).where("status", "==", "paid").get();
+  assert.equal(events.size, 1, "one paid event");
+  assert.deepEqual(await salesOf(), [`order:${orderId}`]);
+  assert.equal((await db.collection(artworkOwnershipEventsCol(artworkId)).get()).size, 1);
+  // A later webhook still records the fee, and stays quiet.
+  await webhook();
+  assert.equal(mail.mock.callCount(), 1);
+  const payment = await db.collection(Collections.payments).where("orderId", "==", orderId).get();
+  assert.equal(payment.docs[0]!.get("gatewayFeeActualPaise"), 236);
+});
+
+test("abandoning a settled order, or somebody else's hold, does nothing", async () => {
+  const { artworkId, alice, bob } = await setup();
+  const aliceOrder = await open(alice, artworkId);
+  await expireHold(artworkId);
+  const bobOrder = await open(bob, artworkId);
+
+  await abandonPendingOrder(db, aliceOrder, alice.uid);
+  assert.equal((await artworkReservationRef(db, artworkId).get()).get("customerId"), bob.uid, "Bob keeps his hold");
+
+  await markOrderPaid(db, bobOrder, upi("pay_bob"));
+  assert.deepEqual(await abandonPendingOrder(db, bobOrder, bob.uid), { abandoned: false });
+  assert.equal((await orderDoc(bobOrder)).status, "paid");
 });
 
 test("an admin cannot set paid_conflict by hand", async () => {
