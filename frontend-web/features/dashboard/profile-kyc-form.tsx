@@ -59,7 +59,6 @@ import {
   useStartAadhaarVerificationMutation,
   useVerifyGstinMutation,
 } from "@/hooks/useVerification";
-import { ArtistNetworkPanel } from "./artist-network-panel";
 import { ArtistProfileSummary } from "./artist-profile-summary";
 import { MouAgreement } from "./mou-agreement";
 
@@ -954,8 +953,6 @@ function ProfileKycFormBody({ profile }: { profile: ArtistAccountProfile }) {
           </span>
         </div>
       )}
-
-      <ArtistNetworkPanel />
 
       {mouSigned && (
         <div className="lg:col-span-2">
