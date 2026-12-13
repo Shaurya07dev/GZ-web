@@ -22,6 +22,7 @@ import { passwordRule } from "@/features/auth/schemas/auth-schemas";
 import { SUBSCRIPTION } from "./dashboard-data";
 import { useArtistAccountProfile } from "@/hooks/useArtistAccount";
 import { DeleteAccountCard } from "@/features/account-deletion/delete-account-card";
+import { NotificationSettingsLink } from "@/features/notifications/notification-settings-link";
 
 const NOTIFICATION_TOGGLES = [
   {
@@ -66,6 +67,8 @@ export function ArtistSettingsView() {
       <SecurityCard />
 
       <DangerZone />
+
+      <NotificationSettingsLink href="/dashboard/notifications" />
 
       <DeleteAccountCard />
     </div>

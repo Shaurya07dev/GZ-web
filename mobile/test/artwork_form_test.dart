@@ -527,65 +527,13 @@ void main() {
     });
 
     testWidgets(
-      'a painting style is asked for only when the piece is a painting',
+      'the art form is asked once: no separate painting style (client, 11 Dec 2026)',
       (tester) async {
         await _open(tester, _Artist());
-
-        expect(find.text('Painting style'), findsNothing);
-        await _choose(tester, 'Category', 'Painting');
-        expect(find.text('Painting style'), findsOneWidget);
-        expect(
-          find.textContaining('97 world painting traditions'),
-          findsOneWidget,
-        );
-        await _choose(tester, 'Category', 'Textile Art');
-        expect(find.text('Painting style'), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'the style is picked from a searchable list, with a way to say something else',
-      (tester) async {
-        final repository = _Artist();
-        await _open(tester, repository);
-        await _fillBasics(tester);
         await _choose(tester, 'Category', 'Painting');
 
-        await _tap(tester, find.text('Painting style'));
-        await tester.enterText(find.byType(TextField).last, 'warli');
-        await tester.pumpAndSettle();
-        expect(find.text('Warli Painting'), findsOneWidget);
-        expect(find.text('Pattachitra'), findsNothing);
-        await tester.tap(find.text('Warli Painting'));
-        await tester.pumpAndSettle();
-        expect(
-          find.text('Warli Painting'),
-          findsOneWidget,
-          reason: 'shown in the field now',
-        );
-
-        // Choosing the chosen one again clears it, as on the website.
-        await _tap(tester, find.text('Warli Painting'));
-        expect(
-          find.text('Warli Painting'),
-          findsNWidgets(2),
-          reason: 'in the field, and ticked in the list',
-        );
-        await tester.tap(find.text('Warli Painting').last);
-        await tester.pumpAndSettle();
-        expect(find.text('Warli Painting'), findsNothing);
-
-        // "Other" is always within reach, and asks for a name.
-        await _tap(tester, find.text('Painting style'));
-        await tester.enterText(find.byType(TextField).last, 'zzz');
-        await tester.pumpAndSettle();
-        expect(find.text('No matching style.'), findsOneWidget);
-        await tester.tap(find.text('Other').last);
-        await tester.pumpAndSettle();
-        await _type(tester, 'Name the painting style', ' Cave art ');
-
-        await _tap(tester, find.text('Save as draft'));
-        expect(repository.submissions.single.paintingStyle, 'Cave art');
+        expect(find.text('Type of artwork'), findsOneWidget);
+        expect(find.text('Painting style'), findsNothing);
       },
     );
 
@@ -1028,7 +976,11 @@ void main() {
         reason: 'the old display name found its option',
       );
       expect(find.text('Rajasthan: Phad Painting'), findsOneWidget);
-      expect(find.text('Warli Painting'), findsOneWidget);
+      expect(
+        find.text('Warli Painting'),
+        findsNothing,
+        reason: 'the style is no longer asked for, but it is kept when saved',
+      );
       expect(find.text('2 / 8 uploaded'), findsOneWidget);
       expect(
         find.text('Pending review'),
@@ -1050,6 +1002,71 @@ void main() {
       expect(find.text('Cancel'), findsOneWidget);
     });
 
+    testWidgets('removing a photo asks first, and the last one stays', (
+      tester,
+    ) async {
+      await _open(tester, _Artist(existing: stored()), artworkId: 'aw-9');
+
+      await _tap(tester, find.byTooltip('Remove photo 1'));
+      await _tap(tester, find.text('Keep'));
+      expect(find.text('2 / 8 uploaded'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Remove photo 1'));
+      await _tap(tester, find.text('Remove'));
+      expect(find.text('1 / 8 uploaded'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Remove photo 1'));
+      expect(find.text('Remove this photo?'), findsNothing);
+      expect(
+        find.textContaining('A listing needs at least one photo'),
+        findsOneWidget,
+      );
+      expect(find.text('1 / 8 uploaded'), findsOneWidget);
+    });
+
+    testWidgets('press, hold and drag changes which photo is the cover', (
+      tester,
+    ) async {
+      final repository = _Artist(existing: stored());
+      await _open(tester, repository, artworkId: 'aw-9');
+
+      final second = find.text('Photo 2');
+      await tester.ensureVisible(second);
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(tester.getCenter(second));
+      await tester.pump(const Duration(seconds: 1));
+      await drag.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await drag.moveBy(const Offset(0, -80));
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Save changes'));
+
+      expect(repository.edits.single.images.map((i) => i.id), ['i2', 'i1']);
+    });
+
+    testWidgets('a sold piece cannot have its photos changed', (tester) async {
+      await _open(
+        tester,
+        _Artist(existing: stored(status: ArtworkStatus.sold)),
+        artworkId: 'aw-9',
+      );
+
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byTooltip('Remove photo 1'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.textContaining('drag, to change the order'), findsNothing);
+    });
+
     testWidgets('saves with the photos it has and the size it was given', (
       tester,
     ) async {
@@ -1062,6 +1079,7 @@ void main() {
       );
 
       await _tap(tester, find.byTooltip('Remove photo 1'));
+      await _tap(tester, find.text('Remove'));
       await _tap(tester, find.text('Camera'));
       await _type(tester, 'Title', 'Monsoon, Madurai II');
       await _tap(tester, find.text('Save changes'));

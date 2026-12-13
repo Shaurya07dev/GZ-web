@@ -37,10 +37,18 @@ void main() {
       expect(backdropFor('/aggregator/inventory'), AppBackdrop.marbling);
       expect(backdropFor(''), AppBackdrop.marbling);
     });
-    test('the marketplace home rotates daily through the four, in order', () {
-      final seen = [for (var d = 0; d < 5; d++) backdropFor('/marketplace', today: day1.add(Duration(days: d)))];
-      expect(seen, [AppBackdrop.sunburst, AppBackdrop.facets, AppBackdrop.champagne, AppBackdrop.silk, AppBackdrop.sunburst]);
-      expect(backdropFor('/account/shop', today: day1), AppBackdrop.sunburst);
+    test('the marketplace home rotates daily through three, in order', () {
+      final seen = [for (var d = 0; d < 4; d++) backdropFor('/marketplace', today: day1.add(Duration(days: d)))];
+      expect(seen, [AppBackdrop.facets, AppBackdrop.champagne, AppBackdrop.silk, AppBackdrop.facets]);
+      expect(backdropFor('/account/shop', today: day1), AppBackdrop.facets);
+    });
+    test('the sunburst is on the sign-in screens and nowhere else (client, 11 Dec 2026)', () {
+      const elsewhere = ['/marketplace', '/account/shop', '/account', '/checkout', '/about', '/artists', '/dashboard', '/aggregator/inventory'];
+      for (var d = 0; d < 7; d++) {
+        for (final path in elsewhere) {
+          expect(backdropFor(path, today: day1.add(Duration(days: d))), isNot(AppBackdrop.sunburst), reason: '$path, day $d');
+        }
+      }
     });
   });
 

@@ -7,6 +7,7 @@
 import type { Artwork, ArtworkImage, ArtworkPhysical, ArtworkStatus } from "@/types/artwork";
 import { ApiError, http } from "@/lib/api";
 import { paiseToRupees, toArtwork, type ArtworkDto } from "@/lib/api-mappers";
+import { compressImage } from "@/lib/image/compress";
 
 /** Mirrors backend OwnerArtworkView (packages/db/artist-artworks.ts). */
 export interface OwnerArtworkDto extends ArtworkDto {
@@ -120,7 +121,7 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 // the bytes go through the API instead — slower, but the artist never sees
 // a dead upload. Errors are worded for the artist, never "Failed to fetch".
 async function uploadOne(artworkId: string, image: SubmitImage): Promise<string> {
-  const file = image.file!;
+  const file = await compressImage(image.file!, "artwork");
   if (!ACCEPTED.has(file.type)) throw new Error(`"${file.name}" isn't a JPEG, PNG or WebP image.`);
   if (file.size > MAX_IMAGE_BYTES) throw new Error(`"${file.name}" is larger than 15 MB. Please resize it and try again.`);
   const base = `/v1/artist/artworks/${encodeURIComponent(artworkId)}/images`;

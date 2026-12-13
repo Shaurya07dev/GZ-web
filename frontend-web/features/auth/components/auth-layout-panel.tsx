@@ -49,8 +49,8 @@ function Wordmark() {
     <Link href="/" className="flex items-center gap-3">
       <BrandMark priority className="h-14 w-auto shrink-0" />
       <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium tracking-[0.18em] text-sidebar-foreground">
-          GALLERYZONE
+        <span className="font-wordmark text-base tracking-[0.12em] text-sidebar-foreground">
+          GalleryZone
         </span>
         <span className="text-[10px] font-semibold tracking-[0.28em] text-gold/70 uppercase">
           Art Connects

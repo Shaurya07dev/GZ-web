@@ -7,6 +7,7 @@ import '../../assistant/assistant.dart';
 
 import '../../../core/adaptive.dart';
 import '../../../core/motion.dart';
+import '../../../core/theme/app_theme.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -96,8 +97,10 @@ class ArtistShell extends ConsumerWidget {
             leading: Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
-                size.isExpanded ? 'GALLERYZONE' : 'GZ',
+                size.isExpanded ? 'GalleryZone' : 'GZ',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  fontFamily: AppTheme.wordmarkFamily,
+                  fontSize: 15,
                   color: Theme.of(context).colorScheme.tertiary,
                   letterSpacing: 2,
                 ),

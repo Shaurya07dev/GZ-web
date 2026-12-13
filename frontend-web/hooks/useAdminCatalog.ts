@@ -30,14 +30,14 @@ export function useAdminArtwork(artworkId: string) {
   });
 }
 
-// Live reservation state for one artwork — polled every 10s on the admin
+// Live reservation state for one artwork — polled every 60s on the admin
 // detail page so a stuck hold shows up without the operator refreshing.
 export function useAdminArtworkReservation(artworkId: string) {
   return useQuery({
     queryKey: ["admin-artwork-reservation", artworkId],
     queryFn: () => adminService.getArtworkReservation(artworkId),
     enabled: Boolean(artworkId),
-    refetchInterval: 10_000,
+    refetchInterval: 60_000,
     refetchIntervalInBackground: false,
   });
 }

@@ -28,6 +28,7 @@ import { NfcAdminPanel } from "./nfc-admin-panel";
 import { useAdminAuditStore } from "@/store/useAdminAuditStore";
 import { formatINR, humanize } from "@/lib/utils";
 import { AGGREGATOR_CYCLE_MONTHS } from "@/lib/pricing";
+import { useNow } from "@/lib/hooks/use-now";
 import {
   ARTWORK_RARITY_LABEL,
   ARTWORK_RARITY_OPTIONS,
@@ -67,6 +68,10 @@ export function ArtworkAdminDetail({ artwork }: { artwork: Artwork }) {
   const [transferOpen, setTransferOpen] = useState(false);
   const [pullBackOpen, setPullBackOpen] = useState(false);
   const pullBackMutation = usePullBackHoldingMutation();
+  const now = useNow();
+  const isPinned =
+    !!artwork.promotedUntil &&
+    (now === null || new Date(artwork.promotedUntil).getTime() > now);
 
   const isLive = artwork.status === "marketplace";
   // A transfer is recorded as coming FROM whoever currently holds the piece,
@@ -351,7 +356,7 @@ export function ArtworkAdminDetail({ artwork }: { artwork: Artwork }) {
             <h2 className="font-display text-base font-semibold text-foreground">
               Promote
             </h2>
-            {artwork.promotedUntil && new Date(artwork.promotedUntil).getTime() > Date.now() ? (
+            {isPinned && artwork.promotedUntil ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs text-gold-bright">
                 <Pin className="size-3" strokeWidth={2} />
                 Pinned until{" "}
@@ -414,11 +419,11 @@ export function ArtworkAdminDetail({ artwork }: { artwork: Artwork }) {
               disabled={promoteMutation.isPending}
             >
               <Pin className="size-3.5" strokeWidth={2} />
-              {artwork.promotedUntil && new Date(artwork.promotedUntil).getTime() > Date.now()
+              {isPinned
                 ? "Extend"
                 : "Pin"}
             </Button>
-            {artwork.promotedUntil && new Date(artwork.promotedUntil).getTime() > Date.now() ? (
+            {isPinned ? (
               <Button
                 size="sm"
                 variant="outline"

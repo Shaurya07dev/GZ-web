@@ -47,6 +47,9 @@ const nextConfig: NextConfig = {
   // Requires a dev server restart to take effect (next.config.ts is not
   // hot-reloaded).
   allowedDevOrigins: ["127.0.0.1"],
+  // Stops `next dev` adding an upgrade-reminder block of agent instructions to AGENTS.md
+  // (and the matching reminders in the CLI). Watch advisories with `npm audit`.
+  experimental: { agentUpgrade: false },
   // The Earnings pages used to live at .../wallet (client, 14 Nov 2026: no wallet wording anywhere).
   // Old bookmarks and emails already sent keep working.
   async redirects() {
@@ -67,6 +70,9 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+          // The website never uses the camera, microphone or location (no
+          // getUserMedia / geolocation calls); NFC and QR scanning live in the app.
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
     ];

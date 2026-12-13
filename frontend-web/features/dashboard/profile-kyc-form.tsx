@@ -29,7 +29,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { FileUploader } from "@/components/ui/file-uploader";
 import { GstStatusBadge, ReviewNote } from "@/components/shared/gst-status-badge";
 import { GuideLauncher } from "@/components/shared/guide-launcher";
 import { formatINR } from "@/lib/utils";
@@ -59,7 +58,6 @@ import {
   useStartAadhaarVerificationMutation,
   useVerifyGstinMutation,
 } from "@/hooks/useVerification";
-import { ArtistNetworkPanel } from "./artist-network-panel";
 import { ArtistProfileSummary } from "./artist-profile-summary";
 import { MouAgreement } from "./mou-agreement";
 
@@ -212,8 +210,6 @@ function ProfileKycFormBody({ profile }: { profile: ArtistAccountProfile }) {
       onSuccess: () => setPickupSaved(true),
     });
   }
-
-  const [docsSubmitted, setDocsSubmitted] = useState(false);
 
   // Payout account. The number is write-only: the API stores it where no
   // read route reaches and returns only the last four digits.
@@ -632,32 +628,16 @@ function ProfileKycFormBody({ profile }: { profile: ArtistAccountProfile }) {
               Identity documents
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Submit an additional ID or address proof if support has requested
-              one for your account.{" "}
-              <span className="text-muted-foreground/80">(optional)</span>
+              If support asked you for an extra ID or address proof, email it to{" "}
+              <a
+                href="mailto:support@galleryzone.in"
+                className="text-gold-bright underline underline-offset-2"
+              >
+                support@galleryzone.in
+              </a>{" "}
+              from your account email.
             </p>
           </div>
-
-          <FileUploader
-            title="Upload documents"
-            acceptedFormats={["jpg", "pdf", "svg", "png", "docx"]}
-            maxFiles={3}
-            maxSizeMB={10}
-            submitLabel="Submit for review"
-            onSubmit={() => setDocsSubmitted(true)}
-            className="max-w-none shadow-none ring-1 ring-border"
-          />
-
-          {docsSubmitted && (
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="flex items-center gap-1.5 text-sm text-gold-bright"
-            >
-              <Check className="size-3.5" />
-              Submitted for review
-            </motion.p>
-          )}
         </div>
 
         {/* "Custom artwork requests · Coming soon" tile removed pre-launch
@@ -954,8 +934,6 @@ function ProfileKycFormBody({ profile }: { profile: ArtistAccountProfile }) {
           </span>
         </div>
       )}
-
-      <ArtistNetworkPanel />
 
       {mouSigned && (
         <div className="lg:col-span-2">

@@ -49,7 +49,7 @@ void main() {
         );
         expect(
           aggregatorMouVersion,
-          '2026.3',
+          '2026.4',
           reason: 'CURRENT_MOU_VERSION.aggregator',
         );
         expect(artistMou.version, mouVersion);
@@ -61,7 +61,7 @@ void main() {
       test('every clause made the trip', () {
         // Counted from the website's generated data when this file was made.
         expect(artistMou.blocks, hasLength(497));
-        expect(aggregatorMou.blocks, hasLength(264));
+        expect(aggregatorMou.blocks, hasLength(266));
         expect(artistMou.blocks.whereType<MouField>(), hasLength(13));
         expect(aggregatorMou.blocks.whereType<MouField>(), hasLength(14));
         expect(artistMou.blocks.first, isA<MouTitle>());
@@ -970,7 +970,7 @@ void main() {
       );
       expect(
         mouPdfFileName(aggregatorMou, fill),
-        startsWith('Galleryzone-aggregator-MOU-2026.3-'),
+        startsWith('Galleryzone-aggregator-MOU-2026.4-'),
       );
     });
   });

@@ -12,7 +12,7 @@ import { dismissCookieConsent } from '../support/settle';
 // covers how the API fills the blanks.
 
 const ARTIST_TEXT = readFileSync(join(process.cwd(), '../docs/legal/artist-mou-2026.4.txt'), 'utf8');
-const AGGREGATOR_TEXT = readFileSync(join(process.cwd(), '../docs/legal/aggregator-mou-2026.3.txt'), 'utf8');
+const AGGREGATOR_TEXT = readFileSync(join(process.cwd(), '../docs/legal/aggregator-mou-2026.4.txt'), 'utf8');
 /** Every line of the source except the blanks, which the page fills in. */
 const textLines = (src: string) =>
   src.split('\n').map((l) => l.trim()).filter((l) => l && !/:\s*_{3,}|_+\s*\/\s*_+/.test(l));
@@ -45,6 +45,8 @@ async function open(page: Page, role: 'artist' | 'aggregator', baseURL: string, 
   // Anything not stubbed below fails fast instead of reaching a real API.
   await page.route('**/v1/**', (route) => route.abort());
   await dismissCookieConsent(page);
+  // The first-visit walkthrough would sit over the form and swallow clicks.
+  await page.addInitScript((key) => window.localStorage.setItem(key, 'seen'), `gz_tour_completed_${role}`);
   await signInAs(page.context(), role, baseURL);
   await json(page, '**/v1/auth/me', { uid: 'u1', role, status: 'active', name: 'Meera Kulkarni', email: 'meera@example.in', phone: '9876543210', roleGrants: [] });
   return path;
@@ -165,7 +167,7 @@ test('the aggregator MOU fills business name, GST and the effective date in IST'
   await json(page, '**/v1/aggregator/mou', {
     acceptance: null,
     draft: {
-      version: '2026.3',
+      version: '2026.4',
       parties: { party: { ...artistParty, governmentId: null, businessName: 'Kulkarni Fine Art', gstNo: '36ABCDE1234F1Z5' }, company: { name: null, designation: null } },
       missing: [],
       asOf: '2026-09-29T19:00:00.000Z',
@@ -192,7 +194,7 @@ test('the aggregator MOU fills business name, GST and the effective date in IST'
 
 for (const [role, version, route] of [
   ['artist', '2026.4', '/dashboard/profile'],
-  ['aggregator', '2026.3', '/aggregator/profile'],
+  ['aggregator', '2026.4', '/aggregator/profile'],
 ] as const) {
   test(`a signed ${role} MOU shows the company signatory's designation and signature`, async ({ page, baseURL }, testInfo) => {
     const companyBlock = { name: 'GalleryZone Private Limited', designation: 'Director & COO' };

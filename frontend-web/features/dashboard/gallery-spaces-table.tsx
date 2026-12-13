@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import {
   BookmarkCheck,
@@ -269,10 +269,16 @@ function ReturnDialog({
   const [quote, setQuote] = useState<ReturnQuote | null>(null);
   const [paying, setPaying] = useState(false);
 
-  // Keep the form in sync once the artist profile loads in behind us.
-  useEffect(() => {
+  // Keep the form in sync once the artist profile loads in behind us, and
+  // reset it when coming back to the address step. Adjusted during render
+  // (not in an effect) and keyed on the address values, not the object
+  // identity, so an unrelated parent re-render doesn't wipe what was typed.
+  const dropKey = JSON.stringify(defaultDrop);
+  const [synced, setSynced] = useState({ dropKey, step });
+  if (synced.dropKey !== dropKey || synced.step !== step) {
+    setSynced({ dropKey, step });
     if (step === "address") setForm(defaultDrop);
-  }, [defaultDrop, step]);
+  }
 
   const getQuote = useMutation({
     mutationFn: () =>

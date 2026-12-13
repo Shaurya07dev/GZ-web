@@ -57,7 +57,7 @@ function AdminAggregatorDetailBody({ aggregatorId }: { aggregatorId: string }) {
             Compliance & payouts
           </h2>
           <p className="text-xs text-muted-foreground">
-            Approvals live in dedicated queues — jump straight to this user's row.
+            Approvals live in dedicated queues — jump straight to this user’s row.
           </p>
         </div>
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3">

@@ -39,6 +39,7 @@ void main() {
         fromName: 'Meera Rao',
         toName: 'Anil Kumar',
         toEmail: 'anil@example.com',
+        givingPricePaise: 5000000,
       );
       expect(transfer.status, TransferStatus.pending);
 
@@ -47,7 +48,13 @@ void main() {
       var artwork = await artworks.get('aw-1');
       expect(resolveCustody(artwork!).legalOwnerName, isNull);
 
-      await ownership.accept(transfer.id);
+      // Accepting a priced hand-over waits for the sender's fee.
+      final confirmed = await ownership.accept(transfer.id);
+      expect(confirmed.status, TransferStatus.awaitingPayment);
+      artwork = await artworks.get('aw-1');
+      expect(resolveCustody(artwork!).legalOwnerName, isNull);
+
+      await ownership.verifyFeePayment(transfer.id);
       artwork = await artworks.get('aw-1');
       final custody = resolveCustody(artwork!);
       expect(custody.legalOwner, CustodyParty.customer);
@@ -61,6 +68,7 @@ void main() {
         fromName: 'Meera Rao',
         toName: 'Anil Kumar',
         toEmail: 'anil@example.com',
+        givingPricePaise: 5000000,
       );
       // Two pending transfers would let two people each claim the same piece.
       expect(
@@ -69,6 +77,7 @@ void main() {
           fromName: 'Meera Rao',
           toName: 'Someone Else',
           toEmail: 'else@example.com',
+          givingPricePaise: 5000000,
         ),
         throwsA(isA<Exception>()),
       );
@@ -81,6 +90,7 @@ void main() {
         fromName: 'Meera Rao',
         toName: 'Someone Else',
         toEmail: 'else@example.com',
+        givingPricePaise: 5000000,
       );
       expect(second.status, TransferStatus.pending);
     });
@@ -91,6 +101,7 @@ void main() {
         fromName: 'Meera Rao',
         toName: 'Anil Kumar',
         toEmail: 'anil@example.com',
+        givingPricePaise: 5000000,
       );
       await ownership.cancel(transfer.id);
       expect(ownership.accept(transfer.id), throwsA(isA<Exception>()));
@@ -103,6 +114,7 @@ void main() {
           fromName: 'Meera Rao',
           toName: 'Anil Kumar',
           toEmail: 'not-an-email',
+          givingPricePaise: 5000000,
         ),
         throwsA(isA<Exception>()),
       );

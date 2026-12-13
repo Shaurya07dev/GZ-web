@@ -338,6 +338,7 @@ function Sidebar({
 const PAGE_TITLES: Record<string, string> = Object.fromEntries(
   ALL_ITEMS.map((item) => [item.href, item.label]),
 );
+PAGE_TITLES["/aggregator/notifications"] = "Notifications";
 
 function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
   const pathname = usePathname();

@@ -38,6 +38,9 @@ class AppConfig {
   /// (Android emulator: 10.0.2.2:9099). Empty in every real build.
   static const authEmulatorHost = String.fromEnvironment('GZ_AUTH_EMULATOR');
 
+  /// Sent with bug reports. A test keeps it equal to `version:` in pubspec.yaml.
+  static const appVersion = '1.0.0+1';
+
   /// Offline mock backend instead of the real API.
   static const useMockBackend = bool.fromEnvironment('GZ_MOCK');
 }

@@ -51,8 +51,11 @@ test('marketplace cards and the slideshow show no COA, even if the API sends one
   await expect(card.getByText('Digital Passport')).toHaveCount(0);
 });
 
-test('the public passport still shows the certificate, read from the passport', async ({ page }) => {
+// Since 8 Dec 2026 the passport swaps its Display card for the certificate only once a collector owns the piece,
+// and the API sends the certificate only to people allowed to see it.
+test('a transferred piece shows the certificate, read from the passport', async ({ page }) => {
   await stub(page);
+  await page.route(/\/v1\/verify\/a1$/, (route) => route.fulfill(ok({ ...passport, owner: { kind: 'collector', displayName: 'Ravi Menon' } })));
   await page.goto('/verify/a1');
   // The number is on the label and again on the certificate itself.
   await expect(page.getByText('GZ-COA-2026-0001').first()).toBeVisible();

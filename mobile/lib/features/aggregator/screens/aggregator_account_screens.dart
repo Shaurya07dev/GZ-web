@@ -16,6 +16,7 @@ import '../../legal/data/faq_data.dart';
 import '../../marketplace/widgets/artwork_card.dart' show EmptyState;
 import '../../shell/portal_widgets.dart';
 import '../providers/aggregator_providers.dart';
+import '../../support/widgets/support_actions.dart';
 
 /// Port of `features/aggregator/gallery-spaces-board.tsx` - the aggregator's own
 /// premises. Not the artist portal's screen of the same name, which lists an
@@ -551,6 +552,8 @@ class _AggregatorSupportScreenState
                     ],
                   ),
                 ),
+                const SizedBox(height: 24),
+                const SupportActions(),
                 const SizedBox(height: 24),
                 const SupportFaqPanel(audience: FaqAudience.aggregators),
                 const SizedBox(height: 24),

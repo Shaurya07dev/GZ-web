@@ -262,7 +262,7 @@ void main() {
       );
     });
 
-    test('error codes become the same sentences the website shows', () async {
+    test('error codes become plain sentences that say what to do', () async {
       Future<FirebaseAuthException> failWith(String firebaseCode) async {
         final http = FakeHttp(
           (_) => jsonBody({
@@ -282,25 +282,25 @@ void main() {
 
       expect(
         (await failWith('INVALID_LOGIN_CREDENTIALS')).message,
-        'Invalid email or password',
+        'Your email or password is wrong. Check both and try again, or tap "Forgot password?" to reset it.',
       );
       expect(
         (await failWith('EMAIL_NOT_FOUND')).message,
-        'Invalid email or password',
+        'No GalleryZone account uses this email. Check for typos, or tap "Create account" to sign up.',
       );
       expect(
         (await failWith(
           'TOO_MANY_ATTEMPTS_TRY_LATER : Access to this account has been temporarily disabled',
         )).message,
-        'Too many attempts. Please wait a moment and try again.',
+        'Too many failed attempts. Wait 15 minutes and try again — or reset your password to unlock sooner.',
       );
       expect(
         (await failWith('USER_DISABLED')).message,
-        'This account has been disabled.',
+        'This account has been suspended. Email support@galleryzone.in to appeal, mentioning this email.',
       );
       expect(
         (await failWith('SOMETHING_NEW')).message,
-        'Something went wrong. Please try again.',
+        'Sign-in failed (Firebase: SOMETHING_NEW). Try again in a moment. If it keeps happening, email support@galleryzone.in.',
       );
     });
 

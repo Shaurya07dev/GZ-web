@@ -33,13 +33,15 @@ abstract class AuthRepository {
   /// has nothing to forget.
   Future<void> signOut();
 
-  /// Asks GalleryZone to close this account and remove its data.
-  ///
-  /// The API has no self-service delete route yet, so with the real backend
-  /// this raises a support ticket that the team acts on - and the screen says
-  /// so, rather than claiming the account is already gone. The offline mock
-  /// has no server side; the screen clears the device's own data.
-  Future<void> requestAccountDeletion();
+  /// The account-deletion request flow, the same one the website uses
+  /// (`/v1/account/deletion`). Nothing is deleted until an admin approves.
+  Future<AccountDeletionStatus> getAccountDeletionStatus();
+
+  /// Files a deletion request. [reason] is required by the API.
+  Future<void> requestAccountDeletion(String reason);
+
+  /// Withdraws a request that is still pending.
+  Future<void> cancelAccountDeletion();
 
   /// Checks that a stored session is still good and says who it belongs to —
   /// the server's own record of the account, including its role. Null when

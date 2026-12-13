@@ -26,6 +26,7 @@ import { GstNumberCard } from "@/components/shared/gst-number-card";
 import { formatINR } from "@/lib/utils";
 import type { WalletTransaction } from "@/features/dashboard/dashboard-data";
 import type { AggregatorHolding } from "@/types/aggregator";
+import { useNow } from "@/lib/hooks/use-now";
 import type { ArtworkSummary } from "@/types/artwork";
 
 // IMPORTANT: there is NO wallet, NO top-up, NO withdrawal flow on this
@@ -171,6 +172,7 @@ function EscrowExplainerCard() {
 // reserved holding here must equal the "Held in escrow" number
 // above; if it ever diverges the ledger is authoritative.
 function HeldPerReservationCard({ holdings }: { holdings: HoldingRow[] }) {
+  const now = useNow();
   if (holdings.length === 0) {
     return (
       <div className="rounded-lg border border-border bg-card p-5 sm:p-6">
@@ -211,10 +213,11 @@ function HeldPerReservationCard({ holdings }: { holdings: HoldingRow[] }) {
         {holdings.map((h) => {
           const total = h.advanceAmount + (h.deliveryDeposit ?? 0);
           const expiresAt = new Date(h.expiresAt);
-          const daysLeft = Math.max(
-            0,
-            Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000),
-          );
+          // Hidden (0) until the clock is known, so SSR and hydration agree.
+          const daysLeft =
+            now === null
+              ? 0
+              : Math.max(0, Math.ceil((expiresAt.getTime() - now) / 86_400_000));
           return (
             <li key={h.id} className="flex items-start justify-between gap-3 py-3">
               <div className="min-w-0">

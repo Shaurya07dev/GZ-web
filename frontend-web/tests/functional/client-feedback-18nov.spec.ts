@@ -18,14 +18,9 @@ const topOf = (page: Page, text: string | RegExp) =>
 
 test('sign-up lists Customer, then Artist, then Aggregator', async ({ page }) => {
   await open(page, '/register');
-  const order: { label: string; y: number; x: number }[] = [];
-  for (const label of ['Customer', 'Artist', 'Aggregator']) {
-    const box = await page.getByText(label, { exact: true }).first().boundingBox();
-    expect(box, `${label} is on the sign-up page`).not.toBeNull();
-    order.push({ label, y: Math.round(box!.y), x: Math.round(box!.x) });
-  }
-  const sorted = [...order].sort((a, b) => a.y - b.y || a.x - b.x).map((o) => o.label);
-  expect(sorted).toEqual(['Customer', 'Artist', 'Aggregator']);
+  const roles = page.getByRole('radio');
+  await expect(roles).toHaveCount(3);
+  for (const [i, label] of ['Customer', 'Artist', 'Aggregator'].entries()) await expect(roles.nth(i)).toHaveAccessibleName(label);
 });
 
 test('the footer: Careers and Newsroom say coming soon; the unwanted links are gone', async ({ page }) => {

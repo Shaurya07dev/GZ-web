@@ -440,6 +440,7 @@ function Sidebar({
 // -- longest matching prefix keeps /admin/artists/[artistId] titled "Artists"
 // instead of falling through to the generic label.
 function pageTitle(pathname: string) {
+  if (pathname === "/admin/notifications") return "Notifications";
   const match = NAV_ITEMS.filter((item) => isActive(pathname, item.href)).sort(
     (a, b) => b.href.length - a.href.length,
   )[0];

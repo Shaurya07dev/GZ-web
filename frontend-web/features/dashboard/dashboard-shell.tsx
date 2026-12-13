@@ -313,6 +313,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/dashboard/gallery-spaces": "Aggregator Display",
   "/dashboard/support": "Support",
   "/dashboard/settings": "Settings",
+  "/dashboard/notifications": "Notifications",
   "/dashboard/verification": "Verification",
 };
 

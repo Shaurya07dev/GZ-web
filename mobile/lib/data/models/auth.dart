@@ -4,6 +4,10 @@
 /// the domain models elsewhere, not worth the codegen for this shape.
 enum Role { artist, aggregator, customer }
 
+/// Where this account's deletion request stands, as `GET /v1/account/deletion`
+/// reports it.
+enum AccountDeletionStatus { none, pending, approved, rejected }
+
 class LoginInput {
   const LoginInput({
     required this.email,

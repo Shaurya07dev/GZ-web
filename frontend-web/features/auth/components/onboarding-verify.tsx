@@ -224,7 +224,7 @@ export function OnboardingVerify() {
             disabled={busy}
             className="text-xs text-muted-foreground underline-offset-4 hover:underline disabled:opacity-50"
           >
-            Didn't get the code? Resend
+            Didn’t get the code? Resend
           </button>
         </div>
       )}

@@ -11,6 +11,7 @@ const _webToApp = <String, String>{
   // "Wallet" was the website's old name for these two; Earnings is the new one.
   '/aggregator/wallet': '/aggregator/earnings',
   '/dashboard/earnings': '/dashboard/sales',
+  '/dashboard/orders': '/dashboard/sales',
   '/dashboard/wallet': '/dashboard/sales',
   '/account/wallet': '/account/orders',
 };

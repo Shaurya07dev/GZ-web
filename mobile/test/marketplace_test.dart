@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gallery_zone/core/format.dart';
 import 'package:gallery_zone/core/theme/app_theme.dart';
+import 'package:gallery_zone/data/mock/mock_customer_repository.dart';
 import 'package:gallery_zone/data/models/artist.dart';
 import 'package:gallery_zone/data/models/artwork.dart';
 import 'package:gallery_zone/data/models/artwork_reservation.dart';
+import 'package:gallery_zone/features/account/providers/account_providers.dart';
 import 'package:gallery_zone/features/auth/providers/auth_providers.dart';
 import 'package:gallery_zone/data/models/artwork_filters.dart';
 import 'package:gallery_zone/data/models/marketplace.dart';
@@ -157,24 +159,32 @@ void main() {
     });
   });
 
-  test('wishlist toggles and persists under the web\'s gz-wishlist key', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+  test('wishlist toggles and is saved to the account', () async {
+    // The website's wishlist is server-side; so is the app's.
+    final repository = MockCustomerRepository();
+    ProviderContainer start() {
+      final c = ProviderContainer(
+        overrides: [customerRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
 
+    final container = start();
     final wishlist = container.read(wishlistProvider.notifier);
     expect(container.read(wishlistProvider), isEmpty);
 
-    wishlist.toggle('aw-1');
+    await wishlist.toggle('aw-1');
     expect(container.read(wishlistProvider), {'aw-1'});
 
-    wishlist.toggle('aw-1');
+    await wishlist.toggle('aw-1');
     expect(container.read(wishlistProvider), isEmpty);
 
-    // Survives a fresh container — it went through MockDb, not just memory.
-    wishlist.toggle('aw-2');
-    final reread = ProviderContainer();
-    addTearDown(reread.dispose);
-    expect(reread.read(wishlistProvider), {'aw-2'});
+    await wishlist.toggle('aw-2');
+    final second = start();
+    second.read(wishlistProvider);
+    await pumpEventQueue();
+    expect(second.read(wishlistProvider), {'aw-2'});
   });
 
   testWidgets('marketplace renders a card per artwork and its result count', (

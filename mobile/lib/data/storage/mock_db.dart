@@ -62,8 +62,7 @@ class MockDb {
   ///
   /// Only the `gz-db-v1:` keys are removed, never the whole preference store —
   /// other plugins keep their own keys in there, and an account deletion has
-  /// no business clearing them. Backs the in-app delete-account flow, which
-  /// Google Play requires of any app with accounts.
+  /// no business clearing them. Run when an account deletion is approved.
   static Future<void> clearAll() async {
     final keys = _instance
         .getKeys()

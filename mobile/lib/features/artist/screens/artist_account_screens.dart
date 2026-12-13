@@ -18,6 +18,7 @@ import '../../marketplace/widgets/artwork_card.dart';
 import '../providers/artist_providers.dart';
 import '../widgets/artist_widgets.dart';
 import '../widgets/deactivation_tile.dart';
+import '../../support/widgets/support_actions.dart';
 
 /// Port of `app/dashboard/verification/page.tsx` — the three-tier ladder to
 /// the Gold ✦ Verified badge, with what each tier actually requires.
@@ -642,6 +643,8 @@ class _ArtistSupportScreenState extends ConsumerState<ArtistSupportScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 24),
+                const SupportActions(),
                 const SizedBox(height: 24),
                 const SupportFaqPanel(audience: FaqAudience.artists),
                 const SizedBox(height: 24),

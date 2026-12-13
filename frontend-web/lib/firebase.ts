@@ -57,9 +57,17 @@ googleProvider.setCustomParameters({ prompt: "select_account" });
 /** Fresh ID token for the signed-in user, or null when nobody is signed in. */
 export async function currentIdToken(): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const auth = firebaseAuth();
-  // onAuthStateChanged has to settle once after a reload before currentUser
-  // is trustworthy; authStateReady() is the SDK's promise for exactly that.
-  await auth.authStateReady();
+  let auth: Auth;
+  try {
+    auth = firebaseAuth();
+    // onAuthStateChanged has to settle once after a reload before currentUser
+    // is trustworthy; authStateReady() is the SDK's promise for exactly that.
+    await auth.authStateReady();
+  } catch (error) {
+    // Missing config or a broken SDK: nobody can be signed in, and public reads must still go out.
+    console.warn("Firebase Auth unavailable; sending the request signed out.", error);
+    return null;
+  }
+  // Outside the try: a signed-in user whose token fails still gets the error.
   return auth.currentUser ? auth.currentUser.getIdToken() : null;
 }

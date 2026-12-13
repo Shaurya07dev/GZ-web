@@ -398,6 +398,42 @@ void main() {
       );
     });
 
+    test('an edit deletes the removed photo and saves the new order', () async {
+      Map<String, dynamic> photo(String id, int order) => {
+        'id': id,
+        'url': 'https://x/$id.png',
+        'thumbnailUrl': 'https://x/$id.png',
+        'sortOrder': order,
+        'altText': id,
+      };
+      final stored = _ownerArtwork(
+        '7',
+        images: [photo('i1', 0), photo('i2', 1), photo('i3', 2)],
+      );
+      final api = FakeApi()
+        ..json('GET /v1/artist/artworks/7', stored)
+        ..json('PATCH /v1/artist/artworks/7', stored)
+        ..json('DELETE /v1/artist/artworks/7/images/i1', {'deleted': true})
+        ..json('PUT /v1/artist/artworks/7/images/order', {'images': []});
+      ArtworkImage kept(String id) => ArtworkImage(
+        url: 'https://x/$id.png',
+        thumbnailUrl: 'https://x/$id.png',
+        sortOrder: 0,
+        altText: id,
+        id: id,
+      );
+
+      await repoFor(api).updateArtwork(
+        artworkId: '7',
+        patch: _input(images: [kept('i3'), kept('i2')]),
+      );
+
+      expect(api.calls, contains('DELETE /v1/artist/artworks/7/images/i1'));
+      expect(api.bodiesOf('PUT /v1/artist/artworks/7/images/order').single, {
+        'imageIds': ['i3', 'i2'],
+      });
+    });
+
     test('a submission with photos is a draft until every photo is in, then goes to review', () async {
       final api = FakeApi()
         ..json(

@@ -18,7 +18,8 @@ interface BrandMarkProps {
 // Two PNGs — black-on-transparent (`gz-logo.png`) for light surfaces, and
 // white-on-transparent (`gz-logo-dark.png`) for dark ones. Both are shipped
 // as siblings and toggled with Tailwind's `.dark` selector so SSR renders
-// stable HTML and there is no hydration flash either way.
+// stable HTML and there is no hydration flash either way. Both carry the alt
+// text: only the visible one is in the accessibility tree.
 export function BrandMark({
   className,
   priority,
@@ -50,8 +51,7 @@ export function BrandMark({
       />
       <Image
         src="/brand/gz-logo-dark.png"
-        alt=""
-        aria-hidden
+        alt={alt}
         width={565}
         height={441}
         priority={priority}

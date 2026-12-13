@@ -11,6 +11,7 @@ import '../../../core/launch.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../shell/portal_widgets.dart';
+import '../../support/widgets/support_actions.dart';
 import '../providers/account_providers.dart';
 
 /// Port of `features/account/support-view.tsx`. Ticket submission isn't
@@ -125,6 +126,8 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 12),
+                const SupportActions(),
                 const SizedBox(height: 24),
                 Text('Common questions', style: theme.textTheme.titleLarge),
                 const SizedBox(height: 8),

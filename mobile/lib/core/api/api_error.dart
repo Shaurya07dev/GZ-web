@@ -30,9 +30,11 @@ class ApiError implements Exception {
   bool get isConflict => status == 409;
   bool get isRateLimited => status == 429;
 
-  /// The account itself is closed to this person (suspended or blocked).
+  /// The account itself is closed to this person (suspended, blocked or deleted).
   bool get isAccountClosed =>
-      code == 'account_suspended' || code == 'account_blocked';
+      code == 'account_suspended' ||
+      code == 'account_blocked' ||
+      code == 'account_deleted';
 
   /// Reads as `Exception: <message>` on purpose. The mock repositories throw
   /// `Exception('…')` and every screen strips that prefix to show the text;

@@ -53,7 +53,7 @@ void main() {
       tester,
     ) async {
       final router = await pumpSplash(tester, Role.artist);
-      expect(find.text('GALLERYZONE'), findsOneWidget);
+      expect(find.text('GalleryZone'), findsOneWidget);
 
       await tester.pump(splashDuration - const Duration(milliseconds: 1));
       expect(locationOf(router), SplashScreen.path);

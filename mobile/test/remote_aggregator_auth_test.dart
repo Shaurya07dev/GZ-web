@@ -176,13 +176,24 @@ void main() {
 
     test('reserving sends the chosen price before GST, or nothing to take GalleryZone\'s', () async {
       final api = FakeApi()
-        ..json('POST /v1/aggregator/holdings', _holding('h1'), status: 201);
+        ..json('POST /v1/aggregator/reservation-intents', {
+          'intentId': 'ri1',
+          'mode': 'simulated',
+        }, status: 201)
+        ..json('POST /v1/aggregator/reservation-intents/ri1/verify', {
+          'status': 'finalized',
+          'holdingId': 'h1',
+        })
+        ..json('GET /v1/aggregator/holdings/h1', _holding('h1'));
       final repo = repoFor(api);
       await repo.reserve('aw1');
       await repo.reserve('aw1', sellingPrice: 140000);
-      final bodies = api.bodiesOf('POST /v1/aggregator/holdings');
-      expect(bodies[0], {'artworkId': 'aw1'});
-      expect(bodies[1], {'artworkId': 'aw1', 'sellingPricePaise': 14000000});
+      final bodies = api.bodiesOf('POST /v1/aggregator/reservation-intents');
+      // The idempotency key differs on every attempt.
+      expect(bodies.map((b) => {...b as Map}..remove('idempotencyKey')), [
+        {'artworkId': 'aw1'},
+        {'artworkId': 'aw1', 'sellingPricePaise': 14000000},
+      ]);
     });
 
     test('one holding comes with its artwork - a returned one too; one that is not theirs is null', () async {
@@ -209,7 +220,7 @@ void main() {
       () async {
         final api = FakeApi()
           ..problem(
-            'POST /v1/aggregator/holdings',
+            'POST /v1/aggregator/reservation-intents',
             403,
             'gst_required',
             'Add your GST number in My Profile, and wait for GalleryZone to approve it, before reserving artwork',
@@ -385,6 +396,11 @@ void main() {
         'deliveryMode': 'courier',
         'paymentRoute': 'cash_at_premises',
         'deliveryAddress': '12, Park Street, Kolkata, West Bengal, 700016',
+        // The structured copy is what the courier booking reads.
+        'deliveryAddressLine1': '12, Park Street',
+        'deliveryCity': 'Kolkata',
+        'deliveryState': 'West Bengal',
+        'deliveryPincode': '700016',
       });
       expect(sale.id, 's1');
       expect(sale.soldPrice, 136500);
@@ -662,60 +678,21 @@ void main() {
       },
     );
 
-    test(
-      'topping up, simulated: the API credits it, no payment sheet',
-      () async {
-        final gateway = _Gateway();
-        final api = FakeApi()
-          ..json('POST /v1/aggregator/wallet/topups', {
-            'mode': 'simulated',
-            'topupId': 'tp1',
-            'amountPaise': 5000000,
-          }, status: 201)
-          ..json('POST /v1/aggregator/wallet/topups/tp1/simulate', {
-            'status': 'paid',
-          }, status: 201);
-        final added = await repoFor(api, gateway: gateway).addFunds(50000);
-        expect(api.bodiesOf('POST /v1/aggregator/wallet/topups').single, {
-          'amountPaise': 5000000,
-        });
-        expect(gateway.opened, isNull);
-        expect(added.amount, 50000);
-      },
-    );
+    test('there are no wallet top-ups: nothing is asked of the API', () async {
+      final api = FakeApi();
+      await expectLater(
+        repoFor(api).addFunds(50000),
+        throwsA(
+          isA<Exception>().having(
+            (e) => e.toString(),
+            'message',
+            contains('no longer supported'),
+          ),
+        ),
+      );
+      expect(api.requests, isEmpty);
+    });
 
-    test(
-      'topping up, real gateway: pay, then hand the signed result back',
-      () async {
-        final gateway = _Gateway();
-        final api = FakeApi()
-          ..json('POST /v1/aggregator/wallet/topups', {
-            'mode': 'razorpay',
-            'topupId': 'tp2',
-            'keyId': 'rzp_test_x',
-            'razorpayOrderId': 'order_TOP',
-            'amountPaise': 5000000,
-            'currency': 'INR',
-            'name': 'GalleryZone',
-            'description': 'Add funds to your GalleryZone wallet',
-            'prefill': {'name': 'A', 'email': 'a@b.co', 'contact': ''},
-          }, status: 201)
-          ..json('POST /v1/aggregator/wallet/topups/tp2/verify', {
-            'status': 'paid',
-            'amountPaise': 5000000,
-          }, status: 201);
-        await repoFor(api, gateway: gateway).addFunds(50000);
-        expect(gateway.opened!.gatewayOrderId, 'order_TOP');
-        expect(
-          api.bodiesOf('POST /v1/aggregator/wallet/topups/tp2/verify').single,
-          {
-            'razorpayOrderId': 'order_TOP',
-            'razorpayPaymentId': 'pay_9',
-            'signature': 'sig_9',
-          },
-        );
-      },
-    );
 
     test('a reservation payment opens Razorpay and verifies against the reservation endpoint', () async {
       final gateway = _Gateway();
@@ -753,17 +730,6 @@ void main() {
         },
       );
     });
-
-    test(
-      'a top-up outside ₹1,000 to ₹5,00,000 is refused without asking the API',
-      () async {
-        final api = FakeApi();
-        final repo = repoFor(api);
-        await expectLater(repo.addFunds(999), throwsA(isA<Exception>()));
-        await expectLater(repo.addFunds(500001), throwsA(isA<Exception>()));
-        expect(api.requests, isEmpty);
-      },
-    );
 
     test(
       'aggregators cannot withdraw; settlements are GalleryZone\'s to process',
@@ -1115,7 +1081,7 @@ void main() {
           isA<Exception>().having(
             (e) => e.toString(),
             'message',
-            contains('No GalleryZone account exists'),
+            contains('no GalleryZone account exists'),
           ),
         ),
       );
@@ -1238,30 +1204,59 @@ void main() {
       await expectLater(t.repo.verifyEmail(), throwsA(isA<Exception>()));
     });
 
-    test('asking to delete the account raises a support ticket - the API has no delete route', () async {
+    test('account deletion goes through the deletion API, not a support ticket', () async {
       final t = build();
-      t.api.json('POST /v1/support', {'id': 'tk-1'}, status: 201);
-      await t.repo.requestAccountDeletion();
-      final body = t.api.bodiesOf('POST /v1/support').single! as Map;
-      expect(body['subject'], 'Account deletion request');
-      expect(body['message'], contains('delete my data'));
+      t.api.json('GET /v1/account/deletion', {'status': 'pending'});
+      t.api.json('POST /v1/account/deletion', {'status': 'pending'}, status: 201);
+      t.api.json('DELETE /v1/account/deletion', {'status': 'none'});
+
+      expect(await t.repo.getAccountDeletionStatus(), AccountDeletionStatus.pending);
+      await t.repo.requestAccountDeletion('Moving away');
+      await t.repo.cancelAccountDeletion();
+
+      expect(t.api.bodiesOf('POST /v1/account/deletion').single, {'reason': 'Moving away'});
       expect(t.api.calls, [
-        'POST /v1/support',
+        'GET /v1/account/deletion',
+        'POST /v1/account/deletion',
+        'DELETE /v1/account/deletion',
       ], reason: 'nothing else is called, nothing is signed out here');
     });
 
     test('a deletion request that did not go through says so', () async {
       final t = build();
       t.api.problem(
-        'POST /v1/support',
-        500,
-        'internal_error',
-        'Something went wrong',
+        'POST /v1/account/deletion',
+        400,
+        'deletion_refused',
+        'A deletion request is already pending',
       );
       await expectLater(
-        t.repo.requestAccountDeletion(),
+        t.repo.requestAccountDeletion('Moving away'),
         throwsA(isA<ApiError>()),
       );
+    });
+
+    test('only a deleted account wipes the device, not a suspended one', () async {
+      for (final (code, wipes) in [('account_deleted', 1), ('account_suspended', 0)]) {
+        final t = build();
+        var wiped = 0;
+        t.tokens.onAccountGone = () async => wiped++;
+        await t.tokens.start(
+          FirebaseSession(
+            uid: 'u',
+            email: null,
+            idToken: 'id',
+            refreshToken: 'r',
+            expiresAt: DateTime.now().add(const Duration(hours: 1)),
+          ),
+          remember: true,
+        );
+        t.api.problem('GET /v1/auth/me', 403, code, 'closed');
+
+        expect(await t.repo.resumeSession(), isNull);
+        expect(wiped, wipes, reason: code);
+        expect(t.tokens.hasSession, isFalse);
+      }
     });
 
     test(
@@ -1324,7 +1319,7 @@ void main() {
           isA<Exception>().having(
             (e) => e.toString(),
             'message',
-            contains('coming soon'),
+            contains('not available yet'),
           ),
         ),
       );

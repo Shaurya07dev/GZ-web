@@ -210,7 +210,7 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
             style={{ width: u(8.4), height: u(8.4), border: `${u(0.3)} solid ${GOLD}` }}
           >
             <span className="font-display font-bold leading-none" style={{ fontSize: u(3), color: GOLD }}>GZ</span>
-            <span className="font-display leading-none" style={{ fontSize: u(0.95), color: GOLD, marginTop: u(0.3) }}>GALLERYZONE</span>
+            <span className="font-wordmark leading-none" style={{ fontSize: u(0.95), color: GOLD, marginTop: u(0.3) }}>GalleryZone</span>
           </span>
         </div>
       </div>

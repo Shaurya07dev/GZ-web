@@ -14,7 +14,7 @@ import { cn, humanize } from "@/lib/utils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useArtworkReservation } from "@/hooks/useArtwork";
 import { useCart, CART_MAX_ITEMS } from "@/store/useCartStore";
-import { useWishlistStore } from "@/store/useWishlistStore";
+import { toastWishlistError, useWishlistStore } from "@/store/useWishlistStore";
 import { PriceTag } from "@/components/shared/price-tag";
 import { VerifiedBadge } from "@/components/shared/verified-badge";
 import {
@@ -224,7 +224,7 @@ export function ArtworkInfoPanel({
 
         <button
           type="button"
-          onClick={() => toggleWishlist(artwork.id)}
+          onClick={() => Promise.resolve(toggleWishlist(artwork.id)).catch(toastWishlistError)}
           aria-pressed={isWishlisted}
           className={cn(
             "inline-flex items-center justify-center gap-2 rounded-md border px-5 py-3 text-sm font-medium transition-colors",

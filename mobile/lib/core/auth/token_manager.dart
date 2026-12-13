@@ -51,6 +51,10 @@ class TokenManager {
   String? _refreshToken;
   Future<FirebaseSession>? _refreshing;
 
+  /// Called when the account itself is gone (an approved deletion), not just
+  /// the session: whatever this device cached for it should go too.
+  Future<void> Function()? onAccountGone;
+
   /// Reads the saved refresh token. A local read, so it is safe before the
   /// first frame — nothing here touches the network.
   Future<void> load() async => _refreshToken = await _store.read();
@@ -94,6 +98,11 @@ class TokenManager {
     } on FirebaseAuthException catch (error) {
       if (error.endsSession) {
         await clear();
+        // An approved deletion disables the Firebase user, so this is usually
+        // how the app first hears of it.
+        if (error.code == 'USER_DISABLED' || error.code == 'USER_NOT_FOUND') {
+          await onAccountGone?.call();
+        }
         return null;
       }
       throw ApiError(status: 0, code: 'network_error', message: error.message);
