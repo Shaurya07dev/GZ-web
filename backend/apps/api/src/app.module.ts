@@ -71,20 +71,24 @@ import { Razorpay } from "./payments/razorpay.ts";
 import { CashfreeVerification } from "./verification/cashfree-verification.ts";
 import { VerificationController } from "./verification/verification.controller.ts";
 import { RolesGuard } from "./auth/roles.guard.ts";
+import { accountTracker } from "./auth/throttle.ts";
 import { requestIdMiddleware } from "./request-id.middleware.ts";
 import { DbModule } from "./db.module.ts";
 
 @Module({
   imports: [
     DbModule,
-    // Per-IP token buckets, in memory (one instance today). "burst" stops
-    // scripted hammering of the public routes; "sustained" caps a single
-    // client at a rate a human never reaches. Auth-gated routes get the
-    // same limits — a stolen token shouldn't scrape the API either.
-    ThrottlerModule.forRoot([
-      { name: "burst", ttl: 1_000, limit: 20 },
-      { name: "sustained", ttl: 60_000, limit: 300 },
-    ]),
+    // Token buckets per route, in memory (one instance today), counted per
+    // account on signed-in routes and per address otherwise (auth/throttle.ts).
+    // "burst" stops scripted hammering; "sustained" caps a single client at a
+    // rate a human never reaches — a stolen token shouldn't scrape the API.
+    ThrottlerModule.forRoot({
+      throttlers: [
+        { name: "burst", ttl: 1_000, limit: 20 },
+        { name: "sustained", ttl: 60_000, limit: 300 },
+      ],
+      getTracker: accountTracker(),
+    }),
   ],
   controllers: [
     HealthController,

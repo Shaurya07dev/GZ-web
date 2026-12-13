@@ -42,6 +42,7 @@ import {
 import { Emails, oobCodeOf } from "../mail/emails.ts";
 import { Throttle } from "@nestjs/throttler";
 import { Public, Roles } from "./roles.decorator.ts";
+import { PUBLIC_SIGNUP_LIMIT } from "./throttle.ts";
 import type { AuthenticatedRequest } from "./roles.guard.ts";
 import { DB } from "../db.module.ts";
 import { ZodValidationPipe } from "../zod-validation.pipe.ts";
@@ -108,7 +109,7 @@ export class AuthController {
 
   @Public()
   // Each sign-up mails an address the caller chose: unthrottled, it is a spam relay from our domain.
-  @Throttle({ burst: { limit: 3, ttl: 60_000 }, sustained: { limit: 20, ttl: 3_600_000 } })
+  @Throttle(PUBLIC_SIGNUP_LIMIT)
   @Post("register")
   @HttpCode(201)
   async register(@Body(new ZodValidationPipe(registerSchema)) body: RegisterBody): Promise<{ uid: string }> {
