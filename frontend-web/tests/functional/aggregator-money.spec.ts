@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { signInAs } from '../support/auth';
 import { dismissCookieConsent } from '../support/settle';
+import { AGGREGATOR_MOU_VERSION } from '../../features/aggregator/aggregator-mou-data';
 
 // The aggregator money flow as the client set it (30 Sep 2026): the aggregator
 // prices a piece only when reserving in month 1, GST and a signed MOU are
@@ -50,9 +51,9 @@ const profile = (over: Record<string, unknown> = {}) => ({
 
 const mou = (signed: boolean) => ({
   acceptance: signed
-    ? { party: 'aggregator', version: '2026.3', signatureName: 'Anand Rao', signatureDataUrl: 'data:image/png;base64,AAAA', acceptedAt: AS_OF, parties: null }
+    ? { party: 'aggregator', version: AGGREGATOR_MOU_VERSION, signatureName: 'Anand Rao', signatureDataUrl: 'data:image/png;base64,AAAA', acceptedAt: AS_OF, parties: null }
     : null,
-  draft: { version: '2026.3', parties: { party: {}, company: { name: null, designation: null } }, missing: [], asOf: AS_OF },
+  draft: { version: AGGREGATOR_MOU_VERSION, parties: { party: {}, company: { name: null, designation: null } }, missing: [], asOf: AS_OF },
 });
 
 const artworkDto = (id: string, over: Record<string, unknown> = {}) => ({
@@ -138,8 +139,8 @@ test('month 1: the aggregator sets the price and every figure follows it', async
   await expect(row(page, 'What customers see')).toContainText('₹1,57,500');
   await expect(row(page, /^GST \(5%\)$/)).toContainText('₹7,500');
   await expect(row(page, /^Artist.s price$/)).toContainText('₹1,00,000');
-  await expect(row(page, /GalleryZone \(80% of the markup\)/)).toContainText('₹40,000');
-  await expect(row(page, /Your commission if it sells here \(20%\)/)).toContainText('₹10,000');
+  await expect(row(page, /GalleryZone \(80% of the markup\)/)).toContainText('₹43,150'); // 80% of the markup plus the aggregator's 2% convenience fee
+  await expect(row(page, /Your commission if it sells here \(20%\)/)).toContainText('₹6,850'); // 20% of the markup less that fee
   await expect(row(page, 'Advance (5%)')).toContainText('₹7,500');
   await expect(row(page, 'Pay now through Razorpay')).toContainText('₹10,000');
   await expect(page.getByRole('status')).toHaveCount(0);
@@ -391,7 +392,7 @@ test('reservation opens Razorpay, and verifying the payment creates the holding'
   });
 });
 
-test('closing Razorpay is still verified, and reserves nothing when the order is unpaid', async ({ page, baseURL }) => {
+test('closing Razorpay reserves nothing and sends no verify request', async ({ page, baseURL }) => {
   await open(page, baseURL!, { inventory: [listed('a1', monthOne)] });
   await fakeRazorpay(page, 'close');
   const verified: unknown[] = [];
@@ -411,8 +412,8 @@ test('closing Razorpay is still verified, and reserves nothing when the order is
   await page.getByRole('button', { name: /Pay .* & reserve/ }).click();
 
   await expect(page.getByText('Payment was cancelled')).toBeVisible();
-  // A UPI app can still complete a payment after the modal closes, so the server is asked anyway.
-  expect(verified).toEqual([null]);
+  // Nothing to verify without a signed payment; the server's webhook covers a late UPI capture.
+  expect(verified).toEqual([]);
   await expect(page).toHaveURL(/\/aggregator\/inventory\/a1\/reserve$/);
 });
 
@@ -455,7 +456,7 @@ test('earnings are read-only and expose no top-up or withdrawal controls', async
 
   await page.goto('/aggregator/earnings');
 
-  await expect(page.getByText('Owed to you')).toBeVisible();
+  await expect(page.getByText('Owed to you', { exact: true })).toBeVisible();
   await expect(page.getByText('How the money moves')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add to wallet' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /withdraw/i })).toHaveCount(0);

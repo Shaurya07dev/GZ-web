@@ -2,7 +2,8 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { http } from "@/lib/api";
+import { toast } from "sonner";
+import { http, isApiError } from "@/lib/api";
 
 // Wishlist, backed by GET/POST/DELETE /v1/me/wishlist on the API.
 //
@@ -31,6 +32,12 @@ async function fetchWishlist(): Promise<string[]> {
 }
 
 const WISHLIST_KEY = ["wishlist"] as const;
+
+/** Saving needs an account: say so, rather than letting the heart silently revert. */
+export function toastWishlistError(error: unknown) {
+  const signedOut = isApiError(error, 401) || isApiError(error, 403);
+  toast.error(signedOut ? "Sign in to save pieces to your wishlist" : "Couldn't update your wishlist. Try again in a moment.");
+}
 
 /** Mirrors the old Zustand store API: `ids`, `has`, `toggle`. */
 export function useWishlistStore<T = { ids: string[]; has: (id: string) => boolean; toggle: (id: string) => void }>(

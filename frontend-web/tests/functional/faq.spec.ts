@@ -8,20 +8,22 @@ test('FAQ tabs switch selection and actually swap the visible content', async ({
   await dismissCookieConsent(page);
   await page.goto('/faq');
 
+  // The public page shows General and Buyers only; artist answers are behind sign-in (client, 18 Oct 2026).
+  await expect(page.getByRole('tab', { name: 'Artists' })).toHaveCount(0);
   const generalTab = page.getByRole('tab', { name: 'General' });
-  const artistsTab = page.getByRole('tab', { name: 'Artists' });
+  const buyersTab = page.getByRole('tab', { name: 'Buyers' });
   await expect(generalTab).toHaveAttribute('aria-selected', 'true');
-  await expect(artistsTab).toHaveAttribute('aria-selected', 'false');
+  await expect(buyersTab).toHaveAttribute('aria-selected', 'false');
 
   const generalPanelText = await page.getByRole('tabpanel').textContent();
 
-  await artistsTab.click();
-  await expect(artistsTab).toHaveAttribute('aria-selected', 'true');
+  await buyersTab.click();
+  await expect(buyersTab).toHaveAttribute('aria-selected', 'true');
   await expect(generalTab).toHaveAttribute('aria-selected', 'false');
 
-  const artistsPanelText = await page.getByRole('tabpanel').textContent();
-  expect(artistsPanelText).not.toBe(generalPanelText);
-  await expect(page.getByText('How can I list my artwork?')).toBeVisible();
+  const buyersPanelText = await page.getByRole('tabpanel').textContent();
+  expect(buyersPanelText).not.toBe(generalPanelText);
+  await expect(page.getByText('What rights do I get when I buy a piece?')).toBeVisible();
 });
 
 test('FAQ accordion item expands to reveal its answer and collapses again', async ({ page }) => {

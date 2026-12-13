@@ -32,9 +32,9 @@ async function openRanks(page: Page, rarityCounts: Record<string, number>, reque
 test('ranks with no works stay at full strength and say "None yet"', async ({ page }) => {
   await openRanks(page, {});
   const slide = page.getByRole('group', { name: /Ranks$/ });
-  await expect(slide.getByText('None yet')).toHaveCount(4);
+  await expect(slide.getByText('None yet')).toHaveCount(5);
   await expect(slide.getByRole('button')).toHaveCount(0);
-  for (const name of ['Rare', 'Unique', 'Original', 'Standard']) {
+  for (const name of ['Rare', 'Unique', 'Original', 'Standard', 'General']) {
     const card = slide.getByText(name, { exact: true }).locator('xpath=ancestor::div[contains(@class,"rounded-xl")][1]');
     await expect(card).toBeVisible();
     expect(await card.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
@@ -47,7 +47,7 @@ test('a rank with works is a control that filters the grid to that rank', async 
   const slide = page.getByRole('group', { name: /Ranks$/ });
   await expect(slide.getByText('2 works')).toBeVisible();
   await expect(slide.getByText('1 work', { exact: true })).toBeVisible();
-  await expect(slide.getByText('None yet')).toHaveCount(2);
+  await expect(slide.getByText('None yet')).toHaveCount(3);
   await expect(slide.getByRole('button')).toHaveCount(2);
 
   await slide.getByRole('button', { name: /Rare/ }).click();

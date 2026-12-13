@@ -84,3 +84,34 @@ jobs:
             frontend-web/playwright-report
             frontend-web/test-results
           retention-days: 7
+
+  functional:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend-web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # tests/functional/mou-signing.spec.ts reads the downloaded PDFs with PyMuPDF.
+      - run: pip install pymupdf==1.27.2.3
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # Builds the site and starts it against the fixture API.
+      - name: Playwright functional
+        run: npm run test:functional -- --project=chromium
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-functional-report
+          path: |
+            frontend-web/playwright-report
+            frontend-web/test-results
+          retention-days: 7

@@ -6,7 +6,7 @@ import { Heart, Pin, ShoppingBag } from "lucide-react";
 import { cn, humanize } from "@/lib/utils";
 import { useNow } from "@/lib/hooks/use-now";
 import { isPlaceholderImage } from "@/lib/api-mappers";
-import { useWishlistStore } from "@/store/useWishlistStore";
+import { toastWishlistError, useWishlistStore } from "@/store/useWishlistStore";
 import { PriceTag } from "@/components/shared/price-tag";
 import { VerifiedBadge } from "@/components/shared/verified-badge";
 import { RarityBadge } from "@/components/shared/rarity-badge";
@@ -46,7 +46,7 @@ function WishlistButton({ artworkId, className }: { artworkId: string; className
   return (
     <button
       type="button"
-      onClick={() => toggleWishlist(artworkId)}
+      onClick={() => Promise.resolve(toggleWishlist(artworkId)).catch(toastWishlistError)}
       aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
       aria-pressed={isWishlisted}
       className={cn(

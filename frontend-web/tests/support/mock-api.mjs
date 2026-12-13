@@ -16,6 +16,11 @@ const ARTWORKS = [
   artwork('smoke-painting', 'Monsoon Fixture', 'painting', 'Oil'),
   artwork('smoke-sculpture', 'Bronze Fixture', 'sculpture', 'Bronze'),
 ];
+// Reached by id only (not in the listing), for tests that need a real photo to zoom.
+const WITH_PHOTO = {
+  ...artwork('fixture-with-photo', 'Photo Fixture', 'painting', 'Oil'),
+  images: [{ url: '/brand/gz-app-icon.png', thumbnailUrl: null, altText: 'Photo Fixture', sortOrder: 0 }],
+};
 const ARTIST = {
   id: 'smoke-artist', name: 'Asha Smoke', headline: 'Painter', bio: 'Fixture biography.', location: 'Pune',
   profileImageUrl: null, coverImageUrl: null, artworkCount: ARTWORKS.length,
@@ -51,7 +56,7 @@ function route(pathname, params) {
   if (pathname === '/v1/pricing-rules') return { rates: null };
   const reservation = pathname.match(/^\/v1\/artworks\/([^/]+)\/reservation$/);
   if (reservation) return { reserved: false, heldByCustomerId: null, expiresAt: null, secondsRemaining: 0 };
-  return ARTWORKS.find((a) => pathname === `/v1/artworks/${a.id}`);
+  return [...ARTWORKS, WITH_PHOTO].find((a) => pathname === `/v1/artworks/${a.id}`);
 }
 
 createServer((req, res) => {
