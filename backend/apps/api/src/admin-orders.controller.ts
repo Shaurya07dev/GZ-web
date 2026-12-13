@@ -16,6 +16,7 @@ import {
   listOrdersAdmin,
   markOrderRefunded,
   postArtistSale,
+  settlementPricingOf,
   providerPaymentIdForOrder,
   recordManualBooking,
   recordNotifications,
@@ -379,7 +380,10 @@ export class AdminOrdersController {
         .doc("data")
         .get();
       if (!pricingSnap.exists) throw new Error(`No pricing doc for ${order.artworkId}`);
-      const pricing = pricingSnap.data() as ArtworkPricingDoc;
+      // The price frozen when the buyer's total was fixed, and their coupon,
+      // exactly as markOrderPaid settles: not the live price, which the artist
+      // may have changed since.
+      const pricing = settlementPricingOf(order, pricingSnap.data() as ArtworkPricingDoc);
       const rateStore = new FirestoreRateConfigStore(this.db);
       const version = await rateStore.getActiveVersion(order.createdAt.toDate());
       if (!version) throw new Error("No active rate config");
@@ -396,6 +400,7 @@ export class AdminOrdersController {
             artistPricePaise: pricing.artistPricePaise,
             rates: version.rates,
             tdsApplies,
+            couponDiscountPaise: order.couponDiscountPaise ?? 0,
           }),
       });
       results.settlement = `ok:${transactionId}`;
