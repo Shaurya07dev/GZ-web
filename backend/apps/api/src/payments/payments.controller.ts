@@ -71,6 +71,7 @@ import {
   markTopupPaid,
   orderIdForProviderOrder,
   providerOrderIdForOrder,
+  reclaimPendingOrder,
   remittanceIdForProviderOrder,
   topupIdForProviderOrder,
   finalizeReservationIntent,
@@ -194,6 +195,17 @@ export class PaymentsController {
     const order = await this.ownOrder(req, id);
     if (order.status !== "pending") {
       throw new BadRequestException({ type: "about:blank", title: `Order is already ${order.status}`, status: 409, code: "order_not_pending" });
+    }
+    // A pending order can be resumed long after it was opened. Before any
+    // payment sheet opens, the piece must still be for sale and not held by
+    // another collector, and this buyer's hold is renewed so it covers the
+    // session (BH-01). Checked in both modes: a simulated payment settles the
+    // same way a real one does.
+    try {
+      await reclaimPendingOrder(this.db, id, req.authUser.uid);
+    } catch (error) {
+      if (error instanceof CheckoutError) throw new BadRequestException({ type: "about:blank", title: error.message, status: 409, code: "checkout_rejected" });
+      throw error;
     }
     if (this.env.paymentsMode !== "razorpay") return { mode: "simulated" as const };
 
