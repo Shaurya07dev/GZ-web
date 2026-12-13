@@ -80,10 +80,10 @@ export const artworkStateMachine = createStateMachine<ArtworkStatus>("Artwork", 
 
 // --- Order (frontend gap — mock never drives this past pending/paid) -------
 
-export type OrderStatus = "pending" | "paid" | "confirmed" | "packed" | "transit" | "delivered" | "cancelled";
+export type OrderStatus = "pending" | "paid" | "confirmed" | "packed" | "transit" | "delivered" | "cancelled" | "paid_conflict";
 
 export const orderStateMachine = createStateMachine<OrderStatus>("Order", {
-  pending: ["paid", "cancelled"],
+  pending: ["paid", "cancelled", "paid_conflict"],
   paid: ["confirmed", "cancelled"],
   confirmed: ["packed", "cancelled"],
   packed: ["transit"],
@@ -97,7 +97,10 @@ export const orderStateMachine = createStateMachine<OrderStatus>("Order", {
   // the row and settle properly — the alternative is unreconciled money.
   // The transition is intentionally only valid in the paid direction; a
   // cancelled order cannot slide back to pending or any other mid-state.
-  cancelled: ["paid"],
+  cancelled: ["paid", "paid_conflict"],
+  // Money was captured for a piece that was no longer this order's to buy
+  // (BH-02). It is refunded; the order never moves again.
+  paid_conflict: [],
 });
 
 // --- Aggregator holding ------------------------------------------------------

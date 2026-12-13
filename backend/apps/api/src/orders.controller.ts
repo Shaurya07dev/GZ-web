@@ -15,6 +15,7 @@ import {
   getPublicArtwork,
   validateCoupon,
   CheckoutError,
+  PaymentConflictError,
   type ArtworkDoc,
   type ArtworkPricingDoc,
   type Db,
@@ -270,6 +271,9 @@ export class OrdersController {
       void this.emails.orderPaid({ orderId: id, customerId: result.customerId, artistId: result.artistId, title: result.artworkTitle, totalPaise: result.totalPaise, artistNetPaise: result.artistNetPaise }).catch(this.emails.swallow("order mail"));
       return { transactionId: result.transactionId };
     } catch (error) {
+      if (error instanceof PaymentConflictError) {
+        throw new ConflictException({ type: "about:blank", title: error.message, status: 409, code: "paid_conflict" });
+      }
       if (error instanceof CheckoutError) {
         throw new NotFoundException({ type: "about:blank", title: error.message, status: 404, code: "not_found" });
       }

@@ -717,6 +717,15 @@ export interface OrderDoc {
   refundedAt?: FirebaseFirestore.Timestamp | null;
   providerRefundId?: string | null;
   refundReason?: string | null;
+  /** When the sale settled: set once, in the same transaction that posts the ledger. */
+  settledAt?: FirebaseFirestore.Timestamp | null;
+  /** Why a captured payment was not settled (status "paid_conflict"), in words the buyer can read. */
+  conflictReason?: string | null;
+  conflictAt?: FirebaseFirestore.Timestamp | null;
+  /** How the automatic refund of a conflicted payment stands: Razorpay's own status, "pending"
+   *  until we have asked, "failed" when our call failed (a person must refund it), or
+   *  "not_required" when no money was captured. The refund id is in providerRefundId. */
+  refundStatus?: string | null;
   /** Live Shiprocket stage for the artist → buyer leg. Null until
    *  bookOutboundOrderShipment has booked the shipment. The webhook
    *  advances it (pickup → in_transit → out_for_delivery → delivered)

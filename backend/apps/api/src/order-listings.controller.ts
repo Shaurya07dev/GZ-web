@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req } from "@nestjs/common";
-import { abandonPendingOrder, listCustomerOrders, getOrder, providerOrderIdForOrder, repricePendingOrder, sweepStalePendingOrders, type Db } from "@galleryzone/db";
+import { abandonPendingOrder, extendHoldForPayment, listCustomerOrders, listPaymentConflicts, getOrder, providerOrderIdForOrder, repricePendingOrder, sweepStalePendingOrders, type Db } from "@galleryzone/db";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
@@ -12,6 +12,18 @@ export class OrderListingsController {
     @Inject(DB) private readonly db: Db,
     private readonly razorpay: Razorpay,
   ) {}
+
+  /**
+   * Payments captured for a piece the order could no longer have, with how each
+   * refund stands (BH-02). Lives here because this controller is registered
+   * before AdminOrdersController, whose "admin/orders/:id" would otherwise
+   * take the path.
+   */
+  @Roles("admin")
+  @Get("admin/orders/conflicts")
+  conflicts() {
+    return listPaymentConflicts(this.db);
+  }
 
   @Roles("customer")
   @Get("orders")
@@ -127,6 +139,11 @@ export class OrderListingsController {
           // webhook will settle this into "paid" within seconds.
           // Returning 204 silently so the client flow doesn't spin on an
           // error; the buyer sees "paid" on the next order list fetch.
+          // Meanwhile keep the piece held for them (BH-02).
+          const order = await getOrder(this.db, id);
+          if (order && order.customerId === req.authUser.uid && order.status === "pending") {
+            await extendHoldForPayment(this.db, order.artworkId, order.customerId);
+          }
           console.warn(
             JSON.stringify({
               event: "orders.abandon.refused_payment_committed",

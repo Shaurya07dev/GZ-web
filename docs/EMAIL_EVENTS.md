@@ -149,6 +149,8 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | An aggregator reserved a piece (with money details) | An aggregator reserves a piece (every reservation) | Live | `holding-reserved-admin` |
 | A piece was priced far above the offer | A piece is reserved far above the offer | Live | `holding-price-warning` |
 | Orphan payment: money captured on a cancelled order | Razorpay captures money for an already-cancelled order (buyer closed the sheet fast; /abandon raced the webhook) | Live | `orphan-payment-admin` |
+| Payment arrived for a piece that had gone: refund notice | A captured payment cannot be settled (sold, sold elsewhere, at a gallery or held by another buyer) | Live | `paid-conflict-buyer` |
+| Payment conflict: refunded automatically, or refund failed | The same moment, to every admin | Live | `paid-conflict-admin` |
 | An aggregator wants more time | An aggregator asks for more time | Live | `holding-extension-requested` |
 | An aggregator reported a problem | An aggregator reports a problem with a piece | Live | `holding-report-filed` |
 | A refund needs doing by hand | An automatic reservation refund fails | Live | `refund-failed-admin` |

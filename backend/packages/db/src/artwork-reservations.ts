@@ -30,6 +30,15 @@ export class ReservationError extends DbError {}
 /** How long a buyer has to walk to Razorpay and pay, from the Buy Now click. */
 export const RESERVATION_WINDOW_MS = 10 * 60 * 1000;
 
+/**
+ * Checkout's `timeout` option, in seconds. Razorpay orders have no expiry, so
+ * the sheet itself is told to close while the hold still covers it.
+ */
+export const CHECKOUT_TIMEOUT_SECONDS = RESERVATION_WINDOW_MS / 1000 - 60;
+
+/** How long the hold lasts once money is on its way and only the webhook is missing. */
+export const PAYMENT_PENDING_WINDOW_MS = 15 * 60 * 1000;
+
 export interface ArtworkReservationDoc {
   artworkId: string;
   customerId: string;
@@ -89,6 +98,7 @@ export function claimReservationInTx(
   snap: DocumentSnapshot,
   artworkId: string,
   customerId: string,
+  windowMs: number = RESERVATION_WINDOW_MS,
 ): number {
   const nowMs = Date.now();
   if (snap.exists) {
@@ -102,7 +112,7 @@ export function claimReservationInTx(
       );
     }
   }
-  const expiresAtMs = nowMs + RESERVATION_WINDOW_MS;
+  const expiresAtMs = nowMs + windowMs;
   tx.set(ref, {
     artworkId,
     customerId,
@@ -110,6 +120,20 @@ export function claimReservationInTx(
     expiresAt: new Date(expiresAtMs),
   });
   return expiresAtMs;
+}
+
+/**
+ * A payment for this buyer is in flight: keep the piece theirs a while longer.
+ * Does nothing if another buyer holds it by now (settlement decides then).
+ */
+export async function extendHoldForPayment(db: Firestore, artworkId: string, customerId: string): Promise<void> {
+  const ref = artworkReservationRef(db, artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = snap.data() as ArtworkReservationDoc | undefined;
+    if (current && current.customerId !== customerId && current.expiresAt.toMillis() > Date.now()) return;
+    claimReservationInTx(tx, ref, snap, artworkId, customerId, PAYMENT_PENDING_WINDOW_MS);
+  });
 }
 
 /** Clear a reservation after a successful sale. Idempotent. */

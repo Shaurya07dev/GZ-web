@@ -89,7 +89,15 @@ export async function recordSaleTransfer(
     displayEndsAt: null,
     displayEndedAt: null,
   };
-  const ref = await db.collection(artworkOwnershipEventsCol(artworkId)).add(doc);
+  // The id comes from the order, so two settlements racing past the query
+  // above still write one event (6 = ALREADY_EXISTS).
+  const ref = db.collection(artworkOwnershipEventsCol(artworkId)).doc(`sale_${orderId}`);
+  try {
+    await ref.create(doc);
+  } catch (error) {
+    if ((error as { code?: number }).code !== 6) throw error;
+    return { eventId: ref.id, created: false };
+  }
   return { eventId: transferId(artworkId, ref.id), created: true };
 }
 

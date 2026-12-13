@@ -54,6 +54,43 @@ export async function getAddressAdmin(db: Firestore, addressId: string): Promise
   return snap.exists ? { id: snap.id, ...(snap.data() as AddressDoc) } : null;
 }
 
+export interface PaymentConflictRow {
+  orderId: string;
+  customerId: string;
+  artworkId: string;
+  totalPaise: number;
+  reason: string | null;
+  /** See OrderDoc.refundStatus. Anything but "processed" or "not_required" may still need a person. */
+  refundStatus: string | null;
+  providerRefundId: string | null;
+  providerPaymentId: string | null;
+  detectedAt: string | null;
+}
+
+/** Payments captured for a piece the order could no longer have (BH-02), newest first. */
+export async function listPaymentConflicts(db: Firestore): Promise<PaymentConflictRow[]> {
+  // Sorted here: conflicts are rare, and a status filter plus an order-by would need a composite index.
+  const snap = await db.collection(Collections.orders).where("status", "==", "paid_conflict").get();
+  const rows = await Promise.all(
+    snap.docs.map(async (d) => {
+      const order = d.data() as OrderDoc;
+      const payment = await db.collection(Collections.payments).where("orderId", "==", d.id).limit(1).get();
+      return {
+        orderId: d.id,
+        customerId: order.customerId,
+        artworkId: order.artworkId,
+        totalPaise: order.totalPaise,
+        reason: order.conflictReason ?? null,
+        refundStatus: order.refundStatus ?? null,
+        providerRefundId: order.providerRefundId ?? null,
+        providerPaymentId: (payment.docs[0]?.get("providerPaymentId") as string | null | undefined) ?? null,
+        detectedAt: order.conflictAt?.toDate().toISOString() ?? null,
+      };
+    }),
+  );
+  return rows.sort((a, b) => (b.detectedAt ?? "").localeCompare(a.detectedAt ?? ""));
+}
+
 /** Advances real order fulfillment — confirmed→packed→transit→delivered, or cancelled from an early state. */
 export async function advanceOrderStatus(db: Firestore, orderId: string, to: OrderStatus): Promise<void> {
   const ref = db.collection(Collections.orders).doc(orderId);
@@ -63,6 +100,8 @@ export async function advanceOrderStatus(db: Firestore, orderId: string, to: Ord
   // Only a verified payment (markOrderPaid) may set "paid": it posts the ledger and moves title.
   // Setting it here would mark an unpaid order paid and leave the artist never credited.
   if (to === "paid") throw new AdminOrderError("An order is marked paid only by its payment, never by hand");
+  // Likewise "paid_conflict": only settlement knows there is money to give back.
+  if (to === "paid_conflict") throw new AdminOrderError("A payment conflict is recorded only by the payment itself");
   // Idempotent — a repeated "Mark delivered" click on the admin panel
   // used to write a second status-history row + fire a second email.
   // State machine would accept the self-transition (same-to-same);

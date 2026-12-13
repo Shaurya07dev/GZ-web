@@ -13,6 +13,13 @@ export interface OrderView extends OrderDoc {
   statusHistory: { status: string; changedAt: string }[];
 }
 
+/**
+ * "paid_conflict" (payment returned, BH-02) reads as "cancelled" to clients: the
+ * released app throws on a status it does not know. The refund fields travel
+ * with the order, and admins list conflicts at /v1/admin/orders/conflicts.
+ */
+const forClients = <S extends string>(status: S) => (status === "paid_conflict" ? "cancelled" : status);
+
 export async function decorate(db: Firestore, id: string, order: OrderDoc): Promise<OrderView> {
   const [paySnap, eventsSnap, artworkSnap] = await Promise.all([
     db.collection(Collections.payments).where("orderId", "==", id).limit(1).get(),
@@ -24,6 +31,7 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
   return {
     id,
     ...order,
+    status: forClients(order.status),
     artwork: artwork
       ? {
           title: artwork.title,
@@ -36,7 +44,7 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
     payment: pay ? { method: pay.method, providerPaymentId: pay.providerPaymentId, status: pay.status } : null,
     // Raw courier scans share the collection but aren't timeline steps.
     statusHistory: eventsSnap.docs.map((d) => d.data() as OrderStatusEventDoc).filter((e) => !e.courierEvent).map((e) => {
-      return { status: e.status, changedAt: e.changedAt?.toDate().toISOString() ?? new Date(0).toISOString() };
+      return { status: forClients(e.status), changedAt: e.changedAt?.toDate().toISOString() ?? new Date(0).toISOString() };
     }),
   };
 }

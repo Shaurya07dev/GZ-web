@@ -18,7 +18,7 @@
 import { Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { financialYearStart, tdsAppliesOnSale, type PricingRates, type Posting } from "@galleryzone/domain";
 import { Collections, type ArtistSaleDoc } from "./collections.ts";
-import { postLedgerEntries } from "./ledger-repository.ts";
+import { postLedgerEntriesInTx } from "./ledger-repository.ts";
 
 /** "2026-27" for any moment from 1 April 2026 to 31 March 2027, India time. */
 export function financialYearKey(asOf: Date): string {
@@ -60,13 +60,18 @@ export interface PostedArtistSale {
   netPaise: number;
 }
 
-export async function postArtistSale(db: Firestore, input: PostArtistSaleInput): Promise<PostedArtistSale> {
+export function postArtistSale(db: Firestore, input: PostArtistSaleInput): Promise<PostedArtistSale> {
+  return db.runTransaction((tx) => postArtistSaleInTx(db, tx, input));
+}
+
+/** The same, inside the caller's transaction. Do all of your own reads first: this writes. */
+export async function postArtistSaleInTx(db: Firestore, tx: Transaction, input: PostArtistSaleInput): Promise<PostedArtistSale> {
   const now = input.now ?? new Date();
   const fyKey = financialYearKey(now);
   let outcome = { tdsApplies: false, tdsPaise: 0, netPaise: 0 };
 
-  const { transactionId } = await postLedgerEntries(db, {
-    postings: async (tx: Transaction) => {
+  const { transactionId } = await postLedgerEntriesInTx(db, tx, {
+    postings: async () => {
       const soFar = totalOf((await tx.get(salesInYear(db, input.artistId, fyKey))).docs);
       const tdsApplies = tdsAppliesOnSale(soFar, input.artistPricePaise, input.rates);
       const postings = input.build(tdsApplies);

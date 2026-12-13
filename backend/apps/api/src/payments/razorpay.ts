@@ -110,10 +110,16 @@ export class Razorpay {
    * the intent id so a retried refund request returns the same refund rather
    * than issuing a second one.
    */
-  async createRefund(input: { providerPaymentId: string; amountPaise: number; receipt: string; notes: Record<string, string> }): Promise<{ id: string; status: string }> {
+  async createRefund(input: { providerPaymentId: string; amountPaise: number; receipt: string; notes: Record<string, string>; idempotencyKey?: string }): Promise<{ id: string; status: string }> {
     const res = await fetch(`${BASE_URL}/payments/${encodeURIComponent(input.providerPaymentId)}/refund`, {
       method: "POST",
-      headers: { Authorization: this.authHeader(), "Content-Type": "application/json" },
+      headers: {
+        Authorization: this.authHeader(),
+        "Content-Type": "application/json",
+        // Razorpay returns the first refund for a repeated key instead of
+        // making a second one. A retry must send the same body.
+        ...(input.idempotencyKey ? { "X-Refund-Idempotency": input.idempotencyKey } : {}),
+      },
       body: JSON.stringify({ amount: input.amountPaise, receipt: input.receipt.slice(0, 40), notes: input.notes, speed: "normal" }),
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; status?: string; error?: { description?: string } };
