@@ -31,14 +31,15 @@ export default defineConfig({
       // Never reuse a server already on :3000: it may be pointed at a real API.
       reuseExistingServer: false,
       timeout: 300_000,
-      // These override .env.local. Without some Firebase config every browser API call throws.
+      // These override .env.local and the CI env. No Firebase on purpose: the public
+      // pages must render without it, and tests must never reach a real project.
       env: {
         NEXT_PUBLIC_API_URL: MOCK_API,
         NEXT_PUBLIC_SENTRY_DSN: '',
-        NEXT_PUBLIC_FIREBASE_API_KEY: 'test-placeholder',
-        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: 'demo-gz.example.invalid',
-        NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'demo-gz',
-        NEXT_PUBLIC_FIREBASE_APP_ID: '1:000000000000:web:test',
+        NEXT_PUBLIC_FIREBASE_API_KEY: '',
+        NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: '',
+        NEXT_PUBLIC_FIREBASE_PROJECT_ID: '',
+        NEXT_PUBLIC_FIREBASE_APP_ID: '',
       },
     },
   ],
