@@ -742,6 +742,8 @@ export interface OrderDoc {
   /** ShipRocket's ids for the booked shipment; cancelling takes their order id. */
   shiprocketOrderId?: number | null;
   shiprocketShipmentId?: number | null;
+  /** ShipRocket has the order but no courier is coming yet; a retry carries on from there. */
+  courierPending?: boolean;
   /** Held while one caller is booking the courier, so a second can't book it too. */
   bookingClaimedUntil?: FirebaseFirestore.Timestamp | null;
   /** What the artist entered at Ready to ship. Never in a buyer's view (order-listings.ts). */
@@ -752,6 +754,8 @@ export interface OrderDoc {
   pickupScheduledDate?: string | null;
   /** "2026-12-19": the pickup day plus the quoted courier days. */
   estimatedDeliveryDate?: string | null;
+  /** No courier is coming and retries won't fix it: an admin retries or enters an AWB (BH-13). */
+  bookingFailed?: boolean;
   /** Permanent `order-<state>/<orderId>` keys of the status notices the
    *  courier webhook has already sent, so a repeat never notifies again. */
   notificationKeys?: string[];

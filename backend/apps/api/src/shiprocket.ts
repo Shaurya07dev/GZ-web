@@ -68,6 +68,10 @@ export interface BookedShipment {
   shiprocketShipmentId: number;
   /** When the courier is due, as ShipRocket sends it; null if it gave none. */
   pickupScheduledDate: string | null;
+  /** False when ShipRocket has the order but no courier is coming for it. */
+  courierRequested: boolean;
+  /** Why the courier step failed, when it threw. */
+  failure: string | null;
 }
 
 export interface ShipmentBookingInput {
@@ -118,6 +122,17 @@ export interface ShipmentBookingInput {
   lengthCm?: number;
   breadthCm?: number;
   heightCm?: number;
+  /** A shipment ShipRocket already has: finish booking it instead of creating another. */
+  progress?: ShipmentProgress;
+  /** Called once ShipRocket has the order, and again with the AWB, so a later failure can resume. */
+  onProgress?: (progress: ShipmentProgress) => Promise<void>;
+}
+
+export interface ShipmentProgress {
+  shiprocketOrderId: number;
+  shiprocketShipmentId: number;
+  awb: string | null;
+  carrier: string | null;
 }
 
 export interface ShipmentParty {
@@ -454,6 +469,98 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     throw new Error("ShipRocket is not configured; no shipment was booked");
   }
   const token = await getToken();
+  const progress = input.progress ?? (await createShiprocketOrder(input, token));
+  if (!input.progress) await input.onProgress?.(progress);
+
+  // Shiprocket's /orders/create/adhoc only creates the order record.
+  // Without the two steps below, the shipment stays "NEW" in their
+  // dashboard and nobody picks it up. Client-flagged 16 Nov 2026 as a
+  // critical gap: the operator should NOT have to click Ship Now
+  // manually. Assigning + requesting pickup is what actually dispatches
+  // a courier.
+  //
+  // Both failures below are LOGGED and reported in the result, not thrown —
+  // the Shiprocket order exists on their side, and the caller decides what
+  // a courier that isn't coming means for its leg.
+  let { awb, carrier } = progress;
+  let pickupScheduledDate: string | null = null;
+  let courierRequested = false;
+  let failure: string | null = null;
+  try {
+    if (!awb) {
+      // Courier assignment picks a specific courier and generates the AWB
+      // barcode. We ALWAYS pick a courier ourselves — never let Shiprocket
+      // auto-select — because their auto-select includes air couriers,
+      // which the client has banned (28 Nov 2026: Delhivery Air booked
+      // ₹1,425 on a ₹81,900 piece).
+      //
+      // If the caller passed a preferredCourierId (from a prior rate
+      // quote), use that. Otherwise, fetch a quote inline now so we can
+      // pick a ground-only courier — getShippingRate() already filters
+      // air. Only if THAT also fails do we fall through to Shiprocket's
+      // auto-select (which is the pre-veto behaviour — explicitly logged
+      // as a last resort, not the happy path).
+      let courierId = input.preferredCourierId;
+      if (!courierId) {
+        const quote = await getShippingRate({
+          pickupPincode: input.pickup.pincode,
+          dropPincode: input.dropoff.pincode,
+          weightKg: input.weightKg,
+          valueInr: input.valueInr,
+        });
+        if (quote) {
+          courierId = quote.courierCompanyId;
+        } else {
+          console.warn(
+            JSON.stringify({
+              event: "shiprocket.courier.auto_fallback",
+              orderReference: input.orderReference,
+              reason: "no ground-only quote available; letting Shiprocket auto-select (may include air)",
+            }),
+          );
+        }
+      }
+      const assigned = await assignCourier({
+        shipmentId: progress.shiprocketShipmentId,
+        ...(courierId ? { courierId } : {}),
+        token,
+      });
+      awb = assigned.awb;
+      carrier = assigned.courierName ?? carrier;
+      if (awb) await input.onProgress?.({ ...progress, awb, carrier });
+    }
+    // Request pickup: tells the assigned courier to come. Without this
+    // the AWB is generated but no one shows up.
+    pickupScheduledDate = await requestPickup({ shipmentId: progress.shiprocketShipmentId, token });
+    courierRequested = awb !== null;
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error);
+    console.warn(
+      JSON.stringify({
+        event: "shiprocket.auto_ship.failed",
+        orderReference: input.orderReference,
+        shipmentId: progress.shiprocketShipmentId,
+        error: failure,
+      }),
+    );
+  }
+
+  return {
+    trackingId: awb ?? String(progress.shiprocketShipmentId),
+    carrier,
+    stage: "pickup",
+    real: true,
+    awb,
+    shiprocketOrderId: progress.shiprocketOrderId,
+    shiprocketShipmentId: progress.shiprocketShipmentId,
+    pickupScheduledDate,
+    courierRequested,
+    failure,
+  };
+}
+
+/** POST /orders/create/adhoc: the order record only, no courier yet. */
+async function createShiprocketOrder(input: ShipmentBookingInput, token: string): Promise<ShipmentProgress> {
   // `pickup_location` MUST reference a Shiprocket-registered warehouse
   // on the account — Shiprocket's /orders/create/adhoc validator ignores
   // the per-order pickup_customer_name / _phone / _address fields when a
@@ -551,83 +658,12 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     throw new Error(`ShipRocket order create returned no shipment${data.message ? `: ${data.message.slice(0, 500)}` : ""}`);
   }
 
-  // Shiprocket's /orders/create/adhoc only creates the order record.
-  // Without the two steps below, the shipment stays "NEW" in their
-  // dashboard and nobody picks it up. Client-flagged 16 Nov 2026 as a
-  // critical gap: the operator should NOT have to click Ship Now
-  // manually. Assigning + requesting pickup is what actually dispatches
-  // a courier.
-  //
-  // Both failures below are LOGGED and SWALLOWED — the Shiprocket order
-  // exists on their side and can be rescued by hand; a hard throw here
-  // would strand an otherwise-booked shipment with no tracking row on
-  // our side.
-  let awb = data.awb_code ?? null;
-  let carrier = data.courier_name ?? null;
-  let pickupScheduledDate: string | null = null;
-  try {
-    // Courier assignment picks a specific courier and generates the AWB
-    // barcode. We ALWAYS pick a courier ourselves — never let Shiprocket
-    // auto-select — because their auto-select includes air couriers,
-    // which the client has banned (28 Nov 2026: Delhivery Air booked
-    // ₹1,425 on a ₹81,900 piece).
-    //
-    // If the caller passed a preferredCourierId (from a prior rate
-    // quote), use that. Otherwise, fetch a quote inline now so we can
-    // pick a ground-only courier — getShippingRate() already filters
-    // air. Only if THAT also fails do we fall through to Shiprocket's
-    // auto-select (which is the pre-veto behaviour — explicitly logged
-    // as a last resort, not the happy path).
-    let courierId = input.preferredCourierId;
-    if (!courierId) {
-      const quote = await getShippingRate({
-        pickupPincode: input.pickup.pincode,
-        dropPincode: input.dropoff.pincode,
-        weightKg: input.weightKg,
-        valueInr: input.valueInr,
-      });
-      if (quote) {
-        courierId = quote.courierCompanyId;
-      } else {
-        console.warn(
-          JSON.stringify({
-            event: "shiprocket.courier.auto_fallback",
-            orderReference: input.orderReference,
-            reason: "no ground-only quote available; letting Shiprocket auto-select (may include air)",
-          }),
-        );
-      }
-    }
-    const assigned = await assignCourier({
-      shipmentId: data.shipment_id,
-      ...(courierId ? { courierId } : {}),
-      token,
-    });
-    awb = assigned.awb ?? awb;
-    carrier = assigned.courierName ?? carrier;
-    // Request pickup: tells the assigned courier to come. Without this
-    // the AWB is generated but no one shows up.
-    pickupScheduledDate = await requestPickup({ shipmentId: data.shipment_id, token });
-  } catch (error) {
-    console.warn(
-      JSON.stringify({
-        event: "shiprocket.auto_ship.failed",
-        orderReference: input.orderReference,
-        shipmentId: data.shipment_id,
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  }
-
   return {
-    trackingId: awb ?? String(data.shipment_id),
-    carrier,
-    stage: "pickup",
-    real: true,
-    awb,
     shiprocketOrderId: data.order_id,
     shiprocketShipmentId: data.shipment_id,
-    pickupScheduledDate,
+    // ShipRocket sends "" for a shipment with no courier yet.
+    awb: data.awb_code || null,
+    carrier: data.courier_name || null,
   };
 }
 
@@ -663,8 +699,8 @@ async function assignCourier(input: {
     };
   };
   return {
-    awb: data.response?.data?.awb_code ?? null,
-    courierName: data.response?.data?.courier_name ?? null,
+    awb: data.response?.data?.awb_code || null,
+    courierName: data.response?.data?.courier_name || null,
   };
 }
 
@@ -681,6 +717,9 @@ async function requestPickup(input: { shipmentId: number; token: string }): Prom
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
+    // A resumed booking may ask twice. ShipRocket's "Already in Pickup Queue"
+    // means the courier is coming.
+    if (/already/i.test(detail) && /pickup/i.test(detail)) return null;
     throw new Error(`courier/generate/pickup failed (${res.status})${detail ? `: ${detail.slice(0, 400)}` : ""}`);
   }
   const data = (await res.json().catch(() => ({}))) as { response?: { pickup_scheduled_date?: string | null } };
@@ -781,11 +820,21 @@ const STATUS_MAP: Record<string, WebhookStatus> = {
 /** Every status key we map, normalised. shiprocket.check.ts replays a fixture for each. */
 export const KNOWN_WEBHOOK_STATUSES: readonly string[] = Object.keys(STATUS_MAP);
 
+const PICKUP_REQUESTED = new Set(["PICKUP_SCHEDULED", "PICKUP_GENERATED", "PICKUP_SCHEDULED/GENERATED", "PICKUP_QUEUED", "OUT_FOR_PICKUP"]);
+
+/** True for a status that only follows a pickup request; an AWB alone is not one. */
+export function courierWasRequested(currentStatus: string): boolean {
+  const stage = classifyWebhookStatus(currentStatus)?.stage;
+  return PICKUP_REQUESTED.has(normaliseStatus(currentStatus)) || (Boolean(stage) && stage !== "pickup");
+}
+
 /** Null for a status we don't recognise: change nothing, log it. */
 export function classifyWebhookStatus(currentStatus: string): WebhookStatus | null {
-  const key = currentStatus.trim().replace(/[\s-]+/g, "_").toUpperCase();
+  const key = normaliseStatus(currentStatus);
   return Object.hasOwn(STATUS_MAP, key) ? STATUS_MAP[key]! : null;
 }
+
+const normaliseStatus = (status: string) => status.trim().replace(/[\s-]+/g, "_").toUpperCase();
 
 /** Returns null for unknown or exception statuses: "don't change the stage". */
 export function stageFromWebhook(currentStatus: string): ShiprocketStage | null {

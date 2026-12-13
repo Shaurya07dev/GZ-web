@@ -903,6 +903,13 @@ export class Emails {
   swallow(label: string) {
     return (error: unknown) => this.logger.error(`${label}: ${String(error)}`);
   }
+
+  /** A packed order has no courier coming (BH-13): somebody has to see it. */
+  async courierBookingFailed(input: { orderId: string; reason: string }) {
+    const order = await this.read<OrderDoc>(Collections.orders, input.orderId);
+    const [artwork, admins] = await Promise.all([order ? this.artwork(order.artworkId) : null, this.admins()]);
+    await this.deliver(`courier-booking-failed/${input.orderId}`, admins, T.courierBookingFailedAdmin({ ...input, title: artwork?.title ?? "an artwork" }, this.ctx));
+  }
 }
 
 function buildSizeText(artwork: ArtworkDoc): string | null {

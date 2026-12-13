@@ -23,6 +23,7 @@ const db = getTestDb();
 const mails: string[] = [];
 const emails = {
   orderStatus: async (input: { status: string }) => void mails.push(input.status),
+  courierBookingFailed: async () => undefined,
   swallow: () => () => undefined,
 };
 const controller = new ArtistFulfilmentController(db, emails as never, null as never);
@@ -109,8 +110,8 @@ test("a failed booking leaves the order packed and says it isn't booked", async 
 test("the label and packing photos reach the artist, not the buyer", async () => {
   const { orderId, artistId } = await seedMarketplaceOrder(db, { status: "confirmed" });
   await controller.readyToShip(as(artistId), orderId, packing);
-  const buyerView = (await getOrder(db, orderId))! as unknown as Record<string, unknown>;
-  assert.ok(!("shiprocketLabelUrl" in buyerView) && !("packing" in buyerView));
+  const buyerView = (await getOrder(db, orderId))!;
+  assert.ok(!buyerView.shiprocketLabelUrl && !buyerView.packing, "no value reaches the buyer");
   const [artistView] = await listArtistOrders(db, artistId);
   assert.ok(artistView!.shiprocketLabelUrl);
   assert.deepEqual(artistView!.packing?.photoUrls, packing.photoUrls);

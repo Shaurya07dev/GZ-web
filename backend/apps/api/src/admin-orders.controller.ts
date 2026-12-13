@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, Body, ConflictException, Controller, Get, Inject, NotFoundException, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import { z } from "zod";
 import { orderStatusValues } from "@galleryzone/contracts";
 import {
@@ -6,6 +6,8 @@ import {
   FirestoreRateConfigStore,
   advanceOrderStatus,
   artworkPricingCol,
+  assertNfcDispatchAllowed,
+  completeShipmentBooking,
   getAddressAdmin,
   getOrder,
   getOrderAdmin,
@@ -13,6 +15,7 @@ import {
   markOrderRefunded,
   postArtistSale,
   providerPaymentIdForOrder,
+  recordManualBooking,
   recordNotifications,
   type ArtworkPricingDoc,
   type Db,
@@ -25,6 +28,7 @@ import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { Emails } from "./mail/emails.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
+import { BookingInProgressError, bookOutboundOrderShipment } from "./shiprocket-booking.ts";
 import { DB } from "./db.module.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
@@ -50,6 +54,14 @@ const refundSchema = z
   })
   .strict();
 type RefundBody = z.infer<typeof refundSchema>;
+
+const manualBookingSchema = z
+  .object({
+    awb: z.string().trim().min(3).max(60),
+    carrier: z.string().trim().min(1).max(80),
+  })
+  .strict();
+type ManualBookingBody = z.infer<typeof manualBookingSchema>;
 
 @Controller("v1/admin")
 export class AdminOrdersController {
@@ -199,6 +211,58 @@ export class AdminOrdersController {
     });
 
     return { orderId: id, providerRefundId: refund.id, status: refund.status };
+  }
+
+  /** Book the courier again for a packed order whose booking failed (BH-13). */
+  @Roles("admin")
+  @Post("orders/:id/booking/retry")
+  async retryBooking(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
+    await this.assertDispatchAllowed(id);
+    let booked: boolean;
+    try {
+      booked = await bookOutboundOrderShipment(this.db, id, this.ewayBill);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      if (error instanceof BookingInProgressError) {
+        throw new ConflictException({ type: "about:blank", title: "A booking is already running for this order", status: 409, code: "booking_in_progress" });
+      }
+      throw new BadGatewayException({ type: "about:blank", title: "The courier could not be booked", status: 502, code: "booking_failed", detail });
+    }
+    if (!booked) {
+      throw new ConflictException({ type: "about:blank", title: "This order has nothing left to book", status: 409, code: "nothing_to_book" });
+    }
+    await this.audit(req.authUser.uid, "order.courier_booking_retried", id, {});
+    return { orderId: id, booked: true };
+  }
+
+  /** The admin booked a courier outside the API and enters its AWB (BH-13). */
+  @Roles("admin")
+  @Post("orders/:id/booking/manual")
+  async manualBooking(@Req() req: AuthenticatedRequest, @Param("id") id: string, @Body(new ZodValidationPipe(manualBookingSchema)) body: ManualBookingBody) {
+    await this.assertDispatchAllowed(id);
+    await recordManualBooking(this.db, id, body);
+    await completeShipmentBooking(this.db, "outbound_order", id);
+    await this.audit(req.authUser.uid, "order.courier_booked_manually", id, body);
+    return { orderId: id, trackingId: body.awb, carrier: body.carrier };
+  }
+
+  /** Booking a courier is dispatching the piece, so the NFC gate applies. */
+  private async assertDispatchAllowed(orderId: string): Promise<void> {
+    const order = (await this.db.collection(Collections.orders).doc(orderId).get()).data() as OrderDoc | undefined;
+    if (!order) throw new NotFoundException({ type: "about:blank", title: "Order not found", status: 404, code: "not_found" });
+    await assertNfcDispatchAllowed(this.db, order.artworkId, { channel: "marketplace", refId: orderId });
+  }
+
+  private async audit(adminId: string, action: string, orderId: string, detail: Record<string, unknown>): Promise<void> {
+    await this.db.collection(Collections.auditLog).add({
+      adminId,
+      action,
+      entityType: "order",
+      entityId: orderId,
+      entityLabel: null,
+      detail,
+      createdAt: FieldValue.serverTimestamp(),
+    });
   }
 
   /**

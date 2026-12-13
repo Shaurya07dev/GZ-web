@@ -10,7 +10,8 @@
 // paged via log at that point. Audit 6.1, 28 Nov 2026.
 
 import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore";
-import { Collections } from "./collections.ts";
+import { Collections, type OrderDoc } from "./collections.ts";
+import { courierBooked } from "./fulfilment.ts";
 
 export type ShipmentBookingKind = "inbound" | "return" | "outbound_order" | "outbound_sale";
 
@@ -27,6 +28,8 @@ export interface ShipmentBookingQueueDoc {
   /** Doc expires (and is skipped by the sweep) after 24h — if we
    *  haven't succeeded by then, this is a human problem. */
   giveUpAt: FirebaseFirestore.Timestamp;
+  /** The order has been flagged for an admin, so later sweeps leave it. */
+  flagged?: boolean;
 }
 
 const QUEUE_COLLECTION = "shipmentBookingQueue";
@@ -69,7 +72,8 @@ export async function enqueueShipmentBooking(
 }
 
 /** Pull the queue of bookings that need another try. Skips entries
- *  whose giveUpAt has passed — those are logged and left for admin. */
+ *  whose giveUpAt has passed, and flags a marketplace order among them
+ *  `bookingFailed` for an admin (BH-13). */
 export async function pickDueShipmentBookings(
   db: Firestore,
   now: Date = new Date(),
@@ -78,10 +82,27 @@ export async function pickDueShipmentBookings(
   const due: Array<{ id: string; doc: ShipmentBookingQueueDoc }> = [];
   for (const d of snap.docs) {
     const doc = d.data() as ShipmentBookingQueueDoc;
-    if (doc.giveUpAt.toMillis() < now.getTime()) continue; // give up
+    if (doc.giveUpAt.toMillis() < now.getTime()) {
+      if (doc.kind === "outbound_order" && !doc.flagged) await giveUpOnOrder(db, d.ref, doc.subjectId);
+      continue;
+    }
     due.push({ id: d.id, doc });
   }
   return due;
+}
+
+/** Flags the order if it still needs a courier; otherwise drops the entry. */
+async function giveUpOnOrder(db: Firestore, queueRef: FirebaseFirestore.DocumentReference, orderId: string): Promise<void> {
+  const orderRef = db.collection(Collections.orders).doc(orderId);
+  await db.runTransaction(async (tx) => {
+    const order = (await tx.get(orderRef)).data() as OrderDoc | undefined;
+    if (order?.status !== "packed" || courierBooked(order)) {
+      tx.delete(queueRef);
+      return;
+    }
+    tx.update(orderRef, { bookingFailed: true });
+    tx.update(queueRef, { flagged: true });
+  });
 }
 
 /** Called by the sweep after a retry succeeds. Deletes the queue entry. */

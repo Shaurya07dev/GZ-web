@@ -7,7 +7,9 @@ import {
   Collections,
   assertNfcDispatchAllowed,
   confirmOrder,
+  courierBooked,
   courierPhone,
+  enqueueShipmentBooking,
   getArtistOrder,
   hasShipment,
   markOrderPacked,
@@ -88,8 +90,16 @@ export class ArtistFulfilmentController {
     try {
       await bookOutboundOrderShipment(this.db, id, this.ewayBill);
     } catch (error) {
-      // The order stays packed: the artist has done their part.
-      if (!(error instanceof BookingInProgressError)) this.logger.error(`courier booking failed for order ${id}: ${String(error)}`);
+      // The order stays packed: the artist has done their part. The sweep
+      // retries from the queue (BH-13).
+      if (!(error instanceof BookingInProgressError)) {
+        const reason = error instanceof Error ? error.message : String(error);
+        this.logger.error(`courier booking failed for order ${id}: ${reason}`);
+        await enqueueShipmentBooking(this.db, { kind: "outbound_order", subjectId: id, error: reason }).catch((e) =>
+          this.logger.error(`could not queue the booking retry for order ${id}: ${String(e)}`),
+        );
+        void this.emails.courierBookingFailed({ orderId: id, reason }).catch(this.emails.swallow("courier booking failed mail"));
+      }
     }
 
     const after = (await this.db.collection(Collections.orders).doc(id).get()).data() as OrderDoc;
@@ -97,7 +107,7 @@ export class ArtistFulfilmentController {
       orderId: id,
       status: after.status,
       /** False while we are still arranging the courier. */
-      booked: hasShipment(after),
+      booked: courierBooked(after),
       trackingId: after.shiprocketTrackingId ?? null,
       carrier: after.shiprocketCarrier ?? null,
       labelUrl: after.shiprocketLabelUrl ?? null,

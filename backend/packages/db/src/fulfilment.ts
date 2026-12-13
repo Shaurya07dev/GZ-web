@@ -14,8 +14,14 @@ export function courierPhone(phone: string | null | undefined): string | null {
   return /^(?:\+?91)?([6-9]\d{9})$/.exec((phone ?? "").replace(/[\s-]/g, ""))?.[1] ?? null;
 }
 
+/** ShipRocket, or an admin, has something on record for this order. */
 export function hasShipment(order: Pick<OrderDoc, "shiprocketOrderId" | "shiprocketTrackingId">): boolean {
   return Boolean(order.shiprocketOrderId || order.shiprocketTrackingId);
+}
+
+/** A courier is coming (or came). */
+export function courierBooked(order: Pick<OrderDoc, "shiprocketOrderId" | "shiprocketTrackingId" | "courierPending">): boolean {
+  return hasShipment(order) && !order.courierPending;
 }
 
 export interface ArtistOrder {
@@ -65,5 +71,28 @@ export async function markOrderPacked(db: Firestore, orderId: string, artistId: 
     orderStateMachine.assertTransition(found.order.status, "packed");
     moveTo(db, tx, orderId, "packed", { packing });
     return { ...found, changed: true };
+  });
+}
+
+/**
+ * An admin booked the courier outside the API and enters its AWB (BH-13). Only
+ * for a packed order with no courier coming, and not while a booking is running.
+ */
+export async function recordManualBooking(db: Firestore, orderId: string, input: { awb: string; carrier: string }): Promise<void> {
+  const ref = db.collection(Collections.orders).doc(orderId);
+  await db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    if (!order) throw new FulfilmentError(`No order ${orderId}`);
+    if (order.status !== "packed") throw new FulfilmentError(`Only a packed order can be booked; this one is "${order.status}"`);
+    if (order.shiprocketTrackingId && !order.courierPending) throw new FulfilmentError(`This order already has AWB ${order.shiprocketTrackingId}`);
+    if ((order.bookingClaimedUntil?.toMillis() ?? 0) > Date.now()) throw new FulfilmentError("A booking is running for this order; try again in a few minutes");
+    tx.update(ref, {
+      shiprocketTrackingId: input.awb,
+      shiprocketCarrier: input.carrier,
+      shiprocketStage: "pickup",
+      shiprocketTrackedAt: FieldValue.serverTimestamp(),
+      courierPending: false,
+      bookingFailed: false,
+    });
   });
 }
