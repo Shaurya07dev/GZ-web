@@ -7,7 +7,7 @@ name: frontend checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, prod-readiness]
     paths:
       - "frontend-web/**"
       - ".github/workflows/frontend-checks.yml"
@@ -15,6 +15,10 @@ on:
     paths:
       - "frontend-web/**"
       - ".github/workflows/frontend-checks.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:

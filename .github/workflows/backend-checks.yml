@@ -8,7 +8,7 @@ name: backend checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, prod-readiness]
     paths:
       - "backend/**"
       # check:client-routes reads the web and mobile API calls too.
@@ -26,6 +26,10 @@ on:
       # check:email enforces parity between the email catalogue and this doc.
       - "docs/EMAIL_EVENTS.md"
       - ".github/workflows/backend-checks.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
