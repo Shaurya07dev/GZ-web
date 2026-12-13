@@ -12,6 +12,7 @@ import '../data/remote/offline_queued_nfc_repository.dart';
 import '../data/storage/mock_db.dart';
 import '../data/remote/remote_nfc_repository.dart';
 import '../data/remote/remote_ownership_repository.dart';
+import '../data/remote/remote_support_repository.dart';
 import '../features/account/providers/account_providers.dart';
 import '../features/aggregator/providers/aggregator_providers.dart';
 import '../features/artist/providers/artist_network_providers.dart';
@@ -22,6 +23,7 @@ import '../features/content/providers/content_providers.dart';
 import '../features/marketplace/providers/marketplace_providers.dart';
 import '../features/nfc/providers/nfc_providers.dart';
 import '../features/ownership/providers/ownership_providers.dart';
+import '../features/support/providers/support_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth/token_manager.dart';
@@ -58,6 +60,9 @@ List<Override> remoteBackendOverrides(
       firebase: ref.watch(firebaseAuthProvider),
       tokens: ref.watch(tokenManagerProvider),
     ),
+  ),
+  supportRepositoryProvider.overrideWith(
+    (ref) => RemoteSupportRepository(ref.watch(apiClientProvider)),
   ),
   artworkRepositoryProvider.overrideWith(
     (ref) => RemoteArtworkRepository(ref.watch(apiClientProvider)),
