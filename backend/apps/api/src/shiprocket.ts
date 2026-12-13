@@ -61,6 +61,11 @@ export interface BookedShipment {
   carrier: string | null;
   stage: ShiprocketStage;
   real: true;
+  /** The courier's AWB, or null when none was assigned (trackingId then holds the shipment id). */
+  awb: string | null;
+  /** ShipRocket's own ids. Cancelling takes their order id, not ours. */
+  shiprocketOrderId: number;
+  shiprocketShipmentId: number;
 }
 
 export interface ShipmentBookingInput {
@@ -532,7 +537,13 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
     courier_name?: string | null;
     shipment_id?: number;
     order_id?: number;
+    message?: string;
   };
+  // Some refusals (an unknown pickup location, say) come back as 200 with a
+  // message and no ids. Nothing was booked, so this is a failure.
+  if (!data.order_id || !data.shipment_id) {
+    throw new Error(`ShipRocket order create returned no shipment${data.message ? `: ${data.message.slice(0, 500)}` : ""}`);
+  }
 
   // Shiprocket's /orders/create/adhoc only creates the order record.
   // Without the two steps below, the shipment stays "NEW" in their
@@ -547,67 +558,68 @@ export async function bookShipment(input: ShipmentBookingInput): Promise<BookedS
   // our side.
   let awb = data.awb_code ?? null;
   let carrier = data.courier_name ?? null;
-  if (data.shipment_id) {
-    try {
-      // Courier assignment picks a specific courier and generates the AWB
-      // barcode. We ALWAYS pick a courier ourselves — never let Shiprocket
-      // auto-select — because their auto-select includes air couriers,
-      // which the client has banned (28 Nov 2026: Delhivery Air booked
-      // ₹1,425 on a ₹81,900 piece).
-      //
-      // If the caller passed a preferredCourierId (from a prior rate
-      // quote), use that. Otherwise, fetch a quote inline now so we can
-      // pick a ground-only courier — getShippingRate() already filters
-      // air. Only if THAT also fails do we fall through to Shiprocket's
-      // auto-select (which is the pre-veto behaviour — explicitly logged
-      // as a last resort, not the happy path).
-      let courierId = input.preferredCourierId;
-      if (!courierId) {
-        const quote = await getShippingRate({
-          pickupPincode: input.pickup.pincode,
-          dropPincode: input.dropoff.pincode,
-          weightKg: input.weightKg,
-          valueInr: input.valueInr,
-        });
-        if (quote) {
-          courierId = quote.courierCompanyId;
-        } else {
-          console.warn(
-            JSON.stringify({
-              event: "shiprocket.courier.auto_fallback",
-              orderReference: input.orderReference,
-              reason: "no ground-only quote available; letting Shiprocket auto-select (may include air)",
-            }),
-          );
-        }
-      }
-      const assigned = await assignCourier({
-        shipmentId: data.shipment_id,
-        ...(courierId ? { courierId } : {}),
-        token,
+  try {
+    // Courier assignment picks a specific courier and generates the AWB
+    // barcode. We ALWAYS pick a courier ourselves — never let Shiprocket
+    // auto-select — because their auto-select includes air couriers,
+    // which the client has banned (28 Nov 2026: Delhivery Air booked
+    // ₹1,425 on a ₹81,900 piece).
+    //
+    // If the caller passed a preferredCourierId (from a prior rate
+    // quote), use that. Otherwise, fetch a quote inline now so we can
+    // pick a ground-only courier — getShippingRate() already filters
+    // air. Only if THAT also fails do we fall through to Shiprocket's
+    // auto-select (which is the pre-veto behaviour — explicitly logged
+    // as a last resort, not the happy path).
+    let courierId = input.preferredCourierId;
+    if (!courierId) {
+      const quote = await getShippingRate({
+        pickupPincode: input.pickup.pincode,
+        dropPincode: input.dropoff.pincode,
+        weightKg: input.weightKg,
+        valueInr: input.valueInr,
       });
-      awb = assigned.awb ?? awb;
-      carrier = assigned.courierName ?? carrier;
-      // Request pickup: tells the assigned courier to come. Without this
-      // the AWB is generated but no one shows up.
-      await requestPickup({ shipmentId: data.shipment_id, token });
-    } catch (error) {
-      console.warn(
-        JSON.stringify({
-          event: "shiprocket.auto_ship.failed",
-          orderReference: input.orderReference,
-          shipmentId: data.shipment_id,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      if (quote) {
+        courierId = quote.courierCompanyId;
+      } else {
+        console.warn(
+          JSON.stringify({
+            event: "shiprocket.courier.auto_fallback",
+            orderReference: input.orderReference,
+            reason: "no ground-only quote available; letting Shiprocket auto-select (may include air)",
+          }),
+        );
+      }
     }
+    const assigned = await assignCourier({
+      shipmentId: data.shipment_id,
+      ...(courierId ? { courierId } : {}),
+      token,
+    });
+    awb = assigned.awb ?? awb;
+    carrier = assigned.courierName ?? carrier;
+    // Request pickup: tells the assigned courier to come. Without this
+    // the AWB is generated but no one shows up.
+    await requestPickup({ shipmentId: data.shipment_id, token });
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "shiprocket.auto_ship.failed",
+        orderReference: input.orderReference,
+        shipmentId: data.shipment_id,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
   }
 
   return {
-    trackingId: awb ?? String(data.shipment_id ?? input.orderReference),
+    trackingId: awb ?? String(data.shipment_id),
     carrier,
     stage: "pickup",
     real: true,
+    awb,
+    shiprocketOrderId: data.order_id,
+    shiprocketShipmentId: data.shipment_id,
   };
 }
 

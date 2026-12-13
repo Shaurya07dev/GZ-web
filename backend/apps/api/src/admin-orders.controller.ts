@@ -211,7 +211,8 @@ export class AdminOrdersController {
    *
    * Each sub-step is idempotent-ish:
    *   - postArtistSale uses saleKey so a repeat is a no-op
-   *   - bookOutboundOrderShipment refuses if an AWB already exists
+   *   - bookOutboundOrderShipment does nothing if the order already has a
+   *     Shiprocket order id or an AWB
    *   - recordNotifications uses the email idempotency key, so a second
    *     call never creates a duplicate bell
    *   - emails.orderPaid has its own idempotency key under the hood

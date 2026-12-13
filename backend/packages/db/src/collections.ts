@@ -731,6 +731,11 @@ export interface OrderDoc {
   /** NDR, RTO, lost, ... from the webhook. Kept apart from `status` so an
    *  exception never rewinds it; null when the shipment is on track. */
   fulfilmentException?: "ndr" | "rto" | "rto_delivered" | "lost" | "damaged" | "pickup_failed" | "delayed" | null;
+  /** ShipRocket's ids for the booked shipment; cancelling takes their order id. */
+  shiprocketOrderId?: number | null;
+  shiprocketShipmentId?: number | null;
+  /** Held while one caller is booking the courier, so a second can't book it too. */
+  bookingClaimedUntil?: FirebaseFirestore.Timestamp | null;
   /** Permanent `order-<state>/<orderId>` keys of the status notices the
    *  courier webhook has already sent, so a repeat never notifies again. */
   notificationKeys?: string[];

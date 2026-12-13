@@ -334,6 +334,25 @@ export async function bookInboundShipment(
     );
 }
 
+// Longer than every timeout in one booking added up, so a live booking keeps
+// its claim; short enough that a crashed one doesn't strand the order.
+const BOOKING_CLAIM_MS = 5 * 60_000;
+
+/** The order, claimed for this caller to book; null when it already has a shipment. */
+function claimOutboundBooking(db: Db, orderId: string): Promise<OrderDoc | null> {
+  const ref = db.collection(Collections.orders).doc(orderId);
+  return db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    if (!order) throw new Error(`booking: no order ${orderId}`);
+    if (order.shiprocketOrderId || order.shiprocketTrackingId) return null;
+    if ((order.bookingClaimedUntil?.toMillis() ?? 0) > Date.now()) {
+      throw new Error(`booking: order ${orderId} is already being booked`);
+    }
+    tx.update(ref, { bookingClaimedUntil: Timestamp.fromMillis(Date.now() + BOOKING_CLAIM_MS) });
+    return order;
+  });
+}
+
 /**
  * Books the artist → buyer leg for a marketplace purchase once the
  * customer payment has settled. Previously, admin had to create the
@@ -343,8 +362,9 @@ export async function bookInboundShipment(
  * `order-<orderId>` so the courier-webhook controller can route events
  * back to the Order doc.
  *
- * Fire-and-forget by the caller: a Shiprocket outage must never fail
- * the payment settlement. 9 Nov 2026.
+ * Books once per order: an order that already has a ShipRocket order id or an
+ * AWB is left alone, and of two concurrent calls only one books (the other
+ * throws). The ShipRocket order_id is always `order-<orderId>`.
  */
 export async function bookOutboundOrderShipment(
   db: Db,
@@ -353,10 +373,18 @@ export async function bookOutboundOrderShipment(
 ): Promise<void> {
   if (!isShiprocketConfigured()) throw new Error("ShipRocket is not configured; outbound order booking was not created");
 
-  const orderSnap = await db.collection(Collections.orders).doc(orderId).get();
-  const order = orderSnap.data() as OrderDoc | undefined;
-  if (!order) throw new Error(`booking: no order ${orderId}`);
+  const order = await claimOutboundBooking(db, orderId);
+  if (!order) return;
+  try {
+    await bookClaimedOrder(db, orderId, order, ewayBillService);
+  } catch (error) {
+    // Free the claim so a retry doesn't wait it out. A failed release only delays the retry.
+    await db.collection(Collections.orders).doc(orderId).update({ bookingClaimedUntil: null }).catch(() => undefined);
+    throw error;
+  }
+}
 
+async function bookClaimedOrder(db: Db, orderId: string, order: OrderDoc, ewayBillService: EwayBillService | null): Promise<void> {
   const [artworkSnap, addressSnap, buyerSnap] = await Promise.all([
     db.collection(Collections.artworks).doc(order.artworkId).get(),
     db.collection(Collections.addresses).doc(order.addressId).get(),
@@ -490,9 +518,13 @@ export async function bookOutboundOrderShipment(
   await db.collection(Collections.orders).doc(orderId).set(
     {
       shiprocketStage: booked.stage,
-      shiprocketTrackingId: booked.trackingId,
+      shiprocketOrderId: booked.shiprocketOrderId,
+      shiprocketShipmentId: booked.shiprocketShipmentId,
+      // The AWB only: a shipment id shown as a tracking number can't be tracked.
+      shiprocketTrackingId: booked.awb,
       shiprocketCarrier: booked.carrier,
       shiprocketTrackedAt: Timestamp.now(),
+      bookingClaimedUntil: null,
     },
     { merge: true },
   );
