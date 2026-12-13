@@ -5,9 +5,15 @@
 // no emulator (broadcasts.check.ts covers the pure part).
 
 import assert from "node:assert/strict";
-import { BroadcastError, Collections, broadcastReach, createDb, listBroadcasts, listMessages, listNotifications, sendBroadcast } from "./index.ts";
+import { BroadcastError, Collections, broadcastReach, createDb, deliverBroadcasts, listBroadcasts, listMessages, listNotifications, queueBroadcast } from "./index.ts";
 
 const { db, close } = createDb("demo-gz");
+
+const sendBroadcast = async (...args: Parameters<typeof queueBroadcast>) => {
+  const sent = await queueBroadcast(...args);
+  await deliverBroadcasts(args[0]);
+  return sent;
+};
 
 async function user(id: string, role: string, status = "active", name = id) {
   await db.collection(Collections.users).doc(id).set({ role, status, name, email: `${id}@example.in` });

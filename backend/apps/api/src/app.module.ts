@@ -48,6 +48,7 @@ import { HoldingExpirySweep } from "./holding-expiry.ts";
 import { NfcReminderSweep } from "./nfc-reminders.ts";
 import { AbandonedCartSweep } from "./abandoned-cart.ts";
 import { StaleOrderSweep } from "./stale-order-sweep.ts";
+import { BroadcastFanout } from "./broadcast-fanout.ts";
 import { Mailer } from "./mail/mailer.ts";
 import { Emails } from "./mail/emails.ts";
 import { PushSender } from "./mail/push.ts";
@@ -166,6 +167,7 @@ import { DbModule } from "./db.module.ts";
     NfcReminderSweep,
     AbandonedCartSweep,
     StaleOrderSweep,
+    BroadcastFanout,
     Mailer,
     Emails,
     PushSender,
