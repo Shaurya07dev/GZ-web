@@ -76,3 +76,4 @@ export * from "./leases.ts";
 export * from "./ping.ts";
 export * from "./stale-orders.ts";
 export * from "./kyc-documents.ts";
+export * from "./outbox.ts";
