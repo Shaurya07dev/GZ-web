@@ -17,12 +17,12 @@ import {
   artworkStateMachine,
   type PricingRates, artistSettlementOf } from "@galleryzone/domain";
 import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
-import { getArtistSale, postArtistSaleInTx } from "./artist-sales.ts";
+import { getArtistSale, postArtistSaleInTx, reverseOrderSaleInTx } from "./artist-sales.ts";
 import { redeemCouponTx, releaseCouponRedemption } from "./coupons.ts";
 import { artworkReservationRef, claimReservationInTx, type ArtworkReservationDoc } from "./artwork-reservations.ts";
-import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc, type ReconciliationFlagDoc } from "./collections.ts";
+import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkDoc, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc, type ReconciliationFlagDoc } from "./collections.ts";
 import { refreshListing } from "./listing-projection.ts";
-import { recordSaleTransfer } from "./ownership.ts";
+import { planSaleVoidInTx, recordSaleTransfer } from "./ownership.ts";
 import { recordOrphanPayment } from "./orphan-payments.ts";
 import { DbError, isContentionError } from "./errors.ts";
 
@@ -481,15 +481,13 @@ export async function providerPaymentIdForOrder(db: Firestore, orderId: string):
 }
 
 /**
- * Mark an order refunded. Admin-only. Called after Razorpay has confirmed
- * the refund so the record and reality agree. Stamps the refund id and
- * timestamp on the order doc; a parallel auditLog entry is written by the
- * controller so the "who/why" trail is kept with the entity, not inside
- * the order.
- *
- * The transition "paid|confirmed|packed → cancelled" is already in the
- * state machine; this helper stamps the refund metadata on top. Delivered
- * orders cannot be refunded here — the piece has shipped.
+ * Undo a sale once Razorpay has confirmed the refund. Admin-only; the "who/why"
+ * audit entry is the controller's. One transaction cancels the order and posts
+ * the mirror of the sale's ledger entries, so the artist never keeps money the
+ * buyer got back. If the courier never collected the parcel, the piece also goes
+ * back on the marketplace and the sale's ownership transfer is cancelled;
+ * otherwise a reconciliation flag says why it was left alone. Idempotent on the
+ * order: a second call moves nothing.
  */
 export async function markOrderRefunded(
   db: Firestore,
@@ -497,18 +495,86 @@ export async function markOrderRefunded(
   detail: { providerRefundId: string; reason: string },
 ): Promise<void> {
   const ref = db.collection(Collections.orders).doc(orderId);
-  const snap = await ref.get();
-  const order = snap.data() as OrderDoc | undefined;
-  await ref.update({
-    status: "cancelled",
-    refundedAt: FieldValue.serverTimestamp(),
-    providerRefundId: detail.providerRefundId,
-    refundReason: detail.reason.slice(0, 500),
+  const saleKey = `order:${orderId}`;
+  const { order, relisted } = await db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    if (!order) throw new CheckoutError(`No order ${orderId}`);
+    if (order.refundedAt) return { order, relisted: false };
+
+    const { artworkId, customerId } = order;
+    const artworkRef = db.collection(Collections.artworks).doc(artworkId);
+    const latest = (await tx.get(db.collection(artworkStatusEventsCol(artworkId)).orderBy("changedAt", "desc").limit(1))).docs[0]?.data() as
+      | ArtworkStatusEventDoc
+      | undefined;
+    const artwork = (await tx.get(artworkRef)).data() as ArtworkDoc | undefined;
+    const resales = await tx.get(db.collection(Collections.resaleListings).where("artworkId", "==", artworkId));
+    const voidTransfer = await planSaleVoidInTx(db, tx, { artworkId, orderId, buyerId: customerId });
+    // Past "pickup" the courier has the piece, whatever we have just paid back.
+    const collected =
+      order.status === "transit" ||
+      order.status === "delivered" ||
+      (order.shiprocketStage ?? "pickup") !== "pickup" ||
+      ["rto", "rto_delivered", "lost", "damaged"].includes(order.fulfilmentException ?? "");
+    const keptBecause = collected
+      ? "The courier already had the parcel."
+      : latest?.status !== "sold" || latest.reason !== saleKey
+        ? `The artwork was "${latest?.status ?? "draft"}", not sold by this order.`
+        : voidTransfer
+          ? null
+          : "The buyer had already transferred it to somebody else.";
+
+    // The last reads are in here; it and everything after it writes.
+    await reverseOrderSaleInTx(db, tx, orderId);
+    tx.update(ref, {
+      status: "cancelled",
+      refundedAt: FieldValue.serverTimestamp(),
+      providerRefundId: detail.providerRefundId,
+      refundReason: detail.reason.slice(0, 500),
+    });
+    tx.create(db.collection(orderStatusEventsCol(orderId)).doc(), { status: "cancelled", changedAt: FieldValue.serverTimestamp() });
+
+    if (keptBecause) {
+      const flag: ReconciliationFlagDoc = {
+        kind: "refund_not_relisted",
+        orderId,
+        error: keptBecause,
+        createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+      };
+      tx.set(db.collection(Collections.reconciliationFlags).doc(`refund_${orderId}`), flag);
+      return { order, relisted: false };
+    }
+
+    voidTransfer!();
+    artworkStateMachine.assertTransition("sold", "marketplace");
+    tx.create(db.collection(artworkStatusEventsCol(artworkId)).doc(), {
+      status: "marketplace",
+      changedBy: null,
+      reason: `refund:${saleKey}`,
+      changedAt: FieldValue.serverTimestamp(),
+    });
+    if (artwork) {
+      tx.update(artworkRef, {
+        "listing.status": "marketplace",
+        "listing.onMarketplace": artwork.listingType !== "aggregator_only",
+        "listing.updatedAt": FieldValue.serverTimestamp(),
+      });
+    }
+    for (const resale of resales.docs) {
+      if (resale.get("sellerId") === customerId && resale.get("status") === "active") tx.update(resale.ref, { status: "withdrawn" });
+    }
+    return { order, relisted: true };
   });
+
+  // The money is already back with the buyer, so a failed rebuild must not fail the refund.
+  if (relisted) {
+    await refreshListing(db, order.artworkId).catch((error: unknown) =>
+      console.error(JSON.stringify({ event: "orders.refund.refresh_listing_failed", orderId, error: String(error) })),
+    );
+  }
   // Give the coupon slot back so a capped code can be used again, and the
   // per-user cap decrements for the buyer. Idempotent on refId — a second
   // refund on an already-released order is a no-op.
-  if (order?.couponCode) {
+  if (order.couponCode) {
     try {
       await releaseCouponRedemption(db, { code: order.couponCode, refId: orderId });
     } catch (error) {

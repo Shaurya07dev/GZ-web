@@ -93,12 +93,45 @@ export async function recordSaleTransfer(
   // above still write one event (6 = ALREADY_EXISTS).
   const ref = db.collection(artworkOwnershipEventsCol(artworkId)).doc(`sale_${orderId}`);
   try {
-    await ref.create(doc);
+    // Not for an order refunded in the meantime: that voided the sale, and this must not bring it back.
+    const refunded = await db.runTransaction(async (tx) => {
+      if ((await tx.get(db.collection(Collections.orders).doc(orderId))).get("refundedAt")) return true;
+      tx.create(ref, doc);
+      return false;
+    });
+    if (refunded) return { eventId: ref.id, created: false };
   } catch (error) {
     if ((error as { code?: number }).code !== 6) throw error;
     return { eventId: ref.id, created: false };
   }
   return { eventId: transferId(artworkId, ref.id), created: true };
+}
+
+/**
+ * A sale refunded before the courier collected the piece: title never passed. The sale's event stays
+ * on the public record, marked cancelled (which takes it out of the current-owner projection), and
+ * anything the buyer had started with the piece is closed. Reads now and returns the writes, for the
+ * caller's transaction. Null when the buyer has already passed title on: a person has to untangle that.
+ */
+export async function planSaleVoidInTx(
+  db: Firestore,
+  tx: Transaction,
+  { artworkId, orderId, buyerId }: { artworkId: string; orderId: string; buyerId: string },
+): Promise<(() => void) | null> {
+  const events = (await tx.get(db.collection(artworkOwnershipEventsCol(artworkId)))).docs.map((d) => ({ ...(d.data() as OwnershipEventDoc), ref: d.ref }));
+  const sale = events.find((e) => e.orderId === orderId);
+  if (!sale) return () => {};
+  const theirs = events.filter((e) => e.fromUserId === buyerId && e.initiatedAt.toMillis() >= sale.initiatedAt.toMillis());
+  if (theirs.some((e) => e.kind === "ownership" && e.status === "accepted")) return null;
+  return () => {
+    // The one move out of "accepted": transferStateMachine has none, because only a refund undoes a transfer.
+    const cancelled = { status: "cancelled", cancelledAt: serverNow() };
+    tx.update(sale.ref, cancelled);
+    for (const e of theirs) {
+      if (e.status === "pending" || e.status === "awaiting_payment") tx.update(e.ref, cancelled);
+      else if (e.kind === "display" && e.status === "accepted" && !e.displayEndedAt) tx.update(e.ref, { displayEndedAt: serverNow() });
+    }
+  };
 }
 
 // --- Manual transfers -----------------------------------------------------------

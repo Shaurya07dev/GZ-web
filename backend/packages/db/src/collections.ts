@@ -1501,6 +1501,8 @@ export interface ArtistSaleDoc {
   orderId: string | null;
   holdingId: string | null;
   soldAt: FirebaseFirestore.Timestamp;
+  /** Set when the order was refunded: the ledger entries are reversed and the sale no longer counts. */
+  refundedAt?: FirebaseFirestore.Timestamp | null;
 }
 
 export interface AggregatorSaleDoc {
@@ -1821,12 +1823,17 @@ export interface OrphanPaymentDoc {
   resolvedBy: string | null;
 }
 
-/** reconciliation_flags/coupon_{orderId}: the buyer paid the discounted price, but the redemption was never recorded. */
+/**
+ * Something a person has to look at.
+ * coupon_{orderId}: the buyer paid the discounted price, but the redemption was never recorded.
+ * refund_{orderId}: the order was refunded and the sale reversed, but the piece was not relisted.
+ */
 export interface ReconciliationFlagDoc {
-  kind: "coupon_redeem_failed";
+  kind: "coupon_redeem_failed" | "refund_not_relisted";
   orderId: string;
-  couponCode: string;
-  discountPaise: number;
+  couponCode?: string;
+  discountPaise?: number;
+  /** What went wrong, or why it was left alone. */
   error: string;
   createdAt: FirebaseFirestore.Timestamp;
 }

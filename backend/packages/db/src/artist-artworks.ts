@@ -8,7 +8,7 @@ import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { hasApprovedGst } from "./profiles.ts";
 import { artistSalesSoFar } from "./artist-sales.ts";
-import { artistSettlementOf, artworkStateMachine, editWindowExpiresAt, externalSalePenaltyOf, tdsAppliesOnSale, type ArtistSettlement, type ArtworkStatus, type PricingRates } from "@galleryzone/domain";
+import { artistSettlementOf, artworkStateMachine, IllegalTransitionError, editWindowExpiresAt, externalSalePenaltyOf, tdsAppliesOnSale, type ArtistSettlement, type ArtworkStatus, type PricingRates } from "@galleryzone/domain";
 import { Collections, normalizeRarity, artworkPricingCol, artworkStatusEventsCol, type ArtworkDoc, type ArtworkPhysical, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type ExternalSalePenaltyDoc, type ListingType } from "./collections.ts";
 import { listArtworkImages, type ArtworkImage } from "./artwork-images.ts";
 import { getPublicArtwork, type PublicArtworkView } from "./public-artworks.ts";
@@ -368,7 +368,8 @@ async function resolveStatusHistory(
 
 export async function approveArtwork(db: Firestore, artworkId: string, adminId: string): Promise<void> {
   const current = await latestStatusOf(db, artworkId);
-  artworkStateMachine.assertTransition(current, "marketplace");
+  // The table also allows other states back to "marketplace" (a refund, a gallery return); approval is not one of those.
+  if (current !== "pending_approval") throw new IllegalTransitionError("Artwork", current, "marketplace");
   // The rank is the platform's call and is compulsory: nothing goes live without one.
   const doc = (await db.collection(Collections.artworks).doc(artworkId).get()).data() as ArtworkDoc | undefined;
   if (!normalizeRarity(doc?.rarityType)) throw new ArtistArtworkError("Rank the artwork (Rare, Unique, Original or Standard) before approving it");
