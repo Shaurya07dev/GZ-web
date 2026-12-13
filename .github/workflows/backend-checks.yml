@@ -52,7 +52,8 @@ jobs:
       - run: npm run check
 
   emulator-tests:
-    # Firestore-emulator tests (`npm run test:emulator`, added by GZ-001).
+    # Firestore-emulator tests (`npm run test:emulator`, BH-11). firebase-tools
+    # needs Java 21 or newer for the emulator.
     # hashFiles() is not allowed in a job-level `if`, so each step is gated
     # on the emulator harness existing; until GZ-001 merges, this job only
     # prints a notice and passes.
@@ -69,7 +70,7 @@ jobs:
         if: hashFiles('backend/packages/db/src/testing/emulator.ts') != ''
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
       - uses: actions/setup-node@v4
         if: hashFiles('backend/packages/db/src/testing/emulator.ts') != ''
         with:
