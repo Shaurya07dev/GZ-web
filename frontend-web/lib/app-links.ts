@@ -6,7 +6,7 @@
 // configured the files are served EMPTY (valid, and verifying nothing), never with a guess.
 //
 // Configure on the web host (Vercel project env), all server-side:
-//   ANDROID_APP_PACKAGE                 default in.galleryzone.app
+//   ANDROID_APP_PACKAGE                 default com.galleryzone.app
 //   ANDROID_APP_SHA256_FINGERPRINTS     comma-separated SHA-256 cert fingerprints of the signing key(s)
 //   IOS_APP_ID                          "<TeamID>.<bundle id>", e.g. ABCDE12345.in.galleryzone.galleryZone
 //
@@ -14,7 +14,10 @@
 
 export const APP_LINK_PATHS = ["/verify/*"] as const;
 
-const DEFAULT_ANDROID_PACKAGE = "in.galleryzone.app";
+// Must equal the Android applicationId in mobile/android/app/build.gradle.kts,
+// or Android refuses to verify the link. (The iOS bundle id is separate:
+// in.galleryzone.app, set through IOS_APP_ID.)
+const DEFAULT_ANDROID_PACKAGE = "com.galleryzone.app";
 
 /** The part of the environment these files read, as plain values so the builders stay pure. */
 export interface AppLinkEnv {

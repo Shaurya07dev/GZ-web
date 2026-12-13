@@ -17,7 +17,7 @@ test('assetlinks.json names the app and its signing key', () => {
   expect(buildAssetLinks({ ANDROID_APP_SHA256_FINGERPRINTS: SHA })).toEqual([
     {
       relation: ['delegate_permission/common.handle_all_urls'],
-      target: { namespace: 'android_app', package_name: 'in.galleryzone.app', sha256_cert_fingerprints: [SHA] },
+      target: { namespace: 'android_app', package_name: 'com.galleryzone.app', sha256_cert_fingerprints: [SHA] },
     },
   ]);
   const custom = buildAssetLinks({ ANDROID_APP_PACKAGE: ' in.example.app ', ANDROID_APP_SHA256_FINGERPRINTS: SHA }) as { target: { package_name: string } }[];
