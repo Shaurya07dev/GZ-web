@@ -16,6 +16,7 @@ import '../providers/marketplace_providers.dart';
 import '../widgets/artist_avatar.dart';
 import '../widgets/artwork_card.dart';
 import '../widgets/artwork_qr.dart';
+import 'passport_topic_screen.dart';
 
 /// Port of `app/verify/[artworkId]` - the public page a physical tag or a
 /// printed QR code resolves to, for someone who may never have signed in.
@@ -151,7 +152,15 @@ class PassportBody extends ConsumerWidget {
             nfcLinked: nfcLinked,
             nfcLocked: nfcLocked,
           ),
-          const SizedBox(height: 20),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => context.push(PassportTopicsScreen.path),
+              icon: const Icon(LucideIcons.info, size: 14),
+              label: const Text('What is a passport? Learn more'),
+            ),
+          ),
+          const SizedBox(height: 8),
           // IntrinsicHeight: a list gives its children unbounded height, and a
           // row that stretches its cells to equal height needs a bound to stretch to.
           IntrinsicHeight(

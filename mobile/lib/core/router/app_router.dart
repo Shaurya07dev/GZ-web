@@ -67,6 +67,8 @@ import '../../features/marketplace/screens/artists_directory_screen.dart';
 import '../../features/marketplace/screens/artwork_detail_screen.dart';
 import '../../features/marketplace/screens/marketplace_screen.dart';
 import '../../features/marketplace/screens/passport_screen.dart';
+import '../../features/marketplace/screens/passport_topic_screen.dart';
+import '../../features/marketplace/data/passport_topics.dart';
 import '../../features/ownership/screens/transfer_accept_screen.dart';
 import '../../features/ownership/screens/transfer_pay_fee_screen.dart';
 import '../../features/splash/splash_screen.dart';
@@ -307,6 +309,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         GoRoute(
           path: '/legal/${spec.id}',
           builder: (context, state) => LegalDocumentScreen(spec: spec),
+        ),
+      GoRoute(
+        path: PassportTopicsScreen.path,
+        builder: (context, state) => const PassportTopicsScreen(),
+      ),
+      // One route per topic, as for the legal documents above.
+      for (final topic in passportTopics)
+        GoRoute(
+          path: PassportTopicScreen.routeFor(topic),
+          builder: (context, state) => PassportTopicScreen(topic: topic),
         ),
       // An ownership transfer link has to open for whoever is handed the
       // piece, account or not — same reasoning as the passport above.
