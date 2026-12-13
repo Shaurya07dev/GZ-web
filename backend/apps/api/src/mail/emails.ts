@@ -312,7 +312,7 @@ export class Emails {
    * starts the clock (and the mails) afresh. "nudge" is an admin chasing it by
    * hand, and is always sent.
    */
-  async nfcLockReminder(input: { artworkId: string; artistId: string; title: string; stage: "48h" | "7d" | "nudge"; linkedAt: Date | null }) {
+  async nfcLockReminder(input: { artworkId: string; artistId: string; title: string; stage: "48h" | "5d" | "7d" | "nudge"; linkedAt: Date | null }) {
     const artist = await this.user(input.artistId);
     if (!artist) return;
     const key = input.stage === "nudge" ? `nfc-lock-nudge/${input.artworkId}/${again()}` : `nfc-lock-reminder/${input.artworkId}/${input.stage}/${input.linkedAt?.getTime() ?? 0}`;

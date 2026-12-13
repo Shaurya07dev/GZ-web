@@ -490,6 +490,7 @@ export interface ArtworkNfcDoc {
   shipmentGateOverrideBy: string | null;
   /** Reminder emails to lock a linked-but-unlocked tag, so each goes out once per link (nfc-reminders.ts). */
   reminder48hAt?: FirebaseFirestore.Timestamp | null;
+  reminder5dAt?: FirebaseFirestore.Timestamp | null;
   reminder7dAt?: FirebaseFirestore.Timestamp | null;
 }
 

@@ -102,6 +102,7 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | Your piece was delivered | The piece is delivered | Live | `order-delivered-artist` |
 | The order was cancelled | The order is cancelled | Live | `order-cancelled-artist` |
 | Lock the NFC tag | A linked tag is still unlocked after 48 hours | Live | `nfc-reminder-48h` |
+| Your tag has been waiting five days | The tag is still unlocked after 5 days | Live | `nfc-reminder-5d` |
 | Your tag is still not locked | The tag is still unlocked after 7 days | Live | `nfc-reminder-7d` |
 | We're waiting on your NFC tag | An admin chases the tag by hand | Live | `nfc-nudge` |
 | A collector wants the printed certificate | A collector asks for the printed certificate | Live | `coa-requested` |

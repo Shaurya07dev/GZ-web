@@ -330,8 +330,11 @@ export function artworkDelisted(i: { title: string; reason?: string | undefined 
   };
 }
 
-/** A tag that was linked but never locked. 48 hours and 7 days after linking, or when an admin chases it by hand. */
-export function nfcLockReminder(i: { title: string; stage: "48h" | "7d" | "nudge"; linked: boolean }, c: Ctx): Content {
+/** A tag that was linked but never locked. 48 hours, 5 days and 7 days
+ *  after linking, or when an admin chases it by hand. (Client added the
+ *  5-day middle reminder 9 Dec 2026 to catch artists who missed the first
+ *  two before the piece ships.) */
+export function nfcLockReminder(i: { title: string; stage: "48h" | "5d" | "7d" | "nudge"; linked: boolean }, c: Ctx): Content {
   const cta = { label: "See my pieces", url: `${c.site}/dashboard/coa-nfc` };
   if (i.stage === "nudge") {
     return {
@@ -345,16 +348,23 @@ export function nfcLockReminder(i: { title: string; stage: "48h" | "7d" | "nudge
       },
     };
   }
-  const week = i.stage === "7d";
+  const since =
+    i.stage === "48h" ? "two days ago" : i.stage === "5d" ? "five days ago" : "a week ago";
+  const heading =
+    i.stage === "48h"
+      ? "One step left on your NFC tag"
+      : i.stage === "5d"
+        ? "Your tag has been waiting five days"
+        : "Your tag is still not locked";
   return {
     subject: `Lock the NFC tag on ${q(short(i.title))}`,
     category: "reminder",
     layout: {
       audience: "artist",
       preheader: "A linked tag that isn't locked can be rewritten, and the piece can't ship until it is.",
-      heading: week ? "Your tag is still not locked" : "One step left on your NFC tag",
+      heading,
       paragraphs: [
-        `The NFC tag on ${q(i.title)} was linked ${week ? "a week ago" : "two days ago"} but has not been locked. Until it is, anyone with a phone could rewrite the chip to point somewhere else.`,
+        `The NFC tag on ${q(i.title)} was linked ${since} but has not been locked. Until it is, anyone with a phone could rewrite the chip to point somewhere else.`,
         "Locking makes the chip read-only for good, and a piece can't be dispatched to a buyer or a gallery until it's done. Open the GalleryZone app, choose the piece and tap the chip once more.",
       ],
       cta,
@@ -1336,6 +1346,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "order-delivered-artist", who: "Artist", when: "The piece is delivered", make: (c) => orderStatusArtist({ orderId: "ord_8f3k2", title: T, status: "delivered" }, c) },
   { id: "order-cancelled-artist", who: "Artist", when: "The order is cancelled", make: (c) => orderStatusArtist({ orderId: "ord_8f3k2", title: T, status: "cancelled" }, c) },
   { id: "nfc-reminder-48h", who: "Artist", when: "A linked tag is still unlocked after 48 hours", make: (c) => nfcLockReminder({ title: T, stage: "48h", linked: true }, c) },
+  { id: "nfc-reminder-5d", who: "Artist", when: "…and after 5 days", make: (c) => nfcLockReminder({ title: T, stage: "5d", linked: true }, c) },
   { id: "nfc-reminder-7d", who: "Artist", when: "…and after 7 days", make: (c) => nfcLockReminder({ title: T, stage: "7d", linked: true }, c) },
   { id: "nfc-nudge", who: "Artist", when: "An admin chases the tag by hand", make: (c) => nfcLockReminder({ title: T, stage: "nudge", linked: false }, c) },
   { id: "coa-requested", who: "Artist", when: "A collector asks for the printed certificate", make: (c) => physicalCoaRequested({ title: T, requestedByName: "Priya Sharma" }, c) },

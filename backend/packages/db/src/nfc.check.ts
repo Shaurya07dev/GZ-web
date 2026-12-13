@@ -442,21 +442,40 @@ const refusal = (code: string) => (e: unknown) => e instanceof NfcError && e.cod
   await assert.rejects(check("a1", UID, "link"), refusal("nfc_already_locked"));
 }
 
-// --- Lock reminders (§13): 48 hours, then 7 days, never two at once ---------------------
-
+// --- Lock reminders (§13): 48 hours, 5 days, 7 days ---------------------
+// Third stage added 9 Dec 2026. Each stage is independent now -- a sent48h
+// flag doesn't stop 5d or 7d firing. The sweep picks the LATEST overdue
+// unsent stage first so a down-for-a-week provider doesn't fire three
+// mails into the artist's inbox at once.
 {
   const linkedAt = new Date("2026-10-01T00:00:00Z");
   const after = (hours: number) => new Date(linkedAt.getTime() + hours * 3_600_000);
-  const stage = (hours: number, sent48h = false, sent7d = false) => reminderStageDue({ linkedAt, now: after(hours), sent48h, sent7d });
+  const stage = (hours: number, sent48h = false, sent5d = false, sent7d = false) =>
+    reminderStageDue({ linkedAt, now: after(hours), sent48h, sent5d, sent7d });
+
   assert.equal(stage(1), null);
   assert.equal(stage(47), null);
   assert.equal(stage(48), "48h");
   assert.equal(stage(100), "48h");
   assert.equal(stage(100, true), null, "already reminded at 48 hours");
+
+  // 5-day stage (120h). Independent of the 48h flag.
+  assert.equal(stage(119), "48h");
+  assert.equal(stage(120), "5d");
+  assert.equal(stage(120, true), "5d", "5d still fires once 48h was handled");
+  assert.equal(stage(120, true, true), null, "and clears once itself is marked");
+  assert.equal(stage(24 * 6), "5d", "between day 5 and day 7 the 5d mail is due");
+
+  // 7-day stage.
   assert.equal(stage(24 * 7), "7d");
-  assert.equal(stage(24 * 7, true), "7d", "the week mail is its own reminder");
-  assert.equal(stage(24 * 10, false, false), "7d", "overdue on both: only the week mail, not two at once");
-  assert.equal(stage(24 * 10, true, true), null);
+  assert.equal(stage(24 * 7, true, true), "7d", "the week mail is its own reminder");
+
+  // Three-stage backlog: sweep returns the latest overdue unsent one so
+  // the artist gets at most one mail per sweep iteration.
+  assert.equal(stage(24 * 10, false, false, false), "7d", "latest unsent wins");
+  assert.equal(stage(24 * 10, false, false, true), "5d", "fall back to the next-latest");
+  assert.equal(stage(24 * 10, false, true, true), "48h", "fall back again to the oldest");
+  assert.equal(stage(24 * 10, true, true, true), null);
 }
 
 console.log("packages/db/nfc.ts: link, replace, lock, unlink, one-chip-one-artwork, roles, shipment gate (order transit, gallery dispatch) and override all hold");
