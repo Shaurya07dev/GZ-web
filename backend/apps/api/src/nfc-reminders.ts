@@ -2,13 +2,13 @@
 // (NFC_IMPLEMENTATION.md §13): one mail at 48 hours, one at 7 days.
 //
 // A timer inside the API process, like HoldingExpirySweep, so there is nothing
-// extra to deploy: it runs at boot and then hourly. Two instances sweeping at
-// once are harmless — the mail's idempotency key carries the artwork, the stage
-// and the link time, so the provider drops the second one.
+// extra to deploy: it runs at boot and then hourly. A Firestore lease keeps two
+// instances from sweeping at once; the mail's idempotency key (artwork, stage
+// and link time) is the backstop.
 // Turn it off with NFC_REMINDER_SWEEP=false.
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
-import { dueNfcReminders, markNfcReminderSent, type Db } from "@galleryzone/db";
+import { dueNfcReminders, markNfcReminderSent, withLease, type Db } from "@galleryzone/db";
 import { DB } from "./db.module.ts";
 import { Emails } from "./mail/emails.ts";
 
@@ -42,20 +42,25 @@ export class NfcReminderSweep implements OnApplicationBootstrap, OnModuleDestroy
     if (this.running) return;
     this.running = true;
     try {
-      const due = await dueNfcReminders(this.db);
-      for (const d of due) {
-        try {
-          await this.emails.nfcLockReminder(d);
-          await markNfcReminderSent(this.db, d.artworkId, d.stage);
-        } catch (error) {
-          this.logger.error(`NFC lock reminder (${d.stage}) for ${d.artworkId} failed: ${String(error)}`);
-        }
-      }
-      if (due.length) this.logger.log(`sent ${due.length} NFC lock reminder(s)`);
+      // Skips the tick when another instance is sweeping.
+      await withLease(this.db, "nfc-reminder-sweep", 2 * EVERY_MS, () => this.tick());
     } catch (error) {
       this.logger.error(`NFC reminder sweep failed: ${String(error)}`);
     } finally {
       this.running = false;
     }
+  }
+
+  private async tick(): Promise<void> {
+    const due = await dueNfcReminders(this.db);
+    for (const d of due) {
+      try {
+        await this.emails.nfcLockReminder(d);
+        await markNfcReminderSent(this.db, d.artworkId, d.stage);
+      } catch (error) {
+        this.logger.error(`NFC lock reminder (${d.stage}) for ${d.artworkId} failed: ${String(error)}`);
+      }
+    }
+    if (due.length) this.logger.log(`sent ${due.length} NFC lock reminder(s)`);
   }
 }

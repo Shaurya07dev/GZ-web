@@ -20,7 +20,7 @@
 // 31 Oct but nothing fired them.
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
-import { findAbandonedCarts, type Db } from "@galleryzone/db";
+import { findAbandonedCarts, withLease, type Db } from "@galleryzone/db";
 import { DB } from "./db.module.ts";
 import { Emails } from "./mail/emails.ts";
 
@@ -57,32 +57,37 @@ export class AbandonedCartSweep implements OnApplicationBootstrap, OnModuleDestr
     if (this.running) return;
     this.running = true;
     try {
-      const due = await findAbandonedCarts(this.db, {
-        ageHours: AGE_HOURS,
-        maxAgeHours: MAX_AGE_HOURS,
-        limit: BATCH_LIMIT,
-      });
-      for (const cart of due) {
-        try {
-          // The mail needs the artwork title, which `AbandonedCart` doesn't
-          // carry — read it here so the cart helper stays dependency-free.
-          const artwork = await this.db.collection("artworks").doc(cart.firstEntry.artworkId).get();
-          const title = (artwork.data() as { title?: string } | undefined)?.title ?? "an artwork";
-          await this.emails.abandonedCart({
-            uid: cart.userId,
-            firstArtworkTitle: title,
-            extraCount: cart.extraCount,
-            cartEntryKey: cart.cartEntryKey,
-          });
-        } catch (error) {
-          this.logger.error(`abandoned-cart mail for ${cart.userId} failed: ${String(error)}`);
-        }
-      }
-      if (due.length) this.logger.log(`queued ${due.length} abandoned-cart reminder(s)`);
+      // Skips the tick when another instance is sweeping.
+      await withLease(this.db, "abandoned-cart-sweep", 2 * EVERY_MS, () => this.tick());
     } catch (error) {
       this.logger.error(`abandoned-cart sweep failed: ${String(error)}`);
     } finally {
       this.running = false;
     }
+  }
+
+  private async tick(): Promise<void> {
+    const due = await findAbandonedCarts(this.db, {
+      ageHours: AGE_HOURS,
+      maxAgeHours: MAX_AGE_HOURS,
+      limit: BATCH_LIMIT,
+    });
+    for (const cart of due) {
+      try {
+        // The mail needs the artwork title, which `AbandonedCart` doesn't
+        // carry — read it here so the cart helper stays dependency-free.
+        const artwork = await this.db.collection("artworks").doc(cart.firstEntry.artworkId).get();
+        const title = (artwork.data() as { title?: string } | undefined)?.title ?? "an artwork";
+        await this.emails.abandonedCart({
+          uid: cart.userId,
+          firstArtworkTitle: title,
+          extraCount: cart.extraCount,
+          cartEntryKey: cart.cartEntryKey,
+        });
+      } catch (error) {
+        this.logger.error(`abandoned-cart mail for ${cart.userId} failed: ${String(error)}`);
+      }
+    }
+    if (due.length) this.logger.log(`queued ${due.length} abandoned-cart reminder(s)`);
   }
 }
