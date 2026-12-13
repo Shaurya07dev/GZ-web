@@ -1238,28 +1238,34 @@ void main() {
       await expectLater(t.repo.verifyEmail(), throwsA(isA<Exception>()));
     });
 
-    test('asking to delete the account raises a support ticket - the API has no delete route', () async {
+    test('account deletion goes through the deletion API, not a support ticket', () async {
       final t = build();
-      t.api.json('POST /v1/support', {'id': 'tk-1'}, status: 201);
-      await t.repo.requestAccountDeletion();
-      final body = t.api.bodiesOf('POST /v1/support').single! as Map;
-      expect(body['subject'], 'Account deletion request');
-      expect(body['message'], contains('delete my data'));
+      t.api.json('GET /v1/account/deletion', {'status': 'pending'});
+      t.api.json('POST /v1/account/deletion', {'status': 'pending'}, status: 201);
+      t.api.json('DELETE /v1/account/deletion', {'status': 'none'});
+
+      expect(await t.repo.getAccountDeletionStatus(), AccountDeletionStatus.pending);
+      await t.repo.requestAccountDeletion('Moving away');
+      await t.repo.cancelAccountDeletion();
+
+      expect(t.api.bodiesOf('POST /v1/account/deletion').single, {'reason': 'Moving away'});
       expect(t.api.calls, [
-        'POST /v1/support',
+        'GET /v1/account/deletion',
+        'POST /v1/account/deletion',
+        'DELETE /v1/account/deletion',
       ], reason: 'nothing else is called, nothing is signed out here');
     });
 
     test('a deletion request that did not go through says so', () async {
       final t = build();
       t.api.problem(
-        'POST /v1/support',
-        500,
-        'internal_error',
-        'Something went wrong',
+        'POST /v1/account/deletion',
+        400,
+        'deletion_refused',
+        'A deletion request is already pending',
       );
       await expectLater(
-        t.repo.requestAccountDeletion(),
+        t.repo.requestAccountDeletion('Moving away'),
         throwsA(isA<ApiError>()),
       );
     });

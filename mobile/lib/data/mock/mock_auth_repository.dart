@@ -64,8 +64,28 @@ class MockAuthRepository implements AuthRepository {
   @override
   Future<void> signOut() async {}
 
+  // In memory only: the offline build has no admin to approve a request.
+  AccountDeletionStatus _deletion = AccountDeletionStatus.none;
+
   @override
-  Future<void> requestAccountDeletion() async {}
+  Future<AccountDeletionStatus> getAccountDeletionStatus() =>
+      mockDelay(() => _deletion);
+
+  @override
+  Future<void> requestAccountDeletion(String reason) {
+    if (_deletion == AccountDeletionStatus.pending) {
+      return mockError('A deletion request is already pending');
+    }
+    return mockDelay(() => _deletion = AccountDeletionStatus.pending);
+  }
+
+  @override
+  Future<void> cancelAccountDeletion() {
+    if (_deletion != AccountDeletionStatus.pending) {
+      return mockError('No pending deletion request to cancel');
+    }
+    return mockDelay(() => _deletion = AccountDeletionStatus.none);
+  }
 
   @override
   Future<CurrentUser?> resumeSession() async => null;

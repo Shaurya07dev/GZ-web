@@ -33,7 +33,7 @@ exemptions, but the Console answers must reflect the signed provider terms.
 | Photos | Yes | Artwork/profile/blog submission and app functionality | Optional/role-dependent | User-selected or captured images |
 | Files and documents | Yes | Certificates, signed agreements and provenance | Optional/role-dependent | Includes generated/requested COA and signature image |
 | Other user-generated content | Yes | Marketplace, blogs, support and operations | Optional | Artwork descriptions, blogs, condition reports, tickets |
-| Customer support | Yes | Support and account deletion | Optional | Ticket subject, message and status |
+| Customer support | Yes | Support and account deletion | Optional | Ticket subject, message and status; the reason given with a deletion request |
 | App interactions | Limited | App functionality and fraud/operations | Optional | Server-side order/NFC/verification actions; device-only saves/follows are not transmitted |
 | Crash logs / diagnostics | Limited | Security and diagnostics | Automatic for relevant server failures | No mobile Sentry SDK; NFC failure reports and server errors can reach Sentry |
 

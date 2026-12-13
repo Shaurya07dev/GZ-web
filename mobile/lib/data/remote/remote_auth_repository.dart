@@ -263,16 +263,19 @@ class RemoteAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<void> requestAccountDeletion() async {
-    await api.post(
-      '/v1/support',
-      body: {
-        'subject': 'Account deletion request',
-        'message':
-            'Please close my GalleryZone account and delete my data. Sent from the GalleryZone app. '
-            'I understand any wallet balance should be withdrawn first.',
-      },
-    );
+  Future<AccountDeletionStatus> getAccountDeletionStatus() async {
+    final body = await api.getMap('/v1/account/deletion');
+    return AccountDeletionStatus.values.byName(body['status'] as String);
+  }
+
+  @override
+  Future<void> requestAccountDeletion(String reason) async {
+    await api.post('/v1/account/deletion', body: {'reason': reason});
+  }
+
+  @override
+  Future<void> cancelAccountDeletion() async {
+    await api.delete('/v1/account/deletion');
   }
 
   @override

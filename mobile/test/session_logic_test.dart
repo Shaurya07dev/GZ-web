@@ -79,7 +79,14 @@ class _Auth implements AuthRepository {
   Future<void> signOut() async => signOuts++;
 
   @override
-  Future<void> requestAccountDeletion() async {}
+  Future<AccountDeletionStatus> getAccountDeletionStatus() async =>
+      AccountDeletionStatus.none;
+
+  @override
+  Future<void> requestAccountDeletion(String reason) async {}
+
+  @override
+  Future<void> cancelAccountDeletion() async {}
 
   @override
   Future<CurrentUser?> resumeSession() async => user;
