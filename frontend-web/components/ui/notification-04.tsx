@@ -1,9 +1,11 @@
 import React from "react";
+import Link from "next/link";
+import { Settings } from "lucide-react";
 import { RiCloseFill } from "react-icons/ri";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
 export interface NotificationSource {
@@ -35,6 +37,7 @@ export interface Notification4Props {
   groups?: NotificationGroup[];
   onDismiss?: () => void;
   onMarkAllRead?: () => void;
+  settingsHref?: string;
   className?: string;
 }
 
@@ -46,6 +49,7 @@ export default function Notification4({
   groups = defaultGroups,
   onDismiss,
   onMarkAllRead,
+  settingsHref,
   className,
 }: Notification4Props) {
   const unreadCount = groups.reduce(
@@ -80,6 +84,20 @@ export default function Notification4({
             <Button variant="ghost" size="sm" className="ml-auto rounded-full text-xs text-muted-foreground" onClick={onMarkAllRead}>
               Mark all read
             </Button>
+          )}
+          {settingsHref && (
+            <Link
+              href={settingsHref}
+              onClick={onDismiss}
+              aria-label="Notification settings"
+              className={cn(
+                buttonVariants({ variant: "ghost", size: "icon" }),
+                "rounded-full text-muted-foreground",
+                !onMarkAllRead && "ml-auto",
+              )}
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
           )}
           <Button
             variant="ghost"

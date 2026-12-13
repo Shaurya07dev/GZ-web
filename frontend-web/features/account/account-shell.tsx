@@ -274,6 +274,7 @@ const PAGE_TITLES: Record<string, string> = Object.fromEntries(
   ]),
 );
 PAGE_TITLES["/account"] = "Dashboard";
+PAGE_TITLES["/account/notifications"] = "Notifications";
 
 function Topbar() {
   const pathname = usePathname();

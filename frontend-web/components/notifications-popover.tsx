@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -52,6 +53,8 @@ export function NotificationsPopover() {
   const [reading, setReading] = useState<AppNotification | null>(null);
   const [readingOpen, setReadingOpen] = useState(false);
   const bell = useRef<HTMLButtonElement>(null);
+  // The bell only renders inside a role section (/account, /dashboard, ...), and each has its own settings page.
+  const section = usePathname().split("/")[1];
   const { data } = useNotifications();
   const markRead = useMarkNotificationRead();
   const markAllRead = useMarkAllNotificationsRead();
@@ -98,6 +101,7 @@ export function NotificationsPopover() {
           <Notification4
             groups={groups}
             countLabel={unread > 0 ? String(unread) : undefined}
+            settingsHref={`/${section}/notifications`}
             onDismiss={() => setOpen(false)}
             onMarkAllRead={unread > 0 ? () => markAllRead.mutate() : undefined}
           />
