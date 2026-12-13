@@ -86,8 +86,18 @@ test("a resumed order renews the buyer's own lapsed hold", async () => {
 test("two concurrent createOrder calls give one pending order", async () => {
   const { artworkId, alice } = await setup();
 
-  const [a, b] = await Promise.all([order(alice, artworkId), order(alice, artworkId)]);
+  const results = await Promise.allSettled([order(alice, artworkId), order(alice, artworkId)]);
 
-  assert.equal(a.orderId, b.orderId, "both taps land on the same order");
-  assert.deepEqual(await pendingOrdersFor(alice.uid, artworkId), [a.orderId], "exactly one pending order exists");
+  // The second tap may be told to try again (the emulator sometimes aborts a
+  // contended transaction). What it must never do is open a second order.
+  const opened = results.flatMap((r) => (r.status === "fulfilled" ? [r.value.orderId] : []));
+  assert.ok(opened.length >= 1, "at least one tap gets an order");
+  for (const r of results) {
+    if (r.status === "fulfilled") continue;
+    const contention = r.reason instanceof CheckoutError || r.reason?.code === 10 || r.reason?.code === 3;
+    assert.ok(contention, `unexpected failure: ${r.reason}`);
+  }
+  const pending = await pendingOrdersFor(alice.uid, artworkId);
+  assert.equal(pending.length, 1, "exactly one pending order exists");
+  assert.ok(opened.every((id) => id === pending[0]), "every successful tap lands on that order");
 });

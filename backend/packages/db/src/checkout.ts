@@ -27,6 +27,17 @@ import { DbError } from "./errors.ts";
 
 export class CheckoutError extends DbError {}
 
+/**
+ * The database gave up on a transaction because another one was racing it:
+ * ABORTED once the client's own retries run out, or (the emulator, under
+ * contention) INVALID_ARGUMENT "Transaction is invalid or closed", which the
+ * client does not retry. Nothing was written, so the caller can try again.
+ */
+function isContentionError(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: number; message?: string };
+  return code === 10 || (code === 3 && /transaction is invalid or closed/i.test(message ?? ""));
+}
+
 export interface CreateOrderInput {
   db: Firestore;
   customerId: string;
@@ -199,6 +210,10 @@ export async function createOrder({
     // order is not left behind without one).
     tx.create(db.collection(Collections.payments).doc(idempotencyKey), paymentDoc);
     return { orderId: orderRef.id, resumed: false };
+  }).catch((error: unknown) => {
+    // A double tap that loses the race gets a 409, not a 500.
+    if (isContentionError(error)) throw new CheckoutError("Your checkout is already being processed. Please try again.");
+    throw error;
   });
 
   if (resumed) {
