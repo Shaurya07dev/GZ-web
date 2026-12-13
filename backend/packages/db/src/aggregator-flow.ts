@@ -30,7 +30,8 @@ import { postArtistSale } from "./artist-sales.ts";
 import { redeemCouponTx, validateCoupon } from "./coupons.ts";
 import { postLedgerEntries } from "./ledger-repository.ts";
 import { getWalletBalance } from "./wallets.ts";
-import { Collections, artworkPricingCol, type AggregatorHoldingDoc, type AggregatorSaleDoc, type ArtworkDoc, type ArtworkPricingDoc } from "./collections.ts";
+import { artworkReservationRef, type ArtworkReservationDoc } from "./artwork-reservations.ts";
+import { Collections, artworkPricingCol, artworkStatusEventsCol, type AggregatorHoldingDoc, type AggregatorSaleDoc, type ArtworkDoc, type ArtworkPricingDoc } from "./collections.ts";
 import { appendArtworkStatus, latestStatusOf, refreshListing } from "./listing-projection.ts";
 import { artworkStateMachine } from "@galleryzone/domain";
 import { DbError } from "./errors.ts";
@@ -184,8 +185,19 @@ export async function reserveHolding({
   // without the Razorpay credit having landed, the balance check still
   // catches it — but the error message now reflects the current flow
   // rather than pointing at a non-existent "Add funds" button.
+  const holdRef = artworkReservationRef(db, artworkId);
+  const artworkRef = db.collection(Collections.artworks).doc(artworkId);
+  const statusEvents = db.collection(artworkStatusEventsCol(artworkId));
   await postLedgerEntries(db, {
     postings: async (tx) => {
+      // The same hold a buyer's checkout claims, and the status, read where the
+      // holding is written (BH-03).
+      const hold = (await tx.get(holdRef)).data() as ArtworkReservationDoc | undefined;
+      if (hold && hold.expiresAt.toMillis() > Date.now() && hold.customerId !== aggregatorId) {
+        throw new AggregatorFlowError("A collector is completing checkout for this piece. Try again in a few minutes.");
+      }
+      const latest = (await tx.get(statusEvents.orderBy("changedAt", "desc").limit(1))).docs[0];
+      if (latest?.get("status") !== "marketplace") throw new AggregatorFlowError("This artwork is no longer available to reserve");
       const { balancePaise } = await getWalletBalance(db, "aggregator_payable", aggregatorId, tx);
       if (balancePaise < advance.payable) {
         throw new AggregatorFlowError(
@@ -196,11 +208,15 @@ export async function reserveHolding({
     },
     idempotencyPrefix: `holding:${holdingRef.id}:hold`,
     relatedHoldingId: holdingRef.id,
-    alsoInTransaction: (tx) => tx.create(holdingRef, doc),
+    alsoInTransaction: (tx) => {
+      tx.create(holdingRef, doc);
+      artworkStateMachine.assertTransition("marketplace", "with_aggregator");
+      tx.create(statusEvents.doc(), { status: "with_aggregator", changedBy: aggregatorId, reason: `holding:${holdingRef.id}`, changedAt: FieldValue.serverTimestamp() });
+      tx.update(artworkRef, { "listing.status": "with_aggregator", "listing.onMarketplace": false, "listing.updatedAt": FieldValue.serverTimestamp() });
+      tx.delete(holdRef);
+    },
   });
 
-  artworkStateMachine.assertTransition("marketplace", "with_aggregator");
-  await appendArtworkStatus(db, artworkId, { status: "with_aggregator", changedBy: aggregatorId, reason: `holding:${holdingRef.id}` });
   await refreshListing(db, artworkId, rates);
 
   return {
