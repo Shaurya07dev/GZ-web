@@ -41,6 +41,7 @@ import { PassportController } from "./passport.controller.ts";
 import { OwnershipController } from "./ownership.controller.ts";
 import { MouController } from "./mou.controller.ts";
 import { ImagesController } from "./images.controller.ts";
+import { KycDocumentsController } from "./kyc-documents.controller.ts";
 import { Storage } from "./storage.ts";
 import { ListingBackfill } from "./listing-backfill.ts";
 import { HoldingExpirySweep } from "./holding-expiry.ts";
@@ -138,6 +139,7 @@ import { DbModule } from "./db.module.ts";
     OwnershipController,
     MouController,
     ImagesController,
+    KycDocumentsController,
     PaymentsController,
     VerificationController,
     ProfileController,

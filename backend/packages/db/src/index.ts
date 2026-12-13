@@ -75,3 +75,4 @@ export * from "./coupons.ts";
 export * from "./leases.ts";
 export * from "./ping.ts";
 export * from "./stale-orders.ts";
+export * from "./kyc-documents.ts";
