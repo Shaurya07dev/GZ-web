@@ -17,15 +17,41 @@ import {
   artworkStateMachine,
   type PricingRates, artistSettlementOf } from "@galleryzone/domain";
 import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
-import { getArtistSale, postArtistSale } from "./artist-sales.ts";
+import { getArtistSale, postArtistSaleInTx, reverseOrderSaleInTx } from "./artist-sales.ts";
 import { redeemCouponTx, releaseCouponRedemption } from "./coupons.ts";
-import { artworkReservationRef, claimReservationInTx, clearReservation } from "./artwork-reservations.ts";
-import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc } from "./collections.ts";
-import { appendArtworkStatus, latestStatusOf, refreshListing } from "./listing-projection.ts";
-import { recordSaleTransfer } from "./ownership.ts";
-import { DbError } from "./errors.ts";
+import { artworkReservationRef, claimReservationInTx, type ArtworkReservationDoc } from "./artwork-reservations.ts";
+import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkDoc, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc, type ReconciliationFlagDoc } from "./collections.ts";
+import { refreshListing } from "./listing-projection.ts";
+import { planSaleVoidInTx, recordSaleTransfer } from "./ownership.ts";
+import { recordOrphanPayment } from "./orphan-payments.ts";
+import { DbError, isContentionError } from "./errors.ts";
 
 export class CheckoutError extends DbError {}
+
+/**
+ * A payment arrived for a piece this order can no longer have. Nothing was
+ * posted; the order is "paid_conflict" and the money is owed back. The caller
+ * refunds it (BH-02).
+ */
+export class PaymentConflictError extends CheckoutError {
+  readonly orderId: string;
+  /** The captured payment to refund; null when no money was taken (simulated). */
+  readonly providerPaymentId: string | null;
+  readonly amountPaise: number;
+  /** Why, in words that also go to the buyer. */
+  readonly reason: string;
+  /** Set once the money is back, so nobody refunds twice. */
+  refunded: boolean;
+
+  constructor(input: { orderId: string; providerPaymentId: string | null; amountPaise: number; reason: string; refunded: boolean }) {
+    super("This artwork is no longer available, so your order was not completed. Any payment is refunded in full.");
+    this.orderId = input.orderId;
+    this.providerPaymentId = input.providerPaymentId;
+    this.amountPaise = input.amountPaise;
+    this.reason = input.reason;
+    this.refunded = input.refunded;
+  }
+}
 
 export interface CreateOrderInput {
   db: Firestore;
@@ -199,6 +225,10 @@ export async function createOrder({
     // order is not left behind without one).
     tx.create(db.collection(Collections.payments).doc(idempotencyKey), paymentDoc);
     return { orderId: orderRef.id, resumed: false };
+  }).catch((error: unknown) => {
+    // A double tap that loses the race gets a 409, not a 500.
+    if (isContentionError(error)) throw new CheckoutError("Your checkout is already being processed. Please try again.");
+    throw error;
   });
 
   if (resumed) {
@@ -359,17 +389,22 @@ export async function repricePendingOrder({
   }
 
   const gstPaise = gstIncludedIn(displayPrice, activeVersion.rates);
-  await orderRef.update({
-    displayPricePaise: checkout.displayPrice,
-    gstPaise,
-    deliveryChargePaise: checkout.deliveryCharge,
-    convenienceFeePaise: checkout.convenienceFee,
-    convenienceGstPaise: checkout.convenienceGst,
-    totalPaise: checkout.total,
-    rateConfigVersionId: activeVersion.id,
-    shippingQuote: effectiveQuote,
+  const changed = await db.runTransaction(async (tx) => {
+    // A payment may have settled the order since it was read: its numbers are final.
+    if (((await tx.get(orderRef)).data() as OrderDoc).status !== "pending") return false;
+    tx.update(orderRef, {
+      displayPricePaise: checkout.displayPrice,
+      gstPaise,
+      deliveryChargePaise: checkout.deliveryCharge,
+      convenienceFeePaise: checkout.convenienceFee,
+      convenienceGstPaise: checkout.convenienceGst,
+      totalPaise: checkout.total,
+      rateConfigVersionId: activeVersion.id,
+      shippingQuote: effectiveQuote,
+    });
+    return true;
   });
-  return { totalPaise: checkout.total, changed: true };
+  return { totalPaise: changed ? checkout.total : order.totalPaise, changed };
 }
 
 export interface PaymentCapture {
@@ -396,11 +431,19 @@ export interface PaymentConfirmation {
   artworkTitle: string;
   totalPaise: number;
   artistNetPaise: number;
+  /** A second, different payment captured for this already-settled order; recorded as an orphan payment. */
+  orphanedPaymentId?: string;
 }
 
+/**
+ * The side effects of a sale (mails, notifications). Runs after the commit, and
+ * only in the one call that settled the order.
+ */
+export type OnSettled = (sale: PaymentConfirmation) => void;
+
 /** Simulated capture — only reachable while PAYMENTS_MODE=simulated (orders.controller.ts gates it). */
-export function confirmSimulatedPayment(db: Firestore, orderId: string): Promise<PaymentConfirmation> {
-  return markOrderPaid(db, orderId, { method: "simulated", providerPaymentId: null });
+export function confirmSimulatedPayment(db: Firestore, orderId: string, onSettled?: OnSettled): Promise<PaymentConfirmation> {
+  return markOrderPaid(db, orderId, { method: "simulated", providerPaymentId: null }, onSettled);
 }
 
 /** Records the gateway's order id against our payment doc so a webhook can find the order. */
@@ -438,15 +481,13 @@ export async function providerPaymentIdForOrder(db: Firestore, orderId: string):
 }
 
 /**
- * Mark an order refunded. Admin-only. Called after Razorpay has confirmed
- * the refund so the record and reality agree. Stamps the refund id and
- * timestamp on the order doc; a parallel auditLog entry is written by the
- * controller so the "who/why" trail is kept with the entity, not inside
- * the order.
- *
- * The transition "paid|confirmed|packed → cancelled" is already in the
- * state machine; this helper stamps the refund metadata on top. Delivered
- * orders cannot be refunded here — the piece has shipped.
+ * Undo a sale once Razorpay has confirmed the refund. Admin-only; the "who/why"
+ * audit entry is the controller's. One transaction cancels the order and posts
+ * the mirror of the sale's ledger entries, so the artist never keeps money the
+ * buyer got back. If the courier never collected the parcel, the piece also goes
+ * back on the marketplace and the sale's ownership transfer is cancelled;
+ * otherwise a reconciliation flag says why it was left alone. Idempotent on the
+ * order: a second call moves nothing.
  */
 export async function markOrderRefunded(
   db: Firestore,
@@ -454,18 +495,86 @@ export async function markOrderRefunded(
   detail: { providerRefundId: string; reason: string },
 ): Promise<void> {
   const ref = db.collection(Collections.orders).doc(orderId);
-  const snap = await ref.get();
-  const order = snap.data() as OrderDoc | undefined;
-  await ref.update({
-    status: "cancelled",
-    refundedAt: FieldValue.serverTimestamp(),
-    providerRefundId: detail.providerRefundId,
-    refundReason: detail.reason.slice(0, 500),
+  const saleKey = `order:${orderId}`;
+  const { order, relisted } = await db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    if (!order) throw new CheckoutError(`No order ${orderId}`);
+    if (order.refundedAt) return { order, relisted: false };
+
+    const { artworkId, customerId } = order;
+    const artworkRef = db.collection(Collections.artworks).doc(artworkId);
+    const latest = (await tx.get(db.collection(artworkStatusEventsCol(artworkId)).orderBy("changedAt", "desc").limit(1))).docs[0]?.data() as
+      | ArtworkStatusEventDoc
+      | undefined;
+    const artwork = (await tx.get(artworkRef)).data() as ArtworkDoc | undefined;
+    const resales = await tx.get(db.collection(Collections.resaleListings).where("artworkId", "==", artworkId));
+    const voidTransfer = await planSaleVoidInTx(db, tx, { artworkId, orderId, buyerId: customerId });
+    // Past "pickup" the courier has the piece, whatever we have just paid back.
+    const collected =
+      order.status === "transit" ||
+      order.status === "delivered" ||
+      (order.shiprocketStage ?? "pickup") !== "pickup" ||
+      ["rto", "rto_delivered", "lost", "damaged"].includes(order.fulfilmentException ?? "");
+    const keptBecause = collected
+      ? "The courier already had the parcel."
+      : latest?.status !== "sold" || latest.reason !== saleKey
+        ? `The artwork was "${latest?.status ?? "draft"}", not sold by this order.`
+        : voidTransfer
+          ? null
+          : "The buyer had already transferred it to somebody else.";
+
+    // The last reads are in here; it and everything after it writes.
+    await reverseOrderSaleInTx(db, tx, orderId);
+    tx.update(ref, {
+      status: "cancelled",
+      refundedAt: FieldValue.serverTimestamp(),
+      providerRefundId: detail.providerRefundId,
+      refundReason: detail.reason.slice(0, 500),
+    });
+    tx.create(db.collection(orderStatusEventsCol(orderId)).doc(), { status: "cancelled", changedAt: FieldValue.serverTimestamp() });
+
+    if (keptBecause) {
+      const flag: ReconciliationFlagDoc = {
+        kind: "refund_not_relisted",
+        orderId,
+        error: keptBecause,
+        createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+      };
+      tx.set(db.collection(Collections.reconciliationFlags).doc(`refund_${orderId}`), flag);
+      return { order, relisted: false };
+    }
+
+    voidTransfer!();
+    artworkStateMachine.assertTransition("sold", "marketplace");
+    tx.create(db.collection(artworkStatusEventsCol(artworkId)).doc(), {
+      status: "marketplace",
+      changedBy: null,
+      reason: `refund:${saleKey}`,
+      changedAt: FieldValue.serverTimestamp(),
+    });
+    if (artwork) {
+      tx.update(artworkRef, {
+        "listing.status": "marketplace",
+        "listing.onMarketplace": artwork.listingType !== "aggregator_only",
+        "listing.updatedAt": FieldValue.serverTimestamp(),
+      });
+    }
+    for (const resale of resales.docs) {
+      if (resale.get("sellerId") === customerId && resale.get("status") === "active") tx.update(resale.ref, { status: "withdrawn" });
+    }
+    return { order, relisted: true };
   });
+
+  // The money is already back with the buyer, so a failed rebuild must not fail the refund.
+  if (relisted) {
+    await refreshListing(db, order.artworkId).catch((error: unknown) =>
+      console.error(JSON.stringify({ event: "orders.refund.refresh_listing_failed", orderId, error: String(error) })),
+    );
+  }
   // Give the coupon slot back so a capped code can be used again, and the
   // per-user cap decrements for the buyer. Idempotent on refId — a second
   // refund on an already-released order is a no-op.
-  if (order?.couponCode) {
+  if (order.couponCode) {
     try {
       await releaseCouponRedemption(db, { code: order.couponCode, refId: orderId });
     } catch (error) {
@@ -479,6 +588,52 @@ export async function markOrderRefunded(
       );
     }
   }
+}
+
+/** The shape of Razorpay.createRefund, passed in so this layer needs no gateway client. */
+export type RefundPayment = (input: {
+  providerPaymentId: string;
+  amountPaise: number;
+  receipt: string;
+  idempotencyKey: string;
+  notes: Record<string, string>;
+}) => Promise<{ id: string; status: string }>;
+
+/**
+ * Sends the money back for a payment that could not be settled, and records
+ * how that went. The idempotency key and an unchanging body make a second call
+ * (verify and the webhook together, or a webhook retry) return the same refund.
+ * Never throws for a gateway failure: the order reads "failed" and
+ * `conflict.refunded` stays false, so the webhook can ask to be retried.
+ */
+export async function refundPaymentConflict(db: Firestore, conflict: PaymentConflictError, createRefund: RefundPayment): Promise<void> {
+  if (conflict.refunded || !conflict.providerPaymentId) return;
+  const key = `refund-${conflict.orderId}`.slice(0, 40);
+  let refund: { id: string; status: string } | null = null;
+  try {
+    refund = await createRefund({
+      providerPaymentId: conflict.providerPaymentId,
+      amountPaise: conflict.amountPaise,
+      receipt: key,
+      idempotencyKey: key,
+      notes: { gzOrderId: conflict.orderId, reason: conflict.reason.slice(0, 200) },
+    });
+  } catch (error) {
+    console.error(JSON.stringify({ event: "payments.conflict_refund_failed", orderId: conflict.orderId, error: String(error) }));
+  }
+  const ref = db.collection(Collections.orders).doc(conflict.orderId);
+  await db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    // A refund already on record is never overwritten by a late failure.
+    if (!order || order.providerRefundId) return;
+    tx.update(
+      ref,
+      refund
+        ? { refundStatus: refund.status, providerRefundId: refund.id, refundedAt: FieldValue.serverTimestamp() }
+        : { refundStatus: "failed" },
+    );
+  });
+  conflict.refunded = refund !== null;
 }
 
 /**
@@ -500,23 +655,25 @@ export async function abandonPendingOrder(
   customerId: string,
 ): Promise<{ abandoned: boolean }> {
   const orderRef = db.collection(Collections.orders).doc(orderId);
-  const snap = await orderRef.get();
-  if (!snap.exists) return { abandoned: false };
-  const order = snap.data() as OrderDoc;
-  if (order.customerId !== customerId) return { abandoned: false };
-  if (order.status !== "pending") return { abandoned: false };
-
   // Mark it abandoned + put the artwork back in the customer's cart so the
   // buyer lands on their cart next time they open the app, not on a stale
-  // order they can't finish.
-  await orderRef.update({
-    status: "cancelled",
-    refundReason: "abandoned_at_payment",
+  // order they can't finish. One transaction, so a webhook settling at the
+  // same moment can't be overwritten with "cancelled".
+  const order = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(orderRef)).data() as OrderDoc | undefined;
+    if (!current || current.customerId !== customerId || current.status !== "pending") return null;
+    const holdRef = artworkReservationRef(db, current.artworkId);
+    const hold = (await tx.get(holdRef)).data() as ArtworkReservationDoc | undefined;
+    tx.update(orderRef, { status: "cancelled", refundReason: "abandoned_at_payment" });
+    tx.create(db.collection(orderStatusEventsCol(orderId)).doc(), { status: "cancelled", changedAt: FieldValue.serverTimestamp() });
+    // Release the hold so other collectors can checkout the same piece
+    // immediately, but only this buyer's own: theirs may have lapsed and
+    // somebody else be paying right now.
+    if (hold?.customerId === customerId) tx.delete(holdRef);
+    return current;
   });
-  await db.collection(orderStatusEventsCol(orderId)).add({
-    status: "cancelled",
-    changedAt: FieldValue.serverTimestamp(),
-  });
+  if (!order) return { abandoned: false };
+
   const cartRef = db.collection(Collections.carts).doc(customerId);
   const cartSnap = await cartRef.get();
   const existing = (cartSnap.data()?.artworkIds as string[] | undefined) ?? [];
@@ -529,11 +686,6 @@ export async function abandonPendingOrder(
       { merge: true },
     );
   }
-
-  // Release the reservation so other collectors can checkout the same
-  // piece immediately. Otherwise they'd have to wait out the 10-minute
-  // window even though this buyer has given up. Idempotent + silent.
-  await clearReservation(db, order.artworkId);
 
   return { abandoned: true };
 }
@@ -626,20 +778,15 @@ export async function sweepStalePendingOrders(
 }
 
 export async function markPaymentFailed(db: Firestore, orderId: string, detail: { providerPaymentId: string | null; rawWebhookPayload: unknown }): Promise<void> {
-  const snap = await db.collection(Collections.payments).where("orderId", "==", orderId).limit(1).get();
-  if (snap.empty) return;
-  const payment = snap.docs[0]!.data() as PaymentDoc;
-  // A failed attempt never overwrites a capture that already happened.
-  if (payment.status === "captured") return;
-  await snap.docs[0]!.ref.update({ status: "failed", providerPaymentId: detail.providerPaymentId, rawWebhookPayload: detail.rawWebhookPayload ?? null });
+  const query = db.collection(Collections.payments).where("orderId", "==", orderId).limit(1);
+  await db.runTransaction(async (tx) => {
+    const snap = (await tx.get(query)).docs[0];
+    // A failed attempt never overwrites a capture that already happened.
+    if (!snap || (snap.data() as PaymentDoc).status === "captured") return;
+    tx.update(snap.ref, { status: "failed", providerPaymentId: detail.providerPaymentId, rawWebhookPayload: detail.rawWebhookPayload ?? null });
+  });
 }
 
-/**
- * The one place an order becomes paid. Idempotent: a second call for an
- * already-paid order (webhook after checkout verification, or a retried
- * webhook) returns the same confirmation without posting anything twice —
- * the ledger's idempotencyPrefix and the state machine both guard it.
- */
 /**
  * What the sale settles on: the price snapshotted when the buyer's total was fixed. Reading the
  * live price instead let an artist raise it between order and payment and be paid the new figure
@@ -650,66 +797,225 @@ export function settlementPricingOf(order: Pick<OrderDoc, "artistId" | "artistPr
   return { ...live, artistId: order.artistId, artistPricePaise: order.artistPricePaise };
 }
 
-export async function markOrderPaid(db: Firestore, orderId: string, capture: PaymentCapture): Promise<PaymentConfirmation> {
+/** Order states that mean "this sale already settled". */
+const SETTLED: ReadonlySet<OrderDoc["status"]> = new Set(["paid", "confirmed", "packed", "transit", "delivered"]);
+
+/**
+ * Why this order can no longer have the piece, or null while it still can.
+ * Read inside the settlement transaction, so nobody can take the piece between
+ * this answer and the writes that follow it (BH-02).
+ */
+function conflictReasonFor(
+  orderId: string,
+  customerId: string,
+  latest: ArtworkStatusEventDoc | undefined,
+  hold: ArtworkReservationDoc | undefined,
+): string | null {
+  const status = latest?.status ?? "draft";
+  if (status === "sold") return latest?.reason === `order:${orderId}` ? null : "The artwork was sold to another collector before this payment arrived.";
+  if (status === "sold_externally") return "The artist sold the artwork elsewhere before this payment arrived.";
+  if (status === "with_aggregator") return "The artwork moved to a gallery before this payment arrived.";
+  if (status !== "marketplace" && status !== "reserved") return "The artwork is no longer on the marketplace.";
+  if (hold && hold.expiresAt.toMillis() > Date.now() && hold.customerId !== customerId) {
+    return "Another collector was completing checkout for the artwork.";
+  }
+  return null;
+}
+
+/** What Razorpay charged us, when the caller knows it (only the webhook does). */
+function gatewayFeesOf(capture: PaymentCapture): Record<string, number> {
+  const fees: Record<string, number> = {};
+  // `/verify` passes nothing. Writing undefined would nuke a value the webhook
+  // already recorded, so skip the field unless the caller supplied it.
+  if (capture.gatewayFeeActualPaise !== undefined && capture.gatewayFeeActualPaise !== null) {
+    fees.gatewayFeeActualPaise = capture.gatewayFeeActualPaise;
+  }
+  if (capture.gatewayFeeGstActualPaise !== undefined && capture.gatewayFeeGstActualPaise !== null) {
+    fees.gatewayFeeGstActualPaise = capture.gatewayFeeGstActualPaise;
+  }
+  return fees;
+}
+
+/**
+ * The one place an order becomes paid. One transaction checks the piece is
+ * still this order's to buy, posts the ledger, marks the order and payment,
+ * marks the artwork sold and drops the hold, so verify and the webhook can race
+ * and two buyers can pay, and there is still exactly one sale.
+ *
+ * Idempotent: a second call for a settled order returns the same confirmation
+ * and posts nothing. Throws PaymentConflictError, after committing
+ * "paid_conflict", when the money has to go back.
+ */
+export async function markOrderPaid(db: Firestore, orderId: string, capture: PaymentCapture, onSettled?: OnSettled): Promise<PaymentConfirmation> {
   const orderRef = db.collection(Collections.orders).doc(orderId);
   const orderSnap = await orderRef.get();
   if (!orderSnap.exists) throw new CheckoutError(`No order ${orderId}`);
   const order = orderSnap.data() as OrderDoc;
 
-  if (order.status === "paid" || order.status === "confirmed" || order.status === "packed" || order.status === "transit" || order.status === "delivered") {
-    // Already settled — idempotent re-entry (webhook arrived after verify).
-    return confirmationFor(db, orderId, order, null);
-  }
-  // Both pending AND cancelled are valid entry points. Cancelled means the
-  // client-driven /abandon ran faster than Razorpay's capture-webhook and
-  // marked the row cancelled while Razorpay had actually already captured
-  // the money (client incident 14 Nov 2026 pm). When the real webhook
-  // arrives, un-cancel and settle — the state machine's cancelled → paid
-  // transition only exists for this recovery path.
-  orderStateMachine.assertTransition(order.status, "paid");
-  if (order.status === "cancelled") {
-    // Clear the abandon marker so the record doesn't keep claiming it was
-    // cancelled. The subsequent paid status event is appended below, so
-    // the history reads: ... → cancelled (abandoned_at_payment) → paid.
-    await orderRef.update({
-      refundReason: null,
-    });
-    console.warn(
-      JSON.stringify({
-        event: "orders.paid.revived_from_cancelled",
-        orderId,
-        providerPaymentId: capture.providerPaymentId,
-      }),
-    );
-  }
-
+  // The price and rate version were frozen when the buyer's total was fixed, so
+  // they can be read outside the transaction.
   const pricingSnap = await db.collection(artworkPricingCol(order.artworkId)).doc("data").get();
   if (!pricingSnap.exists) throw new CheckoutError(`No artwork ${order.artworkId}`);
   const pricing = settlementPricingOf(order, pricingSnap.data() as ArtworkPricingDoc);
-
-  const rateStore = new FirestoreRateConfigStore(db);
-  const version = await rateStore.getActiveVersion(order.createdAt.toDate());
+  const version = await new FirestoreRateConfigStore(db).getActiveVersion(order.createdAt.toDate());
   if (!version) throw new CheckoutError("Order references a rate_config_version that is no longer resolvable");
-
   const couponDiscountPaise = order.couponDiscountPaise ?? 0;
-  // Atomically claim the coupon's slot BEFORE posting the sale, so a race
-  // past usageCap / perUserCap refuses this capture instead of over-
-  // redeeming. The redemption doc is keyed on orderId, making the claim
-  // idempotent on a replayed webhook. If the redemption already exists
-  // (e.g. a slow webhook retrying) we reuse the recorded discount — the
-  // sale is settling for exactly what the buyer saw.
-  if (order.couponCode) {
+  const saleKey = `order:${orderId}`;
+
+  const paymentQuery = db.collection(Collections.payments).where("orderId", "==", orderId).limit(1);
+  const artworkRef = db.collection(Collections.artworks).doc(order.artworkId);
+  const holdRef = artworkReservationRef(db, order.artworkId);
+  const latestStatusQuery = db.collection(artworkStatusEventsCol(order.artworkId)).orderBy("changedAt", "desc").limit(1);
+
+  const outcome = await db.runTransaction(async (tx) => {
+    const current = (await tx.get(orderRef)).data() as OrderDoc;
+    const paymentSnap = (await tx.get(paymentQuery)).docs[0];
+    const payment = paymentSnap?.data() as PaymentDoc | undefined;
+    // Money captured twice for one order (two payment sheets, both paid). The
+    // first is the one on record; the second has nothing to settle.
+    const otherPaymentId =
+      payment?.status === "captured" && payment.providerPaymentId && capture.providerPaymentId && payment.providerPaymentId !== capture.providerPaymentId
+        ? capture.providerPaymentId
+        : null;
+    const captured = {
+      status: "captured" as const,
+      method: capture.method,
+      providerPaymentId: capture.providerPaymentId,
+      rawWebhookPayload: capture.rawWebhookPayload ?? null,
+      ...gatewayFeesOf(capture),
+    };
+    const conflict = (reason: string, refunded: boolean) => ({
+      kind: "conflict" as const,
+      otherPaymentId,
+      error: new PaymentConflictError({
+        orderId,
+        providerPaymentId: payment?.providerPaymentId ?? capture.providerPaymentId,
+        amountPaise: current.totalPaise,
+        reason,
+        refunded,
+      }),
+    });
+
+    if (SETTLED.has(current.status)) {
+      // The webhook usually lands after /verify settled: it alone knows the fee.
+      const fees = gatewayFeesOf(capture);
+      if (paymentSnap && !otherPaymentId && Object.keys(fees).length > 0) tx.update(paymentSnap.ref, fees);
+      return { kind: "already" as const, status: current.status, otherPaymentId };
+    }
+    if (current.status === "paid_conflict") return conflict(current.conflictReason ?? "", Boolean(current.providerRefundId));
+    // An admin refunded this order: a replayed capture never brings it back.
+    if (current.refundedAt) return conflict("This order was refunded.", true);
+    // Both pending and cancelled get here. Cancelled means /abandon ran faster
+    // than Razorpay's capture (client incident 14 Nov 2026 pm): the money is
+    // real, so the order is revived if the piece is still free, else refunded.
+    orderStateMachine.assertTransition(current.status, "paid");
+
+    const latest = (await tx.get(latestStatusQuery)).docs[0]?.data() as ArtworkStatusEventDoc | undefined;
+    // Read the artwork so that two settlements for one piece always collide.
+    const artworkExists = (await tx.get(artworkRef)).exists;
+    const hold = (await tx.get(holdRef)).data() as ArtworkReservationDoc | undefined;
+
+    const reason = conflictReasonFor(orderId, current.customerId, latest, hold);
+    if (reason) {
+      tx.update(orderRef, {
+        status: "paid_conflict",
+        conflictReason: reason,
+        conflictAt: FieldValue.serverTimestamp(),
+        refundStatus: capture.providerPaymentId ? "pending" : "not_required",
+        refundReason: null,
+      });
+      tx.create(db.collection(orderStatusEventsCol(orderId)).doc(), { status: "paid_conflict", changedAt: FieldValue.serverTimestamp() });
+      if (paymentSnap) tx.update(paymentSnap.ref, captured);
+      return conflict(reason, false);
+    }
+
+    // Orders half-settled by the old, non-atomic code already have their sale.
+    const salePosted = (await tx.get(db.collection(Collections.artistSales).doc(saleKey))).exists;
+    // TDS depends on what the artist has already sold this financial year, so it
+    // is decided in the same transaction that posts the ledger entries. This
+    // is the last read: everything after it writes.
+    const sale = salePosted
+      ? null
+      : await postArtistSaleInTx(db, tx, {
+          artistId: pricing.artistId,
+          artistPricePaise: pricing.artistPricePaise,
+          channel: "marketplace",
+          rates: version.rates,
+          saleKey,
+          orderId,
+          build: (tdsApplies) =>
+            marketplaceCheckoutPostings({
+              artistId: pricing.artistId,
+              artistPricePaise: pricing.artistPricePaise,
+              rates: version.rates,
+              tdsApplies,
+              couponDiscountPaise,
+            }),
+        });
+
+    tx.update(orderRef, { status: "paid", settledAt: FieldValue.serverTimestamp(), refundReason: null });
+    tx.create(db.collection(orderStatusEventsCol(orderId)).doc(), { status: "paid", changedAt: FieldValue.serverTimestamp() });
+    if (paymentSnap) tx.update(paymentSnap.ref, captured);
+    // A one-of-a-kind original can't be bought twice: it leaves the marketplace
+    // in the same commit that takes the money.
+    if (latest?.status !== "sold") {
+      artworkStateMachine.assertTransition(latest?.status ?? "draft", "sold");
+      tx.create(db.collection(artworkStatusEventsCol(order.artworkId)).doc(), {
+        status: "sold",
+        changedBy: null,
+        reason: saleKey,
+        changedAt: FieldValue.serverTimestamp(),
+      });
+      if (artworkExists) {
+        tx.update(artworkRef, { "listing.status": "sold", "listing.onMarketplace": false, "listing.updatedAt": FieldValue.serverTimestamp() });
+      }
+    }
+    tx.delete(holdRef);
+    return { kind: "settled" as const, transactionId: sale?.transactionId ?? null, revived: current.status === "cancelled", otherPaymentId };
+  });
+
+  if (outcome.otherPaymentId) {
+    await recordOrphanPayment(db, {
+      orderId,
+      customerId: order.customerId,
+      artworkId: order.artworkId,
+      providerOrderId: null,
+      providerPaymentId: outcome.otherPaymentId,
+      amountPaise: order.totalPaise,
+      method: capture.method,
+      rawPayload: capture.rawWebhookPayload ?? null,
+    });
+  }
+  if (outcome.kind === "conflict") throw outcome.error;
+
+  const confirmation = await confirmationFor(db, orderId, order, outcome.kind === "settled" ? outcome.transactionId : null);
+  if (outcome.kind === "settled") {
+    if (outcome.revived) {
+      console.warn(JSON.stringify({ event: "orders.paid.revived_from_cancelled", orderId, providerPaymentId: capture.providerPaymentId }));
+    }
+    // Before the follow-ups below: a retry would find the order settled and stay quiet.
+    onSettled?.(confirmation);
+  }
+
+  // Title passes on payment (user decision 2026-09-13; plan.md §3.2 said
+  // delivery). Both steps are idempotent and also run again for an order still
+  // at "paid", which repairs a settlement that died right after its commit.
+  if (outcome.kind === "settled" || outcome.status === "paid") {
+    await recordSaleTransfer(db, { artworkId: order.artworkId, orderId, buyerId: order.customerId });
+    // Rebuild the listing projection, or the piece stays advertised as for-sale
+    // on the public marketplace after it has been bought (two sold pieces sat
+    // there for 25 hours before this was found).
+    await refreshListing(db, order.artworkId, version.rates);
+  }
+
+  if (outcome.kind === "settled" && order.couponCode) {
     try {
       const { discountPaise } = await db.runTransaction(async (tx) =>
         redeemCouponTx(db, tx, {
           code: order.couponCode!,
           refId: orderId,
           subtotalPaise: order.displayPricePaise,
-          context: {
-            channel: "marketplace",
-            artistId: pricing.artistId,
-            userId: order.customerId,
-          },
+          context: { channel: "marketplace", artistId: pricing.artistId, userId: order.customerId },
         }),
       );
       if (discountPaise !== couponDiscountPaise) {
@@ -717,109 +1023,34 @@ export async function markOrderPaid(db: Firestore, orderId: string, capture: Pay
         // If the admin edited the coupon between order creation and capture,
         // honour the ORIGINAL stamp (the buyer saw that price) and log.
         console.warn(
-          JSON.stringify({
-            event: "coupon.discount_drift",
-            orderId,
-            code: order.couponCode,
-            stamped: couponDiscountPaise,
-            recomputed: discountPaise,
-          }),
+          JSON.stringify({ event: "coupon.discount_drift", orderId, code: order.couponCode, stamped: couponDiscountPaise, recomputed: discountPaise }),
         );
       }
     } catch (error) {
       // Cap-exceeded, status flipped to paused, or validity window closed
       // between order creation and capture. The customer already paid via
       // Razorpay for the discounted total; refusing here would strand the
-      // sale. Log loudly, honour the stamped discount anyway (so the
-      // settlement still makes sense), and leave reconciliation to admin.
-      console.error(
-        JSON.stringify({
-          event: "coupon.redeem.failed",
-          orderId,
-          code: order.couponCode,
-          error: String(error),
-        }),
-      );
+      // sale. Honour the stamped discount anyway (so the settlement still makes
+      // sense) and flag it, so an admin sees that the coupon's count is short.
+      console.error(JSON.stringify({ event: "coupon.redeem.failed", orderId, code: order.couponCode, error: String(error) }));
+      const flag: ReconciliationFlagDoc = {
+        kind: "coupon_redeem_failed",
+        orderId,
+        couponCode: order.couponCode,
+        discountPaise: couponDiscountPaise,
+        error: String(error),
+        createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+      };
+      // Never fail a settled sale over the note about it.
+      await db
+        .collection(Collections.reconciliationFlags)
+        .doc(`coupon_${orderId}`)
+        .set(flag)
+        .catch((flagError: unknown) => console.error(JSON.stringify({ event: "reconciliation_flag.write_failed", orderId, error: String(flagError) })));
     }
   }
 
-  // TDS depends on what the artist has already sold this financial year, so
-  // it is decided inside the same transaction that posts the ledger entries.
-  const { transactionId } = await postArtistSale(db, {
-    artistId: pricing.artistId,
-    artistPricePaise: pricing.artistPricePaise,
-    channel: "marketplace",
-    rates: version.rates,
-    saleKey: `order:${orderId}`,
-    orderId,
-    build: (tdsApplies) =>
-      marketplaceCheckoutPostings({
-        artistId: pricing.artistId,
-        artistPricePaise: pricing.artistPricePaise,
-        rates: version.rates,
-        tdsApplies,
-        couponDiscountPaise,
-      }),
-  });
-
-  await orderRef.update({ status: "paid" });
-  await db.collection(orderStatusEventsCol(orderId)).add({ status: "paid", changedAt: FieldValue.serverTimestamp() });
-
-  // Title passes on payment (user decision 2026-09-13; plan.md §3.2 said
-  // Clear the reservation now that the sale is settled — defensive, since
-  // the artwork is also about to flip to "sold" which hides it from the
-  // marketplace anyway. Idempotent; silent on a missing doc.
-  await clearReservation(db, order.artworkId);
-
-  // delivery). Idempotent on orderId. The artwork leaves the marketplace
-  // at the same moment — a one-of-a-kind original can't be bought twice.
-  await recordSaleTransfer(db, { artworkId: order.artworkId, orderId, buyerId: order.customerId });
-  const artworkStatus = await latestStatusOf(db, order.artworkId);
-  if (artworkStatus !== "sold") {
-    artworkStateMachine.assertTransition(artworkStatus, "sold");
-    await appendArtworkStatus(db, order.artworkId, { status: "sold", changedBy: null, reason: `order:${orderId}` });
-    // Rebuild the listing projection, or the piece stays advertised as
-    // for-sale on the public marketplace after it has been bought.
-    //
-    // Every other path that moves an artwork's status refreshes the
-    // projection; this one did not, and toPublicView() only rebuilds when the
-    // projection is MISSING (`artwork.listing ?? refreshListing(...)`) — a
-    // stale one is present, so it was served unchanged indefinitely. Two sold
-    // pieces sat on the marketplace for 25 hours before this was found.
-    //
-    // No money was ever at risk: createOrder() re-checks the artwork is for
-    // sale before anything is charged, so a second buyer is refused. What it
-    // cost was a marketplace that lied and a buyer who hits that refusal.
-    await refreshListing(db, order.artworkId, version.rates);
-  }
-  // The inner update() used to be left unawaited inside the .then(), so this
-  // function could return — and the "paid" email go out — before the payment
-  // doc was marked captured. A webhook arriving in that window would see a
-  // pending capture and could mark it failed.
-  const paymentSnap = await db.collection(Collections.payments).where("orderId", "==", orderId).limit(1).get();
-  if (!paymentSnap.empty) {
-    // `markOrderPaid` is called from both the browser-driven /verify path AND
-    // the Razorpay webhook. The actual fee and tax are only present on the
-    // webhook payload — `/verify` passes undefined. Writing undefined would
-    // nuke a previously-captured value, so skip the field unless the caller
-    // supplied it. The webhook that arrives seconds later fills it in.
-    const feeUpdate: Record<string, unknown> = {};
-    if (capture.gatewayFeeActualPaise !== undefined && capture.gatewayFeeActualPaise !== null) {
-      feeUpdate.gatewayFeeActualPaise = capture.gatewayFeeActualPaise;
-    }
-    if (capture.gatewayFeeGstActualPaise !== undefined && capture.gatewayFeeGstActualPaise !== null) {
-      feeUpdate.gatewayFeeGstActualPaise = capture.gatewayFeeGstActualPaise;
-    }
-    await paymentSnap.docs[0]!.ref.update({
-      status: "captured",
-      method: capture.method,
-      providerPaymentId: capture.providerPaymentId,
-      rawWebhookPayload: capture.rawWebhookPayload ?? null,
-      ...feeUpdate,
-    });
-  }
-
-  return confirmationFor(db, orderId, order, transactionId);
+  return outcome.otherPaymentId ? { ...confirmation, orphanedPaymentId: outcome.otherPaymentId } : confirmation;
 }
 
 async function confirmationFor(db: Firestore, orderId: string, order: OrderDoc, transactionId: string | null): Promise<PaymentConfirmation> {

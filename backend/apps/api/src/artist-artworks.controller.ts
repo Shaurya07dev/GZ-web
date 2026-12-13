@@ -8,6 +8,7 @@ import * as Sentry from "@sentry/node";
 import { z } from "zod";
 import {
   ArtistArtworkError,
+  ArtworkHeldError,
   ArtworkPhotosError,
   ArtworkWeightError,
   minPhotosMessage,
@@ -457,6 +458,8 @@ export class ArtistArtworksController {
       const artwork = await getArtistArtwork(this.db, req.authUser.uid, id, rates);
       return { ...result, artwork };
     } catch (error) {
+      // Left to HttpExceptionFilter, which answers a real 409 with code "conflict".
+      if (error instanceof ArtworkHeldError) throw error;
       if (error instanceof ArtistArtworkError) {
         if (error.message.startsWith("No artwork")) throw notFound();
         throw new BadRequestException({ type: "about:blank", title: error.message, status: 409, code: "conflict" });
@@ -521,6 +524,8 @@ export class ArtistArtworksController {
       if (error instanceof ArtworkPhotosError) {
         throw new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "photos_required" });
       }
+      // Left to HttpExceptionFilter, which answers a real 409 with code "conflict".
+      if (error instanceof ArtworkHeldError) throw error;
       if (error instanceof ArtworkWeightError) {
         throw new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "weight_missing" });
       }

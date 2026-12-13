@@ -89,6 +89,10 @@ export const Collections = {
   ledgerEntries: "ledgerEntries",
   settlements: "settlements",
   withdrawalRequests: "withdrawalRequests",
+  /** One doc per payout account. Every transaction that spends its balance reads and writes it, so two collide. */
+  withdrawalLocks: "withdrawalLocks",
+  /** The same, one per artwork, for starting a manual ownership transfer. */
+  ownershipTransferLocks: "ownershipTransferLocks",
   aggregatorHoldings: "aggregatorHoldings",
   aggregatorSales: "aggregatorSales",
   gallerySpaces: "gallerySpaces",
@@ -116,6 +120,8 @@ export const Collections = {
    *  reinstate. Written from the webhook catch path so an operator
    *  sees these on the admin page rather than digging through logs. */
   orphanPayments: "orphanPayments",
+  /** Money-side bookkeeping that failed after a sale and needs a person to square it (BH-19). */
+  reconciliationFlags: "reconciliation_flags",
   artistConnections: "artistConnections",
   affiliateProducts: "affiliateProducts",
   blogs: "blogs",
@@ -717,6 +723,15 @@ export interface OrderDoc {
   refundedAt?: FirebaseFirestore.Timestamp | null;
   providerRefundId?: string | null;
   refundReason?: string | null;
+  /** When the sale settled: set once, in the same transaction that posts the ledger. */
+  settledAt?: FirebaseFirestore.Timestamp | null;
+  /** Why a captured payment was not settled (status "paid_conflict"), in words the buyer can read. */
+  conflictReason?: string | null;
+  conflictAt?: FirebaseFirestore.Timestamp | null;
+  /** How the automatic refund of a conflicted payment stands: Razorpay's own status, "pending"
+   *  until we have asked, "failed" when our call failed (a person must refund it), or
+   *  "not_required" when no money was captured. The refund id is in providerRefundId. */
+  refundStatus?: string | null;
   /** Live Shiprocket stage for the artist → buyer leg. Null until
    *  bookOutboundOrderShipment has booked the shipment. The webhook
    *  advances it (pickup → in_transit → out_for_delivery → delivered)
@@ -1486,6 +1501,8 @@ export interface ArtistSaleDoc {
   orderId: string | null;
   holdingId: string | null;
   soldAt: FirebaseFirestore.Timestamp;
+  /** Set when the order was refunded: the ledger entries are reversed and the sale no longer counts. */
+  refundedAt?: FirebaseFirestore.Timestamp | null;
 }
 
 export interface AggregatorSaleDoc {
@@ -1809,6 +1826,21 @@ export interface OrphanPaymentDoc {
   detectedAt: FirebaseFirestore.Timestamp;
   resolvedAt: FirebaseFirestore.Timestamp | null;
   resolvedBy: string | null;
+}
+
+/**
+ * Something a person has to look at.
+ * coupon_{orderId}: the buyer paid the discounted price, but the redemption was never recorded.
+ * refund_{orderId}: the order was refunded and the sale reversed, but the piece was not relisted.
+ */
+export interface ReconciliationFlagDoc {
+  kind: "coupon_redeem_failed" | "refund_not_relisted";
+  orderId: string;
+  couponCode?: string;
+  discountPaise?: number;
+  /** What went wrong, or why it was left alone. */
+  error: string;
+  createdAt: FirebaseFirestore.Timestamp;
 }
 
 export type BugReportCategory =

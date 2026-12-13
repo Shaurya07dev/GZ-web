@@ -947,17 +947,19 @@ export function holdingReservedAdmin(
  *  sheet fast and /abandon raced the webhook. Admin sees this and
  *  decides: refund via Razorpay dashboard, or reinstate the order. */
 export function orphanPaymentAdmin(
-  i: { orderId: string; customerId: string | null; artworkId: string | null; amountPaise: number; providerPaymentId: string | null },
+  i: { orderId: string; customerId: string | null; artworkId: string | null; amountPaise: number; providerPaymentId: string | null; secondPayment?: boolean },
   c: Ctx,
 ): Content {
   return {
-    subject: `Orphan payment: ${inr(i.amountPaise)} captured on a cancelled order`,
+    subject: `Orphan payment: ${inr(i.amountPaise)} captured ${i.secondPayment ? "twice for one order" : "on a cancelled order"}`,
     category: "transactional",
     layout: {
       audience: "admin",
-      heading: "Razorpay captured money for a cancelled order",
+      heading: i.secondPayment ? "Razorpay captured a second payment" : "Razorpay captured money for a cancelled order",
       paragraphs: [
-        rich`${strong(inr(i.amountPaise))} landed in Razorpay for order ${strong(i.orderId)}, but the order was already cancelled when the webhook arrived. Buyer's money is sitting unmatched -- refund it via the Razorpay dashboard, or reinstate the order if the piece is still available and the buyer still wants it.`,
+        i.secondPayment
+          ? rich`A second payment of ${strong(inr(i.amountPaise))} was captured for order ${strong(i.orderId)}, which was already settled by the first. The buyer has paid twice -- refund this payment from the Razorpay dashboard.`
+          : rich`${strong(inr(i.amountPaise))} landed in Razorpay for order ${strong(i.orderId)}, but the order was already cancelled when the webhook arrived. Buyer's money is sitting unmatched -- refund it via the Razorpay dashboard, or reinstate the order if the piece is still available and the buyer still wants it.`,
       ],
       details: [
         ["Order", i.orderId],
@@ -969,6 +971,66 @@ export function orphanPaymentAdmin(
       cta: { label: "Open orphan payments", url: `${c.site}/admin/orphan-payments` },
       footnote:
         "This gets written as an orphanPayments row so it can't be missed. If the same payment id arrives twice (webhook retry), only one row is created.",
+    },
+  };
+}
+
+export function newSaleAdmin(i: { orderId: string; title: string; totalPaise: number }, c: Ctx): Content {
+  return {
+    subject: `New sale: ${inr(i.totalPaise)} for ${q(short(i.title, 40))}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "A piece has sold",
+      paragraphs: [rich`${q(i.title)} has been sold and paid for. Keep an eye on it until it is dispatched.`],
+      details: [["Order", i.orderId], ["Paid", inr(i.totalPaise)]],
+      cta: { label: "Open the order", url: `${c.site}/admin/orders/${i.orderId}` },
+    },
+  };
+}
+
+/** The buyer paid for a piece their order could no longer have (BH-02): say so, and that the money is coming back. */
+export function paidConflictBuyer(i: { orderId: string; title: string; amountPaise: number; reason: string }, c: Ctx): Content {
+  return {
+    subject: `Refund for ${q(short(i.title))}: it is no longer available`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "We couldn't complete your order",
+      paragraphs: [
+        rich`Your payment for ${q(i.title)} reached us, but the order could not be completed. ${i.reason}`,
+        "We are returning the full amount to the payment method you used. Banks usually take 5 to 7 working days to show it. If it has not arrived by then, write to us.",
+      ],
+      details: [["Order", i.orderId], ["Refund", inr(i.amountPaise)]],
+      cta: { label: "Browse other pieces", url: `${c.site}/marketplace` },
+    },
+  };
+}
+
+export function paidConflictAdmin(
+  i: { orderId: string; title: string; amountPaise: number; reason: string; refundStatus: string; providerRefundId: string | null },
+  c: Ctx,
+): Content {
+  const failed = i.refundStatus === "failed";
+  return {
+    subject: failed ? `Refund failed: ${inr(i.amountPaise)} on a paid conflict` : `Paid conflict: ${inr(i.amountPaise)} refunded automatically`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: failed ? "A refund needs doing by hand" : "A payment arrived too late",
+      paragraphs: [
+        rich`${strong(inr(i.amountPaise))} was paid for ${q(i.title)} on order ${strong(i.orderId)}, but the piece was no longer that order's to buy. ${i.reason}`,
+        failed
+          ? "The automatic refund failed. The buyer has paid and has nothing: refund it from the Razorpay dashboard."
+          : "No sale was recorded and the money has been sent back. Nothing else to do unless the refund shows as failed in Razorpay.",
+      ],
+      details: [
+        ["Order", i.orderId],
+        ["Amount", inr(i.amountPaise)],
+        ["Refund status", i.refundStatus],
+        ...(i.providerRefundId ? [["Razorpay refund id", i.providerRefundId] as [string, string]] : []),
+      ],
+      cta: { label: "Open the order", url: `${c.site}/admin/orders/${i.orderId}` },
     },
   };
 }
@@ -1416,6 +1478,9 @@ export const catalogue: CatalogueEntry[] = [
   { id: "holding-reserved-admin", who: "Admin", when: "An aggregator reserves a piece (every reservation)", make: (c) => holdingReservedAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", advancePaise: 390_000, deliveryPaise: 25_000, displayPricePaise: 8_190_000, paymentId: "pay_PHfZabc1234567", artworkId: "art_44", holdingId: "hld_FXnmm6" }, c) },
   { id: "holding-price-warning", who: "Admin", when: "A piece is reserved far above the offer", make: (c) => holdingPriceWarning({ title: T, aggregatorName: "Kala Ghar Gallery", sellingPricePaise: 3_000_000, offerPaise: 2_100_000, artworkId: "art_44" }, c) },
   { id: "orphan-payment-admin", who: "Admin", when: "Razorpay captures money for an already-cancelled order (buyer closed the sheet fast; /abandon raced the webhook)", make: (c) => orphanPaymentAdmin({ orderId: "ord_abc123", customerId: "cus_123", artworkId: "art_devine_ocean", amountPaise: 29_222, providerPaymentId: "pay_PhAbCd12345678" }, c) },
+  { id: "new-sale-admin", who: "Admin", when: "An artwork sells on the marketplace", make: (c) => newSaleAdmin({ orderId: "ord_8f3k2", title: T, totalPaise: 1_850_000 }, c) },
+  { id: "paid-conflict-buyer", who: "Collector", when: "They paid for a piece that had already gone; the money is refunded", make: (c) => paidConflictBuyer({ orderId: "ord_8f3k2", title: T, amountPaise: 1_850_000, reason: "The artwork was sold to another collector before this payment arrived." }, c) },
+  { id: "paid-conflict-admin", who: "Admin", when: "A payment arrives for a piece the order can no longer have (refunded, or the refund failed)", make: (c) => paidConflictAdmin({ orderId: "ord_8f3k2", title: T, amountPaise: 1_850_000, reason: "The artwork was sold to another collector before this payment arrived.", refundStatus: "failed", providerRefundId: null }, c) },
   { id: "holding-extension-requested", who: "Admin", when: "An aggregator asks for more time", make: (c) => holdingExtensionRequested({ title: T, aggregatorName: "Kala Ghar Gallery", until: D, assurance: "A collector has seen it twice and is deciding this week.", artworkId: "art_44" }, c) },
   { id: "holding-report-filed", who: "Admin", when: "An aggregator reports a problem with a piece", make: (c) => holdingReportFiledAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", issueType: "damaged_in_transit", description: "The frame corner arrived cracked." }, c) },
   { id: "refund-failed-admin", who: "Admin", when: "An automatic reservation refund fails", make: (c) => refundFailedAdmin({ intentId: "ri_77", aggregatorName: "Kala Ghar Gallery", amountPaise: 370_000, reason: "BAD_REQUEST_ERROR: payment is not captured" }, c) },

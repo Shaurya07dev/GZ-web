@@ -1,16 +1,16 @@
 // Withdrawal requests — Firestore version. requestWithdrawal() checks the
-// requester's actual ledger balance (summed live from ledgerEntries, same
-// sign-flip convention as the Postgres version — see the comment on
-// currentBalance() for why) before creating a request;
-// approveWithdrawal() posts the real withdrawalPayoutPostings through the
-// ledger repository.
+// requester's actual ledger balance (summed live from ledgerEntries, see
+// getWalletBalance) before creating a request; approveWithdrawal() posts the
+// real withdrawalPayoutPostings through the ledger repository. Both, and
+// rejectWithdrawal(), run as one transaction under the account's lock.
 
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { meetsMinWithdrawal, withdrawalPayoutPostings, withdrawalStateMachine, type PricingRates } from "@galleryzone/domain";
-import { postLedgerEntries } from "./ledger-repository.ts";
-import { Collections, type LedgerAccountDoc, type LedgerEntryDoc, type WithdrawalRequestDoc } from "./collections.ts";
-import { DbError } from "./errors.ts";
+import { postLedgerEntriesInTx } from "./ledger-repository.ts";
+import { Collections, type LedgerAccountDoc, type WithdrawalRequestDoc } from "./collections.ts";
+import { DbError, isContentionError } from "./errors.ts";
 import { hasApprovedKyc } from "./profiles.ts";
+import { getWalletBalance } from "./wallets.ts";
 
 export class WithdrawalError extends DbError {}
 
@@ -22,18 +22,25 @@ async function assertKycForPayout(db: Firestore, accountType: WithdrawableAccoun
   }
 }
 
-// Postings' sign convention (see packages/domain/settlement.ts) records a
-// LIABILITY recognition as a NEGATIVE amount on the owner's own account —
-// this function flips the sign so "balance" reads the way a human (and
-// every caller below) expects: positive = available to withdraw.
-async function currentBalance(db: Firestore, accountType: WithdrawableAccountType, ownerId: string): Promise<number> {
-  const accountSnap = await db.collection(Collections.ledgerAccounts).where("type", "==", accountType).where("ownerId", "==", ownerId).limit(1).get();
-  if (accountSnap.empty) return 0;
-  const accountId = accountSnap.docs[0]!.id;
-
-  const entriesSnap = await db.collection(Collections.ledgerEntries).where("accountId", "==", accountId).get();
-  const sum = entriesSnap.docs.reduce((total, doc) => total + (doc.data() as LedgerEntryDoc).amountPaise, 0);
-  return -sum || 0; // `|| 0` normalizes -0 the same way the Postgres version did
+/**
+ * Runs `work` as one transaction that owns the account's balance. A query can't
+ * lock a request or a ledger entry that doesn't exist yet, so without the lock
+ * doc two concurrent payouts each see the full balance. `work` does all its
+ * reads before its first write.
+ */
+function withPayoutLock<T>(db: Firestore, accountType: WithdrawableAccountType, userId: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
+  const lock = db.collection(Collections.withdrawalLocks).doc(`${accountType}_${userId}`);
+  return db
+    .runTransaction(async (tx) => {
+      await tx.get(lock);
+      const result = await work(tx);
+      tx.set(lock, { updatedAt: FieldValue.serverTimestamp() });
+      return result;
+    })
+    .catch((error: unknown) => {
+      if (isContentionError(error)) throw new WithdrawalError("Another payout on this account is being processed. Please try again.");
+      throw error;
+    });
 }
 
 /**
@@ -44,15 +51,9 @@ async function currentBalance(db: Firestore, accountType: WithdrawableAccountTyp
  * artist with a ₹10,000 balance could file five ₹10,000 requests and an
  * admin approving them all would drive the account ₹40,000 negative.
  */
-async function pendingRequested(db: Firestore, userId: string): Promise<number> {
-  const snap = await db.collection(Collections.withdrawalRequests).where("userId", "==", userId).where("status", "==", "pending").get();
+async function pendingRequested(db: Firestore, userId: string, tx: Transaction): Promise<number> {
+  const snap = await tx.get(db.collection(Collections.withdrawalRequests).where("userId", "==", userId).where("status", "==", "pending"));
   return snap.docs.reduce((total, doc) => total + (doc.data() as WithdrawalRequestDoc).amountPaise, 0);
-}
-
-/** Ledger balance minus anything already requested and not yet settled. */
-async function availableToWithdraw(db: Firestore, accountType: WithdrawableAccountType, userId: string): Promise<number> {
-  const [balance, pending] = await Promise.all([currentBalance(db, accountType, userId), pendingRequested(db, userId)]);
-  return balance - pending;
 }
 
 export async function requestWithdrawal({
@@ -72,10 +73,6 @@ export async function requestWithdrawal({
     throw new WithdrawalError(`Amount is below the minimum withdrawal (₹${rates.minWithdrawalPaise / 100})`);
   }
   await assertKycForPayout(db, accountType, userId);
-  const available = await availableToWithdraw(db, accountType, userId);
-  if (amountPaise > available) {
-    throw new WithdrawalError(`Requested amount (${amountPaise}) exceeds available balance (${available})`);
-  }
 
   const ref = db.collection(Collections.withdrawalRequests).doc();
   const doc: WithdrawalRequestDoc = {
@@ -85,7 +82,15 @@ export async function requestWithdrawal({
     requestedAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
     processedAt: null,
   };
-  await ref.set(doc);
+  await withPayoutLock(db, accountType, userId, async (tx) => {
+    const [{ balancePaise }, pending] = await Promise.all([getWalletBalance(db, accountType, userId, tx), pendingRequested(db, userId, tx)]);
+    // Ledger balance minus anything already requested and not yet settled.
+    const available = balancePaise - pending;
+    if (amountPaise > available) {
+      throw new WithdrawalError(`Requested amount (${amountPaise}) exceeds available balance (${available})`);
+    }
+    tx.create(ref, doc);
+  });
   return { withdrawalId: ref.id };
 }
 
@@ -112,32 +117,44 @@ export async function approveWithdrawal(db: Firestore, withdrawalId: string, acc
   const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
   const snap = await ref.get();
   if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
-  const request = snap.data() as WithdrawalRequestDoc;
-  withdrawalStateMachine.assertTransition(request.status, "completed");
+  const { userId } = snap.data() as WithdrawalRequestDoc;
   // Again here: this is where money leaves, and KYC can have been rejected since the request.
-  await assertKycForPayout(db, accountType, request.userId);
+  await assertKycForPayout(db, accountType, userId);
 
-  // Re-check at approval, not just at request time: the balance can have
-  // moved since (a reversal, an external-sale fee, another approval), and
-  // this is the point where real money leaves. Nothing else stops the
-  // ledger going negative.
-  const balance = await currentBalance(db, accountType, request.userId);
-  if (request.amountPaise > balance) {
-    throw new WithdrawalError(`Requested amount (${request.amountPaise}) exceeds available balance (${balance})`);
-  }
+  return withPayoutLock(db, accountType, userId, async (tx) => {
+    const request = (await tx.get(ref)).data() as WithdrawalRequestDoc;
+    withdrawalStateMachine.assertTransition(request.status, "completed");
 
-  const postings = withdrawalPayoutPostings({ accountType, ownerId: request.userId, amountPaise: request.amountPaise });
-  const { transactionId } = await postLedgerEntries(db, { postings, idempotencyPrefix: `withdrawal:${withdrawalId}` });
+    // Re-check at approval, not just at request time: the balance can have
+    // moved since (a reversal, an external-sale fee, another approval), and
+    // this is the point where real money leaves. Nothing else stops the
+    // ledger going negative.
+    const { balancePaise } = await getWalletBalance(db, accountType, userId, tx);
+    if (request.amountPaise > balancePaise) {
+      throw new WithdrawalError(`Requested amount (${request.amountPaise}) exceeds available balance (${balancePaise})`);
+    }
 
-  await ref.update({ status: "completed", processedAt: FieldValue.serverTimestamp(), processedBy: adminId ?? null });
-  return { transactionId };
+    const postings = withdrawalPayoutPostings({ accountType, ownerId: userId, amountPaise: request.amountPaise });
+    return postLedgerEntriesInTx(db, tx, {
+      postings,
+      idempotencyPrefix: `withdrawal:${withdrawalId}`,
+      alsoInTransaction: () => tx.update(ref, { status: "completed", processedAt: FieldValue.serverTimestamp(), processedBy: adminId ?? null }),
+    });
+  });
 }
 
 export async function rejectWithdrawal(db: Firestore, withdrawalId: string, adminId?: string): Promise<void> {
   const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
-  const request = snap.data() as WithdrawalRequestDoc;
-  withdrawalStateMachine.assertTransition(request.status, "rejected");
-  await ref.update({ status: "rejected", processedAt: FieldValue.serverTimestamp(), processedBy: adminId ?? null });
+  // In a transaction so it can't overwrite an approval that has just paid the money out.
+  await db
+    .runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
+      withdrawalStateMachine.assertTransition((snap.data() as WithdrawalRequestDoc).status, "rejected");
+      tx.update(ref, { status: "rejected", processedAt: FieldValue.serverTimestamp(), processedBy: adminId ?? null });
+    })
+    .catch((error: unknown) => {
+      if (isContentionError(error)) throw new WithdrawalError("This withdrawal is already being processed. Please try again.");
+      throw error;
+    });
 }

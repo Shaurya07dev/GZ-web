@@ -18,7 +18,7 @@
 import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { transferStateMachine, type TransferStatus } from "@galleryzone/domain";
 import { Collections, artworkOwnershipEventsCol, type ArtworkDoc, type OwnershipEventDoc, type SettlementDoc, type UserDoc } from "./collections.ts";
-import { DbError } from "./errors.ts";
+import { DbError, isContentionError } from "./errors.ts";
 import { latestStatusOf } from "./listing-projection.ts";
 
 export class OwnershipError extends DbError {}
@@ -89,8 +89,49 @@ export async function recordSaleTransfer(
     displayEndsAt: null,
     displayEndedAt: null,
   };
-  const ref = await db.collection(artworkOwnershipEventsCol(artworkId)).add(doc);
+  // The id comes from the order, so two settlements racing past the query
+  // above still write one event (6 = ALREADY_EXISTS).
+  const ref = db.collection(artworkOwnershipEventsCol(artworkId)).doc(`sale_${orderId}`);
+  try {
+    // Not for an order refunded in the meantime: that voided the sale, and this must not bring it back.
+    const refunded = await db.runTransaction(async (tx) => {
+      if ((await tx.get(db.collection(Collections.orders).doc(orderId))).get("refundedAt")) return true;
+      tx.create(ref, doc);
+      return false;
+    });
+    if (refunded) return { eventId: ref.id, created: false };
+  } catch (error) {
+    if ((error as { code?: number }).code !== 6) throw error;
+    return { eventId: ref.id, created: false };
+  }
   return { eventId: transferId(artworkId, ref.id), created: true };
+}
+
+/**
+ * A sale refunded before the courier collected the piece: title never passed. The sale's event stays
+ * on the public record, marked cancelled (which takes it out of the current-owner projection), and
+ * anything the buyer had started with the piece is closed. Reads now and returns the writes, for the
+ * caller's transaction. Null when the buyer has already passed title on: a person has to untangle that.
+ */
+export async function planSaleVoidInTx(
+  db: Firestore,
+  tx: Transaction,
+  { artworkId, orderId, buyerId }: { artworkId: string; orderId: string; buyerId: string },
+): Promise<(() => void) | null> {
+  const events = (await tx.get(db.collection(artworkOwnershipEventsCol(artworkId)))).docs.map((d) => ({ ...(d.data() as OwnershipEventDoc), ref: d.ref }));
+  const sale = events.find((e) => e.orderId === orderId);
+  if (!sale) return () => {};
+  const theirs = events.filter((e) => e.fromUserId === buyerId && e.initiatedAt.toMillis() >= sale.initiatedAt.toMillis());
+  if (theirs.some((e) => e.kind === "ownership" && e.status === "accepted")) return null;
+  return () => {
+    // The one move out of "accepted": transferStateMachine has none, because only a refund undoes a transfer.
+    const cancelled = { status: "cancelled", cancelledAt: serverNow() };
+    tx.update(sale.ref, cancelled);
+    for (const e of theirs) {
+      if (e.status === "pending" || e.status === "awaiting_payment") tx.update(e.ref, cancelled);
+      else if (e.kind === "display" && e.status === "accepted" && !e.displayEndedAt) tx.update(e.ref, { displayEndedAt: serverNow() });
+    }
+  };
 }
 
 // --- Manual transfers -----------------------------------------------------------
@@ -150,14 +191,6 @@ export async function initiateTransfer(db: Firestore, input: InitiateTransferInp
     throw new OwnershipConflictError("Take the artwork off sale (and back from any gallery) before transferring ownership");
   }
 
-  const events = await listOwnershipEvents(db, input.artworkId);
-  if (events.some((e) => e.status === "pending" || e.status === "awaiting_payment")) {
-    throw new OwnershipConflictError("A transfer is already in progress for this artwork");
-  }
-  if (input.kind === "ownership" && events.some((e) => e.kind === "display" && e.status === "accepted" && !e.displayEndedAt)) {
-    throw new OwnershipConflictError("End the current display period before transferring ownership");
-  }
-
   // Ownership transfers need a real giving price (drives the 5% fee) and
   // the invitee must already have a GalleryZone account on that email —
   // the owner pays the fee on confirmation, so finding out at that point
@@ -182,9 +215,6 @@ export async function initiateTransfer(db: Firestore, input: InitiateTransferInp
     }
     if (input.displayStartsAt && input.displayEndsAt.getTime() <= input.displayStartsAt.getTime()) {
       throw new OwnershipConflictError("The display end date must come after the start date");
-    }
-    if (events.some((e) => e.kind === "display" && e.status === "accepted" && !e.displayEndedAt)) {
-      throw new OwnershipConflictError("This artwork is already on display elsewhere");
     }
   }
 
@@ -213,7 +243,29 @@ export async function initiateTransfer(db: Firestore, input: InitiateTransferInp
     feePaidAt: null,
     royaltySettlementId: null,
   };
-  const ref = await db.collection(artworkOwnershipEventsCol(input.artworkId)).add(doc);
+  const events = db.collection(artworkOwnershipEventsCol(input.artworkId));
+  const lock = db.collection(Collections.ownershipTransferLocks).doc(input.artworkId);
+  const ref = events.doc();
+  await db
+    .runTransaction(async (tx) => {
+      // The lock makes two starts on one piece collide: neither query can see the other's unwritten event.
+      await tx.get(lock);
+      const existing = (await tx.get(events)).docs.map((d) => d.data() as OwnershipEventDoc);
+      if (existing.some((e) => e.status === "pending" || e.status === "awaiting_payment")) {
+        throw new OwnershipConflictError("A transfer is already in progress for this artwork");
+      }
+      if (existing.some((e) => e.kind === "display" && e.status === "accepted" && !e.displayEndedAt)) {
+        throw new OwnershipConflictError(
+          input.kind === "ownership" ? "End the current display period before transferring ownership" : "This artwork is already on display elsewhere",
+        );
+      }
+      tx.create(ref, doc);
+      tx.set(lock, { eventId: ref.id, updatedAt: FieldValue.serverTimestamp() });
+    })
+    .catch((error: unknown) => {
+      if (isContentionError(error)) throw new OwnershipConflictError("A transfer for this artwork is already being processed. Please try again.");
+      throw error;
+    });
   const saved = await ref.get();
   return { id: transferId(input.artworkId, ref.id), artworkId: input.artworkId, ...(saved.data() as OwnershipEventDoc) };
 }

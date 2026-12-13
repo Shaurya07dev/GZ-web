@@ -896,6 +896,7 @@ export class Emails {
     artworkId: string | null;
     amountPaise: number;
     providerPaymentId: string | null;
+    secondPayment?: boolean;
   }) {
     const admins = await this.admins();
     if (!admins.length) return;
@@ -910,9 +911,36 @@ export class Emails {
           artworkId: input.artworkId,
           amountPaise: input.amountPaise,
           providerPaymentId: input.providerPaymentId,
+          secondPayment: input.secondPayment ?? false,
         },
         this.ctx,
       ),
+    );
+  }
+
+  /** Every admin hears about a new sale (BH-13 item 3). */
+  async newSale(input: { orderId: string; title: string; totalPaise: number }) {
+    await this.deliver(`new-sale-admin/${input.orderId}`, await this.admins(), T.newSaleAdmin(input, this.ctx));
+  }
+
+  /**
+   * A paid order that could not be completed (BH-02). Reads the order, so it
+   * says how the refund actually went: the buyer hears once, the admins once
+   * per refund state (a failure, then the retry that succeeds).
+   */
+  async paidConflict(orderId: string) {
+    const order = await this.read<OrderDoc>(Collections.orders, orderId);
+    if (!order || order.status !== "paid_conflict") return;
+    const [buyer, artwork, admins] = await Promise.all([this.user(order.customerId), this.artwork(order.artworkId), this.admins()]);
+    const input = { orderId, title: artwork?.title ?? "your artwork", amountPaise: order.totalPaise, reason: order.conflictReason ?? "" };
+    if (buyer && order.refundStatus !== "not_required") {
+      await this.deliver(`paid-conflict/${orderId}`, buyer.email, T.paidConflictBuyer(input, this.ctx));
+    }
+    const refundStatus = order.refundStatus ?? "pending";
+    await this.deliver(
+      `paid-conflict-admin/${orderId}-${refundStatus}`,
+      admins,
+      T.paidConflictAdmin({ ...input, refundStatus, providerRefundId: order.providerRefundId ?? null }, this.ctx),
     );
   }
 

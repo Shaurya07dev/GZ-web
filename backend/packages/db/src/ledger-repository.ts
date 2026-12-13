@@ -69,34 +69,49 @@ export interface PostLedgerEntriesInput {
 
 export async function postLedgerEntries(db: Firestore, input: PostLedgerEntriesInput): Promise<{ transactionId: string }> {
   if (Array.isArray(input.postings)) assertBalanced(input.postings);
+  return db.runTransaction((tx) => postLedgerEntriesInTx(db, tx, input));
+}
+
+/**
+ * The same, inside a transaction the caller owns, so the ledger commits with
+ * whatever else the caller writes. This reads and then writes: the caller must
+ * have done all of its own reads before calling it.
+ */
+export async function postLedgerEntriesInTx(db: Firestore, tx: Transaction, input: PostLedgerEntriesInput): Promise<{ transactionId: string }> {
   const transactionId = db.collection(Collections.ledgerAccounts).doc().id; // any collection works — just need a random ID generator
 
-  await db.runTransaction(async (tx) => {
-    // Firestore transactions require ALL reads before ANY writes — decide the
-    // postings and resolve every account first, then issue every write.
-    const postings = typeof input.postings === "function" ? await input.postings(tx) : input.postings;
-    assertBalanced(postings);
-    const accountIds = await Promise.all(
-      postings.map((posting) => getOrCreateAccountId(db, tx, posting.accountType, posting.ownerId)),
-    );
+  // Firestore transactions require ALL reads before ANY writes — decide the
+  // postings and resolve every account first, then issue every write.
+  const postings = typeof input.postings === "function" ? await input.postings(tx) : input.postings;
+  assertBalanced(postings);
+  // One lookup per account, however many legs name it: two legs looking up a
+  // missing account would otherwise each create one and split its balance.
+  const accounts = new Map<string, Promise<string>>();
+  const accountIds = await Promise.all(
+    postings.map((posting) => {
+      const key = `${posting.accountType}|${posting.ownerId ?? ""}`;
+      const id = accounts.get(key) ?? getOrCreateAccountId(db, tx, posting.accountType, posting.ownerId);
+      accounts.set(key, id);
+      return id;
+    }),
+  );
 
-    postings.forEach((posting, index) => {
-      const idempotencyKey = `${input.idempotencyPrefix}:${index}`;
-      const ref = db.collection(Collections.ledgerEntries).doc(idempotencyKey);
-      const doc: LedgerEntryDoc = {
-        transactionId,
-        accountId: accountIds[index]!,
-        amountPaise: posting.amountPaise,
-        reason: posting.reason,
-        relatedOrderId: input.relatedOrderId ?? null,
-        relatedHoldingId: input.relatedHoldingId ?? null,
-        idempotencyKey,
-        createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
-      };
-      tx.create(ref, doc);
-    });
-    input.alsoInTransaction?.(tx, postings);
+  postings.forEach((posting, index) => {
+    const idempotencyKey = `${input.idempotencyPrefix}:${index}`;
+    const ref = db.collection(Collections.ledgerEntries).doc(idempotencyKey);
+    const doc: LedgerEntryDoc = {
+      transactionId,
+      accountId: accountIds[index]!,
+      amountPaise: posting.amountPaise,
+      reason: posting.reason,
+      relatedOrderId: input.relatedOrderId ?? null,
+      relatedHoldingId: input.relatedHoldingId ?? null,
+      idempotencyKey,
+      createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+    };
+    tx.create(ref, doc);
   });
+  input.alsoInTransaction?.(tx, postings);
 
   return { transactionId };
 }

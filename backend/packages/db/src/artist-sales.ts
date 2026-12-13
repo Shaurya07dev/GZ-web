@@ -15,10 +15,10 @@
 // The query is two equality filters, which Firestore serves without a
 // composite index.
 
-import { Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { financialYearStart, tdsAppliesOnSale, type PricingRates, type Posting } from "@galleryzone/domain";
-import { Collections, type ArtistSaleDoc } from "./collections.ts";
-import { postLedgerEntries } from "./ledger-repository.ts";
+import { Collections, type ArtistSaleDoc, type LedgerAccountDoc, type LedgerEntryDoc } from "./collections.ts";
+import { postLedgerEntriesInTx } from "./ledger-repository.ts";
 
 /** "2026-27" for any moment from 1 April 2026 to 31 March 2027, India time. */
 export function financialYearKey(asOf: Date): string {
@@ -30,7 +30,9 @@ export function financialYearKey(asOf: Date): string {
 const salesInYear = (db: Firestore, artistId: string, fyKey: string) =>
   db.collection(Collections.artistSales).where("artistId", "==", artistId).where("fyKey", "==", fyKey);
 
-const totalOf = (docs: { data(): unknown }[]) => docs.reduce((sum, d) => sum + (d.data() as ArtistSaleDoc).artistPricePaise, 0);
+/** A refunded sale never happened, as far as the year's total goes. */
+const totalOf = (docs: { data(): unknown }[]) =>
+  docs.map((d) => d.data() as ArtistSaleDoc).reduce((sum, sale) => sum + (sale.refundedAt ? 0 : sale.artistPricePaise), 0);
 
 /** The artist's sales so far this financial year, for an estimate. Not for deciding a real sale: see postArtistSale. */
 export async function artistSalesSoFar(db: Firestore, artistId: string, asOf: Date = new Date()): Promise<number> {
@@ -60,13 +62,18 @@ export interface PostedArtistSale {
   netPaise: number;
 }
 
-export async function postArtistSale(db: Firestore, input: PostArtistSaleInput): Promise<PostedArtistSale> {
+export function postArtistSale(db: Firestore, input: PostArtistSaleInput): Promise<PostedArtistSale> {
+  return db.runTransaction((tx) => postArtistSaleInTx(db, tx, input));
+}
+
+/** The same, inside the caller's transaction. Do all of your own reads first: this writes. */
+export async function postArtistSaleInTx(db: Firestore, tx: Transaction, input: PostArtistSaleInput): Promise<PostedArtistSale> {
   const now = input.now ?? new Date();
   const fyKey = financialYearKey(now);
   let outcome = { tdsApplies: false, tdsPaise: 0, netPaise: 0 };
 
-  const { transactionId } = await postLedgerEntries(db, {
-    postings: async (tx: Transaction) => {
+  const { transactionId } = await postLedgerEntriesInTx(db, tx, {
+    postings: async () => {
       const soFar = totalOf((await tx.get(salesInYear(db, input.artistId, fyKey))).docs);
       const tdsApplies = tdsAppliesOnSale(soFar, input.artistPricePaise, input.rates);
       const postings = input.build(tdsApplies);
@@ -103,6 +110,41 @@ export async function postArtistSale(db: Firestore, input: PostArtistSaleInput):
   return { transactionId, ...outcome };
 }
 
+/**
+ * Undoes a refunded order's sale inside the caller's transaction: the mirror of every entry it posted
+ * (artist, platform, GST, TDS, escrow), and the sale stops counting toward the year's TDS total.
+ * Do all of your own reads first: this writes. A sale that posted nothing is left alone.
+ */
+export async function reverseOrderSaleInTx(db: Firestore, tx: Transaction, orderId: string): Promise<void> {
+  const saleKey = `order:${orderId}`;
+  const saleRef = db.collection(Collections.artistSales).doc(saleKey);
+  const sale = await tx.get(saleRef);
+
+  await postLedgerEntriesInTx(db, tx, {
+    postings: async () => {
+      const posted = (await tx.get(db.collection(Collections.ledgerEntries).where("relatedOrderId", "==", orderId))).docs
+        .map((d) => d.data() as LedgerEntryDoc)
+        .filter((entry) => entry.idempotencyKey.startsWith(`${saleKey}:`));
+      return Promise.all(
+        posted.map(async (entry) => {
+          const account = (await tx.get(db.collection(Collections.ledgerAccounts).doc(entry.accountId))).data() as LedgerAccountDoc;
+          return {
+            accountType: account.type as Posting["accountType"],
+            ...(account.ownerId ? { ownerId: account.ownerId } : {}),
+            amountPaise: -entry.amountPaise,
+            reason: `${entry.reason}_reversal`,
+          };
+        }),
+      );
+    },
+    idempotencyPrefix: `refund:${saleKey}`,
+    relatedOrderId: orderId,
+    alsoInTransaction: (tx) => {
+      if (sale.exists) tx.update(saleRef, { refundedAt: FieldValue.serverTimestamp() });
+    },
+  });
+}
+
 /** The recorded outcome of a sale, or null for one made before sales were recorded. */
 export async function getArtistSale(db: Firestore, saleKey: string): Promise<ArtistSaleDoc | null> {
   const snap = await db.collection(Collections.artistSales).doc(saleKey).get();
@@ -115,7 +157,8 @@ export async function artistSalesByOrder(db: Firestore, artistId: string): Promi
   const byOrder = new Map<string, ArtistSaleDoc>();
   for (const d of snap.docs) {
     const sale = d.data() as ArtistSaleDoc;
-    if (sale.orderId) byOrder.set(sale.orderId, sale);
+    // A refunded sale paid the artist nothing.
+    if (sale.orderId) byOrder.set(sale.orderId, sale.refundedAt ? { ...sale, netPaise: 0 } : sale);
   }
   return byOrder;
 }

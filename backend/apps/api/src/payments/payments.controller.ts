@@ -40,7 +40,7 @@
 //      nothing, so the endpoint can be registered, while a WRONG signature is
 //      a loud 400.
 
-import { BadRequestException, Body, Controller, ForbiddenException, Headers, HttpCode, Inject, NotFoundException, Param, Post, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, ForbiddenException, Headers, HttpCode, Inject, NotFoundException, Param, Post, Req, ServiceUnavailableException } from "@nestjs/common";
 import { SkipThrottle } from "@nestjs/throttler";
 import type { Request } from "express";
 import { z } from "zod";
@@ -82,10 +82,13 @@ import {
   Collections,
   enqueueShipmentBooking,
   recordOrphanPayment,
+  refundPaymentConflict,
+  PaymentConflictError,
+  CHECKOUT_TIMEOUT_SECONDS,
   type Db,
   type ArtworkDoc,
 } from "@galleryzone/db";
-import { bookInboundShipment, bookOutboundOrderShipment } from "../shiprocket-booking.ts";
+import { bookInboundShipment } from "../shiprocket-booking.ts";
 import { EwayBillService } from "../eway-bill/eway-bill.ts";
 import { resolveShippingQuote } from "../shipping-quote.ts";
 import { startWalletTopupInputSchema, type StartWalletTopupInput } from "@galleryzone/contracts";
@@ -171,21 +174,39 @@ export class PaymentsController {
     return order;
   }
 
+  private async refundConflict(conflict: PaymentConflictError): Promise<void> {
+    if (conflict.refunded) return;
+    await refundPaymentConflict(this.db, conflict, (input) => this.razorpay.createRefund(input));
+    void this.emails.paidConflict(conflict.orderId).catch(this.emails.swallow("paid conflict mail"));
+  }
+
+  /**
+   * Verify and the webhook both come through here. markOrderPaid runs the mails
+   * for only the one that settles.
+   *
+   * No courier is booked at payment: booking moved to the artist's "Ready to
+   * ship" step (BH-12), which ships in the Shiprocket PR. Deploy the two
+   * together, or paid orders get no pickup.
+   */
   private async settle(orderId: string, capture: PaymentCapture) {
-    const result = await markOrderPaid(this.db, orderId, capture);
+    let result;
+    try {
+      result = await markOrderPaid(this.db, orderId, capture, (sale) => {
+        void this.emails
+          .orderPaid({ orderId, customerId: sale.customerId, artistId: sale.artistId, title: sale.artworkTitle, totalPaise: sale.totalPaise, artistNetPaise: sale.artistNetPaise })
+          .catch(this.emails.swallow("order mail"));
+        void this.emails.newSale({ orderId, title: sale.artworkTitle, totalPaise: sale.totalPaise }).catch(this.emails.swallow("new sale mail"));
+      });
+    } catch (error) {
+      if (error instanceof PaymentConflictError) await this.refundConflict(error);
+      throw error;
+    }
     this.cache.clear();
-    void this.emails
-      .orderPaid({ orderId, customerId: result.customerId, artistId: result.artistId, title: result.artworkTitle, totalPaise: result.totalPaise, artistNetPaise: result.artistNetPaise })
-      .catch(this.emails.swallow("order mail"));
-    // Book the artist → buyer Shiprocket pickup. Fire-and-forget: a
-    // Shiprocket outage must never fail the payment settlement that
-    // already committed. The webhook will fill the tracking row in
-    // asynchronously when it arrives (see shipping/courier-webhook).
-    // 9 Nov 2026: before this, admin had to create the shipment by
-    // hand in the Shiprocket dashboard before clicking "Mark packed".
-    void bookOutboundOrderShipment(this.db, orderId).catch((error) => {
-      console.error(JSON.stringify({ event: "shiprocket.outbound.failed", orderId, error: String(error) }));
-    });
+    if (result.orphanedPaymentId) {
+      void this.emails
+        .orphanPaymentDetected({ orderId, customerId: result.customerId, artworkId: result.artworkId, amountPaise: result.totalPaise, providerPaymentId: result.orphanedPaymentId, secondPayment: true })
+        .catch(this.emails.swallow("orphan payment alert"));
+    }
     return result;
   }
 
@@ -244,6 +265,8 @@ export class PaymentsController {
       razorpayOrderId: gateway.id,
       amountPaise: totalPaise,
       currency: "INR",
+      /** Pass to Checkout.js as `timeout` (seconds). */
+      timeout: CHECKOUT_TIMEOUT_SECONDS,
       name: "GalleryZone",
       description: artwork ? `${artwork.title} (${artwork.productCode})` : `Order ${id}`,
       // Hints only — Razorpay lets the buyer correct them, so an incomplete
@@ -300,6 +323,7 @@ export class PaymentsController {
       });
       return { status: "paid" as const, transactionId: result.transactionId };
     } catch (error) {
+      if (error instanceof PaymentConflictError) throw new BadRequestException({ type: "about:blank", title: error.message, status: 409, code: "paid_conflict" });
       if (error instanceof CheckoutError) throw new BadRequestException({ type: "about:blank", title: error.message, status: 409, code: "checkout_rejected" });
       throw error;
     }
@@ -664,6 +688,13 @@ export class PaymentsController {
           // row, not a second one. Client incident: 11 Dec 2026 am,
           // ₹292.22 UPI from Y.SAI PAWAN for "The devine ocean" sat
           // unmatched until the client noticed by hand.
+          if (error instanceof PaymentConflictError) {
+            // Recorded and handled. A refund that failed answers 503 so Razorpay retries it.
+            if (!error.refunded && error.providerPaymentId) {
+              throw new ServiceUnavailableException({ type: "about:blank", title: "Refund pending", status: 503, code: "refund_failed" });
+            }
+            break;
+          }
           if (!(error instanceof CheckoutError)) throw error;
           console.error(
             JSON.stringify({

@@ -4,17 +4,18 @@
 // happens through an explicit approveArtwork() call. A draft stays with
 // the artist until they submit it for review.
 
-import type { Firestore } from "firebase-admin/firestore";
+import type { Firestore, Transaction } from "firebase-admin/firestore";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { hasApprovedGst } from "./profiles.ts";
 import { artistSalesSoFar } from "./artist-sales.ts";
-import { artistSettlementOf, artworkStateMachine, editWindowExpiresAt, externalSalePenaltyOf, tdsAppliesOnSale, type ArtistSettlement, type ArtworkStatus, type PricingRates } from "@galleryzone/domain";
+import { artistSettlementOf, artworkStateMachine, IllegalTransitionError, editWindowExpiresAt, externalSalePenaltyOf, tdsAppliesOnSale, type ArtistSettlement, type ArtworkStatus, type PricingRates } from "@galleryzone/domain";
 import { Collections, normalizeRarity, artworkPricingCol, artworkStatusEventsCol, type ArtworkDoc, type ArtworkPhysical, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type ExternalSalePenaltyDoc, type ListingType } from "./collections.ts";
 import { listArtworkImages, type ArtworkImage } from "./artwork-images.ts";
 import { getPublicArtwork, type PublicArtworkView } from "./public-artworks.ts";
 import { issueCertificate } from "./coa.ts";
 import { appendArtworkStatus, latestStatusOf, refreshListing } from "./listing-projection.ts";
 import { getArtworkNfc, nfcOwnerFields, type NfcOwnerFields } from "./nfc.ts";
+import { artworkReservationRef, type ArtworkReservationDoc } from "./artwork-reservations.ts";
 import { DbError } from "./errors.ts";
 
 export class ArtistArtworkError extends DbError {}
@@ -23,6 +24,24 @@ export class ArtistArtworkError extends DbError {}
 export const MIN_ARTWORK_IMAGES = 3;
 export class ArtworkPhotosError extends ArtistArtworkError {}
 export class ArtworkWeightError extends ArtistArtworkError {}
+/** A buyer is part-way through paying for the piece (BH-06). */
+export class ArtworkHeldError extends ArtistArtworkError {}
+
+export const CHECKOUT_HOLD_MESSAGE = "A collector is completing checkout for this piece. Try again in a few minutes.";
+export const PENDING_ORDER_MESSAGE = "A collector has an unpaid order for this piece. Contact GalleryZone if you need it released.";
+
+/**
+ * Refuses, inside the caller's transaction, while a buyer holds the piece or
+ * has a pending order for it: they may be paying right now. Reading the hold
+ * doc in the same transaction as the write is what makes a simultaneous Buy
+ * Now (which writes it) serialise against the caller.
+ */
+async function assertNoBuyerInTx(tx: Transaction, db: Firestore, artworkId: string): Promise<void> {
+  const hold = (await tx.get(artworkReservationRef(db, artworkId))).data() as ArtworkReservationDoc | undefined;
+  if (hold && hold.expiresAt.toMillis() > Date.now()) throw new ArtworkHeldError(CHECKOUT_HOLD_MESSAGE);
+  const pending = await tx.get(db.collection(Collections.orders).where("artworkId", "==", artworkId).where("status", "==", "pending").limit(1));
+  if (!pending.empty) throw new ArtworkHeldError(PENDING_ORDER_MESSAGE);
+}
 
 export function minPhotosMessage(have: number): string {
   const missing = Math.max(0, MIN_ARTWORK_IMAGES - have);
@@ -190,12 +209,18 @@ export async function updateArtwork(
     }
     fields.exclusive = patch.exclusive;
   }
-  if (Object.keys(fields).length) await ref.update(fields);
-
-  if (patch.artistPricePaise !== undefined) {
-    const pricingDoc: ArtworkPricingDoc = { artistId, artistPricePaise: patch.artistPricePaise };
-    await db.collection(artworkPricingCol(artworkId)).doc("data").set(pricingDoc);
-  }
+  const pricingRef = db.collection(artworkPricingCol(artworkId)).doc("data");
+  // One transaction, so a refused price change writes nothing at all.
+  await db.runTransaction(async (tx) => {
+    if (patch.artistPricePaise !== undefined) {
+      const current = (await tx.get(pricingRef)).data() as ArtworkPricingDoc | undefined;
+      // An edit form sends the price back unchanged; only a real change is refused.
+      if (current?.artistPricePaise !== patch.artistPricePaise) await assertNoBuyerInTx(tx, db, artworkId);
+      const pricingDoc: ArtworkPricingDoc = { artistId, artistPricePaise: patch.artistPricePaise };
+      tx.set(pricingRef, pricingDoc);
+    }
+    if (Object.keys(fields).length) tx.update(ref, fields);
+  });
 
   if (patch.mode === "review" && (status === "draft" || status === "returned")) {
     artworkStateMachine.assertTransition(status, "pending_approval");
@@ -343,7 +368,8 @@ async function resolveStatusHistory(
 
 export async function approveArtwork(db: Firestore, artworkId: string, adminId: string): Promise<void> {
   const current = await latestStatusOf(db, artworkId);
-  artworkStateMachine.assertTransition(current, "marketplace");
+  // The table also allows other states back to "marketplace" (a refund, a gallery return); approval is not one of those.
+  if (current !== "pending_approval") throw new IllegalTransitionError("Artwork", current, "marketplace");
   // The rank is the platform's call and is compulsory: nothing goes live without one.
   const doc = (await db.collection(Collections.artworks).doc(artworkId).get()).data() as ArtworkDoc | undefined;
   if (!normalizeRarity(doc?.rarityType)) throw new ArtistArtworkError("Rank the artwork (Rare, Unique, Original or Standard) before approving it");
@@ -371,25 +397,37 @@ export async function markSoldElsewhere(
   db: Firestore,
   { artistId, artworkId, rates }: { artistId: string; artworkId: string; rates: PricingRates },
 ): Promise<{ penaltyId: string; amountPaise: number }> {
-  const snap = await db.collection(Collections.artworks).doc(artworkId).get();
-  const artwork = snap.data() as ArtworkDoc | undefined;
-  if (!artwork || artwork.artistId !== artistId) throw new ArtistArtworkError(`No artwork ${artworkId}`);
-  const status = await latestStatusOf(db, artworkId);
-  if (status === "sold_externally") throw new ArtistArtworkError("This artwork is already marked as sold elsewhere");
-  artworkStateMachine.assertTransition(status, "sold_externally");
+  const artworkRef = db.collection(Collections.artworks).doc(artworkId);
+  const events = db.collection(artworkStatusEventsCol(artworkId));
+  const ref = db.collection(Collections.externalSalePenalties).doc();
+  // Checks and writes commit together: a Buy Now landing at the same moment
+  // either sees the piece already gone, or makes this refuse.
+  const amountPaise = await db.runTransaction(async (tx) => {
+    const artwork = (await tx.get(artworkRef)).data() as ArtworkDoc | undefined;
+    if (!artwork || artwork.artistId !== artistId) throw new ArtistArtworkError(`No artwork ${artworkId}`);
+    const latest = await tx.get(events.orderBy("changedAt", "desc").limit(1));
+    const status = (latest.docs[0]?.data() as ArtworkStatusEventDoc | undefined)?.status ?? "draft";
+    if (status === "sold_externally") throw new ArtistArtworkError("This artwork is already marked as sold elsewhere");
+    artworkStateMachine.assertTransition(status, "sold_externally");
+    await assertNoBuyerInTx(tx, db, artworkId);
 
-  const pricing = (await db.collection(artworkPricingCol(artworkId)).doc("data").get()).data() as ArtworkPricingDoc | undefined;
-  const amountPaise = externalSalePenaltyOf(pricing?.artistPricePaise ?? 0, rates);
+    const pricing = (await tx.get(db.collection(artworkPricingCol(artworkId)).doc("data"))).data() as ArtworkPricingDoc | undefined;
+    const penaltyPaise = externalSalePenaltyOf(pricing?.artistPricePaise ?? 0, rates);
 
-  await appendArtworkStatus(db, artworkId, { status: "sold_externally", changedBy: artistId, reason: "Sold on another platform" });
-  const ref = await db.collection(Collections.externalSalePenalties).add({
-    artworkId,
-    amountPaise,
-    status: "pending_review",
-    createdAt: FieldValue.serverTimestamp(),
-    decidedAt: null,
-    decisionNote: null,
-    settledAt: null,
+    // appendArtworkStatus() writes its own batch, so it can't join this
+    // transaction; refreshListing() below rebuilds the rest of the projection.
+    tx.create(events.doc(), { status: "sold_externally", changedBy: artistId, reason: "Sold on another platform", changedAt: FieldValue.serverTimestamp() });
+    tx.update(artworkRef, { "listing.status": "sold_externally", "listing.onMarketplace": false, "listing.updatedAt": FieldValue.serverTimestamp() });
+    tx.create(ref, {
+      artworkId,
+      amountPaise: penaltyPaise,
+      status: "pending_review",
+      createdAt: FieldValue.serverTimestamp(),
+      decidedAt: null,
+      decisionNote: null,
+      settledAt: null,
+    });
+    return penaltyPaise;
   });
   await refreshListing(db, artworkId, rates);
   return { penaltyId: ref.id, amountPaise };

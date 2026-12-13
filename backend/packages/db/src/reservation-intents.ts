@@ -13,7 +13,7 @@
 // finalize is the whole correctness story — any change there needs a
 // concurrent test.
 
-import { Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import {
   Collections,
   type AggregatorHoldingDoc,
@@ -22,11 +22,11 @@ import {
   type ReservationIntentDoc,
   type ReservationIntentStatus,
   artworkPricingCol,
+  artworkStatusEventsCol,
 } from "./collections.ts";
 import {
   aggregatorAdvanceForMonth,
   aggregatorOfferPriceOf,
-  artworkStateMachine,
   canPlaceWithAnotherAggregator,
   isPriceWarning,
   placementWindow,
@@ -37,8 +37,8 @@ import {
 } from "@galleryzone/domain";
 import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
 import { DbError } from "./errors.ts";
-import { FieldValue } from "firebase-admin/firestore";
-import { appendArtworkStatus, latestStatusOf } from "./listing-projection.ts";
+import { postLedgerEntriesInTx } from "./ledger-repository.ts";
+import { artworkReservationRef, claimReservationInTx, ReservationError, type ArtworkReservationDoc } from "./artwork-reservations.ts";
 
 async function requireActiveRates(db: Firestore): Promise<PricingRates> {
   const store = new FirestoreRateConfigStore(db);
@@ -226,7 +226,20 @@ export async function createReservationIntent(
     finalizedAt: null,
     refundedAt: null,
   };
-  const ref = await db.collection(Collections.reservationIntents).add(doc);
+  // The intent commits with the same hold a buyer's checkout claims, so while
+  // this gallery is paying no buyer can start, and the other way round (BH-03).
+  const ref = db.collection(Collections.reservationIntents).doc();
+  const holdRef = artworkReservationRef(db, input.artworkId);
+  await db.runTransaction(async (tx) => {
+    const hold = await tx.get(holdRef);
+    try {
+      claimReservationInTx(tx, holdRef, hold, input.artworkId, input.aggregatorId, INTENT_TTL_MS);
+    } catch (error) {
+      if (error instanceof ReservationError) throw new ReservationIntentError(error.message);
+      throw error;
+    }
+    tx.create(ref, doc);
+  });
   return { intent: toRow(ref.id, doc), reused: false };
 }
 
@@ -298,30 +311,42 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
 
     // Re-read the artwork, pricing, and ALL holdings for this artwork under the transaction.
     const artworkDocRef = db.collection(Collections.artworks).doc(intent.artworkId);
-    const [artworkSnap, pricingSnap, holdingsSnap] = await Promise.all([
+    const holdRef = artworkReservationRef(db, intent.artworkId);
+    const [artworkSnap, pricingSnap, holdingsSnap, holdSnap] = await Promise.all([
       tx.get(artworkDocRef),
       tx.get(db.collection(artworkPricingCol(intent.artworkId)).doc("data")),
       tx.get(db.collection(Collections.aggregatorHoldings).where("artworkId", "==", intent.artworkId)),
+      tx.get(holdRef),
     ]);
+    const hold = holdSnap.data() as ArtworkReservationDoc | undefined;
+    // A refunded gallery gives its hold back, so buyers aren't kept waiting on it.
+    const refund = (reason: string) => {
+      if (hold?.customerId === input.aggregatorId) tx.delete(holdRef);
+      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, reason);
+    };
     const artwork = artworkSnap.data() as ArtworkDoc | undefined;
     const pricing = pricingSnap.data() as ArtworkPricingDoc | undefined;
     if (!artwork || !pricing) {
-      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, "Artwork no longer available");
+      return refund("Artwork no longer available");
     }
     if (!artwork.listing || artwork.listing.status !== "marketplace") {
-      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, "Artwork is no longer on the marketplace");
+      return refund("Artwork is no longer on the marketplace");
     }
     if (artwork.listingType === "marketplace_only") {
-      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, "The artist has not offered this artwork to galleries");
+      return refund("The artist has not offered this artwork to galleries");
+    }
+    // This gallery's hold lapsed and a buyer is on the payment sheet: the buyer has it.
+    if (hold && hold.expiresAt.toMillis() > Date.now() && hold.customerId !== input.aggregatorId) {
+      return refund("A collector is completing checkout for this piece");
     }
     const priorHoldings = holdingsSnap.docs
       .map((d) => d.data() as AggregatorHoldingDoc)
       .sort((a, b) => a.assignedAt.toMillis() - b.assignedAt.toMillis());
     if (priorHoldings.some((h) => ACTIVE_HOLDING_STATUSES.has(h.status))) {
-      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, "Another aggregator reserved this piece first");
+      return refund("Another aggregator reserved this piece first");
     }
     if (priorHoldings.some((h) => h.aggregatorId === input.aggregatorId)) {
-      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, "You've already held this piece — it goes to a different aggregator next");
+      return refund("You've already held this piece — it goes to a different aggregator next");
     }
     const month = priorHoldings.length + 1;
     const cycleStartedAt = priorHoldings[0]?.assignedAt.toDate() ?? new Date();
@@ -332,7 +357,7 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
       now: Date.now(),
     });
     if (!canPlace) {
-      return refundAndReturn(tx, intentRef, intent, input.providerPaymentId, "This artwork has no aggregator placement left in its listing period");
+      return refund("This artwork has no aggregator placement left in its listing period");
     }
 
     // All gates pass — create the holding and mark the intent finalized in the same transaction.
@@ -381,16 +406,6 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
       status: "reserved",
       returnedAt: null,
     };
-    tx.set(holdingRef, holding);
-    const finalizedPatch: Partial<ReservationIntentDoc> = {
-      status: "finalized",
-      providerPaymentId: input.providerPaymentId,
-      paidAt: Timestamp.now(),
-      finalizedAt: Timestamp.now(),
-      holdingId: holdingRef.id,
-    };
-    tx.update(intentRef, finalizedPatch);
-
     // Ledger entries — CRITICAL. Without these the aggregator's Razorpay
     // payment lives in Razorpay's escrow (gateway_escrow in our model)
     // but our BOOKS show zero movement — the "Held in escrow" number on
@@ -401,44 +416,37 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
     // Idempotency key uses intentId so a retried finalize call writes
     // the same keys and Firestore rejects dupes rather than
     // double-posting.
-    const totalPaise = advance.advance + advance.deliveryCharge;
-    const postings = reservationIntentPayAndHoldPostings({
-      aggregatorId: input.aggregatorId,
-      advancePaise: advance.advance,
-      deliveryPaise: advance.deliveryCharge,
+    //
+    // Posted before the holding and intent are written: it reads the accounts,
+    // and a transaction refuses any read that follows a write.
+    await postLedgerEntriesInTx(db, tx, {
+      postings: reservationIntentPayAndHoldPostings({
+        aggregatorId: input.aggregatorId,
+        advancePaise: advance.advance,
+        deliveryPaise: advance.deliveryCharge,
+      }),
+      idempotencyPrefix: `intent:${input.intentId}:pay-and-hold`,
+      relatedHoldingId: holdingRef.id,
     });
-    const idempotencyPrefix = `intent:${input.intentId}:pay-and-hold`;
-    for (let i = 0; i < postings.length; i++) {
-      const posting = postings[i]!;
-      // Resolve account id — read + conditional create inside this
-      // same transaction so we stay consistent with the holding + intent
-      // writes above.
-      const accountQuery = db
-        .collection(Collections.ledgerAccounts)
-        .where("type", "==", posting.accountType)
-        .where("ownerId", "==", posting.ownerId ?? null);
-      const existingAcct = await tx.get(accountQuery);
-      let accountId: string;
-      if (existingAcct.empty) {
-        const acctRef = db.collection(Collections.ledgerAccounts).doc();
-        tx.set(acctRef, { type: posting.accountType, ownerId: posting.ownerId ?? null });
-        accountId = acctRef.id;
-      } else {
-        accountId = existingAcct.docs[0]!.id;
-      }
-      const entryId = `${idempotencyPrefix}:${i}`;
-      const entryRef = db.collection(Collections.ledgerEntries).doc(entryId);
-      tx.create(entryRef, {
-        transactionId: idempotencyPrefix,
-        accountId,
-        amountPaise: posting.amountPaise,
-        reason: posting.reason,
-        relatedOrderId: null,
-        relatedHoldingId: holdingRef.id,
-        idempotencyKey: entryId,
-        createdAt: FieldValue.serverTimestamp(),
-      });
-    }
+    tx.set(holdingRef, holding);
+    // The piece leaves the marketplace in the same commit, so no buyer can
+    // open or settle an order between the holding and the status change.
+    tx.create(db.collection(artworkStatusEventsCol(intent.artworkId)).doc(), {
+      status: "with_aggregator",
+      changedBy: input.aggregatorId,
+      reason: `holding:${holdingRef.id}`,
+      changedAt: FieldValue.serverTimestamp(),
+    });
+    tx.update(artworkDocRef, { "listing.status": "with_aggregator", "listing.onMarketplace": false, "listing.updatedAt": FieldValue.serverTimestamp() });
+    tx.delete(holdRef);
+    const finalizedPatch: Partial<ReservationIntentDoc> = {
+      status: "finalized",
+      providerPaymentId: input.providerPaymentId,
+      paidAt: Timestamp.now(),
+      finalizedAt: Timestamp.now(),
+      holdingId: holdingRef.id,
+    };
+    tx.update(intentRef, finalizedPatch);
 
     return {
       kind: "finalized" as const,
@@ -446,39 +454,6 @@ export async function finalizeReservationIntent(db: Firestore, input: FinalizeRe
       intent: toRow(input.intentId, { ...intent, ...finalizedPatch } as ReservationIntentDoc),
     };
   });
-
-  // Post-commit: transition artwork status marketplace → with_aggregator
-  // so the piece disappears from the marketplace listing. Runs OUTSIDE
-  // the transaction because appendArtworkStatus uses a batch with its
-  // own commit. If this fails the holding still exists but the artwork
-  // may be visible — logged below, admin can trigger a resync.
-  //
-  // Only emit this for the "finalized" outcome. The refund paths above
-  // return early without creating a holding, so there's no transition
-  // to do. We detect "finalized" by the shape of the returned result.
-  if (result.kind === "finalized") {
-    try {
-      const currentStatus = await latestStatusOf(db, result.intent.artworkId);
-      if (currentStatus === "marketplace") {
-        artworkStateMachine.assertTransition("marketplace", "with_aggregator");
-        await appendArtworkStatus(db, result.intent.artworkId, {
-          status: "with_aggregator",
-          changedBy: result.intent.aggregatorId,
-          reason: `holding:${result.holdingId}`,
-        });
-      }
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(
-        JSON.stringify({
-          event: "finalize.status_transition.failed",
-          holdingId: result.holdingId,
-          artworkId: result.intent.artworkId,
-          error: err instanceof Error ? err.message : String(err),
-        }),
-      );
-    }
-  }
 
   return result;
 }
@@ -564,7 +539,10 @@ export async function markIntentCancelled(db: Firestore, intentId: string, reaso
     const existing = snap.data() as ReservationIntentDoc | undefined;
     if (!existing) return;
     if (existing.status !== "created") return;
+    const holdRef = artworkReservationRef(db, existing.artworkId);
+    const hold = (await tx.get(holdRef)).data() as ArtworkReservationDoc | undefined;
     tx.update(ref, { status: "cancelled", failureReason: reason });
+    if (hold?.customerId === existing.aggregatorId) tx.delete(holdRef);
   });
 }
 
