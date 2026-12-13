@@ -21,7 +21,9 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
   ]);
   const pay = paySnap.docs[0]?.data() as PaymentDoc | undefined;
   const artwork = artworkSnap.data() as ArtworkDoc | undefined;
-  return {
+  // The label and packing photos show the artist's address, so they are not
+  // part of the shared view; listArtistOrders adds them back for the artist.
+  const { packing: _packing, shiprocketLabelUrl: _label, ...view } = {
     id,
     ...order,
     artwork: artwork
@@ -38,12 +40,8 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
     statusHistory: eventsSnap.docs.map((d) => d.data() as OrderStatusEventDoc).filter((e) => !e.courierEvent).map((e) => {
       return { status: e.status, changedAt: e.changedAt?.toDate().toISOString() ?? new Date(0).toISOString() };
     }),
-    // The label and packing photos show the artist's address, so they are not
-    // part of the shared view;
-    // listArtistOrders adds them back for the artist.
-    packing: null,
-    shiprocketLabelUrl: null,
   };
+  return view;
 }
 
 export async function listCustomerOrders(db: Firestore, customerId: string): Promise<OrderView[]> {
