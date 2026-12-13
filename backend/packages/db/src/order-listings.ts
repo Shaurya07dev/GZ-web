@@ -34,8 +34,8 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
         }
       : null,
     payment: pay ? { method: pay.method, providerPaymentId: pay.providerPaymentId, status: pay.status } : null,
-    statusHistory: eventsSnap.docs.map((d) => {
-      const e = d.data() as OrderStatusEventDoc;
+    // Raw courier scans share the collection but aren't timeline steps.
+    statusHistory: eventsSnap.docs.map((d) => d.data() as OrderStatusEventDoc).filter((e) => !e.courierEvent).map((e) => {
       return { status: e.status, changedAt: e.changedAt?.toDate().toISOString() ?? new Date(0).toISOString() };
     }),
   };

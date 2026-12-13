@@ -725,6 +725,15 @@ export interface OrderDoc {
   shiprocketTrackingId?: string | null;
   shiprocketCarrier?: string | null;
   shiprocketTrackedAt?: FirebaseFirestore.Timestamp | null;
+  /** The courier's last status as sent (`current_status`, `current_status_id`). */
+  shiprocketStatus?: string | null;
+  shiprocketStatusId?: string | null;
+  /** NDR, RTO, lost, ... from the webhook. Kept apart from `status` so an
+   *  exception never rewinds it; null when the shipment is on track. */
+  fulfilmentException?: "ndr" | "rto" | "rto_delivered" | "lost" | "damaged" | "pickup_failed" | "delayed" | null;
+  /** Permanent `order-<state>/<orderId>` keys of the status notices the
+   *  courier webhook has already sent, so a repeat never notifies again. */
+  notificationKeys?: string[];
   /** Admin-created discount code the buyer applied at checkout, lowercased
    *  to match the coupons/{code} doc id. Absent when no code was used. */
   couponCode?: string | null;
@@ -1226,6 +1235,10 @@ export interface AggregatorCommissionInvoiceDocSnapshot {
 export interface OrderStatusEventDoc {
   status: OrderStatus;
   changedAt: FirebaseFirestore.Timestamp;
+  /** A raw Shiprocket scan (id keyed on AWB, status id and scan time), kept
+   *  for ops and off the buyer's timeline. `status` is the order's status
+   *  after the scan. */
+  courierEvent?: boolean;
 }
 
 export interface PaymentDoc {

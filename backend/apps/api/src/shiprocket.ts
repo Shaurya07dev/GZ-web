@@ -644,24 +644,88 @@ async function requestPickup(input: { shipmentId: number; token: string }): Prom
   }
 }
 
-// ShipRocket's webhook body carries a `current_status` string we map onto
-// our four stages. New statuses that don't match map to `in_transit` so we
-// never regress a shipment back to "pickup" by accident.
-const STATUS_MAP: Record<string, ShiprocketStage> = {
-  "AWB ASSIGNED": "pickup",
-  PICKUP_SCHEDULED: "pickup",
-  PICKUP_GENERATED: "pickup",
-  OUT_FOR_PICKUP: "pickup",
-  PICKED_UP: "in_transit",
-  IN_TRANSIT: "in_transit",
-  REACHED_DESTINATION: "in_transit",
-  OUT_FOR_DELIVERY: "out_for_delivery",
-  DELIVERED: "delivered",
+// ShipRocket's webhook body carries a `current_status` string. We map it onto
+// our four stages plus a separate fulfilment exception, per the fulfilment
+// workflow doc §4.4. Names and ids checked against Shiprocket's public API docs
+// (the "Shipment status codes" table and the webhook sample payload). Keys are
+// normalised: trimmed, whitespace and dash runs become "_", then upper case
+// ("Out For Delivery" -> OUT_FOR_DELIVERY).
+//
+// `stage: null` leaves the stage where it was, so RTO, NDR, lost and cancelled
+// are never shown to the buyer as "in transit". A status we don't recognise
+// has no entry at all, and the webhook leaves the shipment untouched.
+
+/** Kept apart from the stage, so an exception never rewinds the main status. */
+export type FulfilmentException = "ndr" | "rto" | "rto_delivered" | "lost" | "damaged" | "pickup_failed" | "delayed";
+
+export interface WebhookStatus {
+  stage: ShiprocketStage | null;
+  exception: FulfilmentException | null;
+}
+
+const S = (stage: ShiprocketStage | null, exception: FulfilmentException | null = null): WebhookStatus => ({ stage, exception });
+
+const STATUS_MAP: Record<string, WebhookStatus> = {
+  // Booked, not collected yet. No order status change: "packed" is the
+  // artist's call, not the courier's.
+  NEW: S("pickup"),
+  AWB_ASSIGNED: S("pickup"),
+  LABEL_GENERATED: S("pickup"),
+  MANIFEST_GENERATED: S("pickup"),
+  PICKUP_SCHEDULED: S("pickup"),
+  PICKUP_GENERATED: S("pickup"),
+  "PICKUP_SCHEDULED/GENERATED": S("pickup"),
+  PICKUP_QUEUED: S("pickup"),
+  OUT_FOR_PICKUP: S("pickup"),
+  PICKUP_EXCEPTION: S("pickup", "pickup_failed"),
+  PICKUP_RESCHEDULED: S("pickup", "pickup_failed"),
+  PICKUP_ERROR: S("pickup", "pickup_failed"),
+  // With the courier.
+  PICKED_UP: S("in_transit"),
+  SHIPPED: S("in_transit"),
+  IN_TRANSIT: S("in_transit"),
+  REACHED_DESTINATION: S("in_transit"),
+  REACHED_AT_DESTINATION: S("in_transit"),
+  REACHED_AT_DESTINATION_HUB: S("in_transit"),
+  SHIPMENT_DELAYED: S("in_transit", "delayed"),
+  DELAYED: S("in_transit", "delayed"),
+  MISROUTED: S("in_transit", "delayed"),
+  OUT_FOR_DELIVERY: S("out_for_delivery"),
+  DELIVERED: S("delivered"),
+  // A failed delivery attempt.
+  UNDELIVERED: S(null, "ndr"),
+  NDR: S(null, "ndr"),
+  CONTACT_CUSTOMER_CARE: S(null, "ndr"),
+  // Going back to the artist.
+  RTO_INITIATED: S(null, "rto"),
+  RTO_ACKNOWLEDGED: S(null, "rto"),
+  RTO_IN_TRANSIT: S(null, "rto"),
+  RTO_NDR: S(null, "rto"),
+  RTO_OFD: S(null, "rto"),
+  RTO_DELIVERED: S(null, "rto_delivered"),
+  LOST: S(null, "lost"),
+  DESTROYED: S(null, "lost"),
+  DISPOSED_OFF: S(null, "lost"),
+  DAMAGED: S(null, "damaged"),
+  // The shipment is void. The order stays as it is; an admin decides.
+  CANCELED: S(null),
+  CANCELLED: S(null),
+  CANCELLATION_REQUESTED: S(null),
+  CANCELLED_BEFORE_DISPATCHED: S(null),
 };
 
-export function stageFromWebhook(currentStatus: string): ShiprocketStage {
-  const upper = currentStatus.replace(/\s+/g, "_").toUpperCase();
-  return STATUS_MAP[upper] ?? "in_transit";
+/** Every status key we map, normalised. shiprocket.check.ts replays a fixture for each. */
+export const KNOWN_WEBHOOK_STATUSES: readonly string[] = Object.keys(STATUS_MAP);
+
+/** Null for a status we don't recognise: change nothing, log it. */
+export function classifyWebhookStatus(currentStatus: string): WebhookStatus | null {
+  const key = currentStatus.trim().replace(/[\s-]+/g, "_").toUpperCase();
+  return Object.hasOwn(STATUS_MAP, key) ? STATUS_MAP[key]! : null;
+}
+
+/** Returns null for unknown or exception statuses: "don't change the stage". */
+export function stageFromWebhook(currentStatus: string): ShiprocketStage | null {
+  return classifyWebhookStatus(currentStatus)?.stage ?? null;
 }
 
 // ShipRocket's actual webhook verification is just a shared-secret header
@@ -697,10 +761,18 @@ export function verifyWebhookHmac(rawBody: string | Buffer, signatureHeader: str
 }
 
 export interface WebhookPayload {
-  // The order_id we sent at booking time — holding-{id} or sale-{id}.
+  // The order_id we sent at booking time — holding-{id}, sale-{id},
+  // return-{id} or order-{id}.
   order_id: string;
+  // The webhook sends the AWB as `awb`, sometimes as a bare JSON number.
+  // `awb_code` is the booking API's name for it; read both.
+  awb?: string | number;
   awb_code?: string;
   current_status?: string;
+  current_status_id?: number | string;
+  // The courier's scan time as sent, e.g. "23 05 2023 11:43:52". Only used
+  // in the de-duplication key, so it is never parsed.
+  current_timestamp?: string;
   courier_name?: string;
 }
 
