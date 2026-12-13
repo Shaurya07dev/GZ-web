@@ -727,6 +727,25 @@ async function requestPickup(input: { shipmentId: number; token: string }): Prom
 }
 
 /**
+ * Cancels an order on ShipRocket, so no courier collects it. Takes their order
+ * id, not ours. Throws unless they accept it: a refund waits on this.
+ */
+export async function cancelShiprocketOrder(shiprocketOrderId: number): Promise<void> {
+  if (!isShiprocketConfigured()) throw new Error("ShipRocket is not configured; the order was not cancelled");
+  const res = await fetch(`${CONFIG!.baseUrl}/orders/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await getToken()}` },
+    body: JSON.stringify({ ids: [shiprocketOrderId] }),
+    signal: AbortSignal.timeout(BOOKING_TIMEOUT_MS),
+  });
+  // Documented as 204 with no body. Their errors carry a status_code, so check that too.
+  const data = (await res.json().catch(() => ({}))) as { message?: string; status_code?: number };
+  if (!res.ok || (data.status_code ?? 200) >= 300) {
+    throw new Error(`orders/cancel failed (${data.status_code ?? res.status}): ${String(data.message ?? "").slice(0, 400)}`);
+  }
+}
+
+/**
  * The printable label for a shipment that has an AWB. Null when ShipRocket
  * gives none: the label can still be printed from their dashboard.
  */

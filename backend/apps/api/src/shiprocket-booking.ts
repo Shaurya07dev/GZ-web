@@ -9,6 +9,7 @@
 
 import { Timestamp } from "firebase-admin/firestore";
 import {
+  COURIER_CLAIM_MS,
   Collections,
   completeShipmentBooking,
   courierBooked,
@@ -342,25 +343,21 @@ export async function bookInboundShipment(
 /** Another caller holds the claim: nothing failed, and nothing is booked yet. */
 export class BookingInProgressError extends Error {}
 
-// Longer than every timeout in one booking added up, so a live booking keeps
-// its claim; short enough that a crashed one doesn't strand the order.
-const BOOKING_CLAIM_MS = 5 * 60_000;
-
 /** The order, claimed for this caller to book; null when there is nothing left to book. */
 function claimOutboundBooking(db: Db, orderId: string): Promise<OrderDoc | null> {
   const ref = db.collection(Collections.orders).doc(orderId);
   return db.runTransaction(async (tx) => {
     const order = (await tx.get(ref)).data() as OrderDoc | undefined;
     if (!order) throw new Error(`booking: no order ${orderId}`);
-    // Booked already, or past needing a courier (refunded, or handed over).
-    if (courierBooked(order) || order.status === "cancelled" || order.status === "transit" || order.status === "delivered") return null;
+    // Booked already, or past needing a courier (refunded, called off for a refund, or handed over).
+    if (courierBooked(order) || order.shiprocketCancelledAt || order.status === "cancelled" || order.status === "transit" || order.status === "delivered") return null;
     if (order.status !== "packed") {
       throw new Error(`booking: order ${orderId} is ${order.status}; the courier is booked at Ready to ship`);
     }
     if ((order.bookingClaimedUntil?.toMillis() ?? 0) > Date.now()) {
       throw new BookingInProgressError(`booking: order ${orderId} is already being booked`);
     }
-    tx.update(ref, { bookingClaimedUntil: Timestamp.fromMillis(Date.now() + BOOKING_CLAIM_MS) });
+    tx.update(ref, { bookingClaimedUntil: Timestamp.fromMillis(Date.now() + COURIER_CLAIM_MS) });
     return order;
   });
 }

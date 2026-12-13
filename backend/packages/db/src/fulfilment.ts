@@ -2,12 +2,15 @@
 // (BH-12): Confirm (paid -> confirmed) and Ready to ship (confirmed -> packed).
 // The courier is booked only after the second.
 
-import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
+import { FieldValue, Timestamp, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { orderStateMachine, type OrderStatus } from "@galleryzone/domain";
 import { Collections, orderStatusEventsCol, type ArtworkDoc, type OrderDoc, type OrderPacking } from "./collections.ts";
 import { DbError } from "./errors.ts";
 
 export class FulfilmentError extends DbError {}
+
+/** How long a booking or refund holds an order. Longer than one takes, short enough after a crash. */
+export const COURIER_CLAIM_MS = 5 * 60_000;
 
 /** The 10 digits a courier can call, or null for a missing or placeholder number. */
 export function courierPhone(phone: string | null | undefined): string | null {
@@ -22,6 +25,47 @@ export function hasShipment(order: Pick<OrderDoc, "shiprocketOrderId" | "shiproc
 /** A courier is coming (or came). */
 export function courierBooked(order: Pick<OrderDoc, "shiprocketOrderId" | "shiprocketTrackingId" | "courierPending">): boolean {
   return hasShipment(order) && !order.courierPending;
+}
+
+/**
+ * Why the order can't be refunded here, or null when it can. A parcel the courier
+ * has had needs return (RTO) handling, which waits on the client's policy (N17).
+ */
+export function refundRefusal(order: Pick<OrderDoc, "status" | "shiprocketStage" | "fulfilmentException">): "collected" | "not_refundable" | null {
+  if (order.status === "transit" || order.status === "delivered") return "collected";
+  if (order.status !== "paid" && order.status !== "confirmed" && order.status !== "packed") return "not_refundable";
+  if (order.shiprocketStage && order.shiprocketStage !== "pickup") return "collected";
+  const sinceCollection = ["rto", "rto_delivered", "lost", "damaged"];
+  return sinceCollection.includes(order.fulfilmentException ?? "") ? "collected" : null;
+}
+
+/**
+ * Holds the order while its courier is called off and the money goes back, so no
+ * booking (Ready to ship, the sweep, an admin) or second refund can start.
+ */
+export async function claimForRefund(db: Firestore, orderId: string): Promise<OrderDoc> {
+  const ref = db.collection(Collections.orders).doc(orderId);
+  return db.runTransaction(async (tx) => {
+    const order = (await tx.get(ref)).data() as OrderDoc | undefined;
+    if (!order) throw new FulfilmentError(`No order ${orderId}`);
+    if (refundRefusal(order)) throw new FulfilmentError("This order can no longer be refunded here");
+    if ((order.bookingClaimedUntil?.toMillis() ?? 0) > Date.now()) throw new FulfilmentError("A courier booking or refund is running for this order; try again in a few minutes");
+    tx.update(ref, { bookingClaimedUntil: Timestamp.fromMillis(Date.now() + COURIER_CLAIM_MS) });
+    return order;
+  });
+}
+
+export async function releaseRefundClaim(db: Firestore, orderId: string): Promise<void> {
+  await db.collection(Collections.orders).doc(orderId).update({ bookingClaimedUntil: null });
+}
+
+/** No courier is coming any more, and nothing books this order again. */
+export async function recordShipmentCancelled(db: Firestore, orderId: string): Promise<void> {
+  await db.collection(Collections.orders).doc(orderId).update({
+    shiprocketCancelledAt: FieldValue.serverTimestamp(),
+    courierPending: true,
+    bookingFailed: false,
+  });
 }
 
 export interface ArtistOrder {
@@ -93,6 +137,8 @@ export async function recordManualBooking(db: Firestore, orderId: string, input:
       shiprocketTrackedAt: FieldValue.serverTimestamp(),
       courierPending: false,
       bookingFailed: false,
+      courierBookedByHand: true,
+      shiprocketCancelledAt: null,
     });
   });
 }

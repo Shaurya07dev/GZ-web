@@ -7,16 +7,21 @@ import {
   advanceOrderStatus,
   artworkPricingCol,
   assertNfcDispatchAllowed,
+  claimForRefund,
   completeShipmentBooking,
   getAddressAdmin,
   getOrder,
   getOrderAdmin,
+  hasShipment,
   listOrdersAdmin,
   markOrderRefunded,
   postArtistSale,
   providerPaymentIdForOrder,
   recordManualBooking,
   recordNotifications,
+  recordShipmentCancelled,
+  refundRefusal,
+  releaseRefundClaim,
   type ArtworkPricingDoc,
   type Db,
   type OrderDoc,
@@ -29,6 +34,7 @@ import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { Emails } from "./mail/emails.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { BookingInProgressError, bookOutboundOrderShipment } from "./shiprocket-booking.ts";
+import { cancelShiprocketOrder } from "./shiprocket.ts";
 import { DB } from "./db.module.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
@@ -51,6 +57,8 @@ type StatusPatchBody = z.infer<typeof statusPatchSchema>;
 const refundSchema = z
   .object({
     reason: z.string().min(1, "Give a short reason — it is logged on the audit trail.").max(500),
+    /** The admin called the courier off themselves; needed when the API can't. */
+    shipmentCancelledByHand: z.boolean().optional(),
   })
   .strict();
 type RefundBody = z.infer<typeof refundSchema>;
@@ -139,15 +147,15 @@ export class AdminOrdersController {
   }
 
   /**
-   * Admin-approved refund. Issues the Razorpay refund against the captured
-   * payment, then marks the order cancelled with a `refundedAt` stamp and
-   * writes an audit-log entry under the admin's uid.
+   * Admin-approved refund. Calls off the courier (BH-15), issues the Razorpay
+   * refund against the captured payment, marks the order cancelled with a
+   * `refundedAt` stamp, writes an audit-log entry under the admin's uid and
+   * mails the buyer and the artist.
    *
    * Guard rails:
-   *  - Order must exist, must be paid/confirmed/packed (not pending,
-   *    delivered or already cancelled). Delivered means the piece has
-   *    shipped — a refund here would strand the collector with no money
-   *    and no piece.
+   *  - Order must exist, must be paid/confirmed/packed (not pending or
+   *    already cancelled), and the courier must not have collected it. A
+   *    refund then would leave the piece in transit with no order behind it.
    *  - A captured provider payment id must exist. Simulated orders
    *    (PAYMENTS_MODE=simulated) have no real payment to refund — those
    *    get a clear 409 instead of a silent no-op.
@@ -168,7 +176,16 @@ export class AdminOrdersController {
     if (!order) {
       throw new NotFoundException({ type: "about:blank", title: "Order not found", status: 404, code: "not_found" });
     }
-    if (!["paid", "confirmed", "packed"].includes(order.status)) {
+    const refusal = refundRefusal(order);
+    if (refusal === "collected") {
+      throw new ConflictException({
+        type: "about:blank",
+        title: "The courier already has this parcel, so it can't be refunded here. Returns (RTO) are handled by hand for now.",
+        status: 409,
+        code: "parcel_collected",
+      });
+    }
+    if (refusal) {
       throw new ConflictException({
         type: "about:blank",
         title: `Order cannot be refunded in status "${order.status}"`,
@@ -187,17 +204,21 @@ export class AdminOrdersController {
       });
     }
 
-    const refund = await this.razorpay.createRefund({
-      providerPaymentId,
-      amountPaise: order.totalPaise,
-      receipt: `refund-${id}`.slice(0, 40),
-      notes: { gzOrderId: id, reason: body.reason.slice(0, 200), approvedBy: req.authUser.uid },
-    });
-
-    await markOrderRefunded(this.db, id, {
-      providerRefundId: refund.id,
-      reason: body.reason,
-    });
+    // The claim keeps a booking from starting between here and the cancelled order.
+    const claimed = await claimForRefund(this.db, id);
+    let refund: { id: string; status: string };
+    try {
+      await this.cancelShipment(req.authUser.uid, id, claimed, body.shipmentCancelledByHand === true);
+      refund = await this.razorpay.createRefund({
+        providerPaymentId,
+        amountPaise: order.totalPaise,
+        receipt: `refund-${id}`.slice(0, 40),
+        notes: { gzOrderId: id, reason: body.reason.slice(0, 200), approvedBy: req.authUser.uid },
+      });
+      await markOrderRefunded(this.db, id, { providerRefundId: refund.id, reason: body.reason });
+    } finally {
+      await releaseRefundClaim(this.db, id).catch(() => undefined);
+    }
 
     // Audit log matches the shape admin-artworks.ts writes.
     await this.db.collection(Collections.auditLog).add({
@@ -210,7 +231,57 @@ export class AdminOrdersController {
       createdAt: FieldValue.serverTimestamp(),
     });
 
+    void this.emails
+      .orderStatus({
+        orderId: id,
+        customerId: order.customerId,
+        artistId: order.artwork?.artistId ?? null,
+        title: order.artwork?.title ?? "your artwork",
+        status: "cancelled",
+      })
+      .catch(this.emails.swallow("order refunded mail"));
+
     return { orderId: id, providerRefundId: refund.id, status: refund.status };
+  }
+
+  /**
+   * No money goes back while a courier may still collect the piece (BH-15).
+   * ShipRocket bookings are cancelled through their API. A courier booked
+   * outside it, or a cancel they refuse, needs the admin to say it is done.
+   */
+  private async cancelShipment(adminId: string, orderId: string, order: OrderDoc, cancelledByHand: boolean): Promise<void> {
+    // Nothing booked, or called off by an earlier attempt whose refund then failed.
+    if (!hasShipment(order) || (order.shiprocketCancelledAt && order.courierPending)) return;
+    if ((!order.shiprocketOrderId || order.courierBookedByHand) && !cancelledByHand) {
+      throw new ConflictException({
+        type: "about:blank",
+        title: "Cancel this courier yourself first, then refund with shipmentCancelledByHand",
+        status: 409,
+        code: "shipment_needs_manual_cancel",
+        detail: `It was not booked through the API: AWB ${order.shiprocketTrackingId ?? "unknown"}, ${order.shiprocketCarrier ?? "courier unknown"}.`,
+      });
+    }
+    if (order.shiprocketOrderId) {
+      try {
+        await cancelShiprocketOrder(order.shiprocketOrderId);
+      } catch (error) {
+        if (!cancelledByHand) {
+          throw new BadGatewayException({
+            type: "about:blank",
+            title: "The courier could not be cancelled, so nothing was refunded. Cancel it in ShipRocket, then refund with shipmentCancelledByHand",
+            status: 502,
+            code: "shipment_cancel_failed",
+            detail: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+    }
+    await recordShipmentCancelled(this.db, orderId);
+    await this.audit(adminId, "order.shipment_cancelled", orderId, {
+      shiprocketOrderId: order.shiprocketOrderId ?? null,
+      awb: order.shiprocketTrackingId ?? null,
+      byHand: cancelledByHand,
+    });
   }
 
   /** Book the courier again for a packed order whose booking failed (BH-13). */

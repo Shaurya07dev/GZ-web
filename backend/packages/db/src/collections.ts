@@ -739,12 +739,16 @@ export interface OrderDoc {
   /** NDR, RTO, lost, ... from the webhook. Kept apart from `status` so an
    *  exception never rewinds it; null when the shipment is on track. */
   fulfilmentException?: "ndr" | "rto" | "rto_delivered" | "lost" | "damaged" | "pickup_failed" | "delayed" | null;
+  /** The courier was called off so the order could be refunded (BH-15); nothing books it again. */
+  shiprocketCancelledAt?: FirebaseFirestore.Timestamp | null;
+  /** An admin booked this courier outside the API, so only they can call it off. */
+  courierBookedByHand?: boolean;
   /** ShipRocket's ids for the booked shipment; cancelling takes their order id. */
   shiprocketOrderId?: number | null;
   shiprocketShipmentId?: number | null;
   /** ShipRocket has the order but no courier is coming yet; a retry carries on from there. */
   courierPending?: boolean;
-  /** Held while one caller is booking the courier, so a second can't book it too. */
+  /** Held while one caller is booking the courier or refunding the order, so no one else can. */
   bookingClaimedUntil?: FirebaseFirestore.Timestamp | null;
   /** What the artist entered at Ready to ship. Never in a buyer's view (order-listings.ts). */
   packing?: OrderPacking | null;
