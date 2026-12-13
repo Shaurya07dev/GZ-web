@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { HealthController } from "./health.controller.ts";
+import { AppConfigController } from "./app-config.controller.ts";
 import { NotificationsController } from "./notifications.controller.ts";
 import { BroadcastsController } from "./broadcasts.controller.ts";
 import { EnquiriesController } from "./enquiries.controller.ts";
@@ -92,6 +93,7 @@ import { DbModule } from "./db.module.ts";
   ],
   controllers: [
     HealthController,
+    AppConfigController,
     NotificationsController,
     BroadcastsController,
     EnquiriesController,

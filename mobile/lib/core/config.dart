@@ -41,6 +41,16 @@ class AppConfig {
   /// Sent with bug reports. A test keeps it equal to `version:` in pubspec.yaml.
   static const appVersion = '1.0.0+1';
 
+  /// Where the force-update screen sends people. The App Store page needs the
+  /// numeric id App Store Connect assigns, so until a build passes
+  /// GZ_APP_STORE_URL it opens a store search.
+  static const playStoreUrl =
+      'https://play.google.com/store/apps/details?id=com.galleryzone.app';
+  static const appStoreUrl = String.fromEnvironment(
+    'GZ_APP_STORE_URL',
+    defaultValue: 'https://apps.apple.com/in/iphone/search?term=GalleryZone',
+  );
+
   /// Offline mock backend instead of the real API.
   static const useMockBackend = bool.fromEnvironment('GZ_MOCK');
 }
