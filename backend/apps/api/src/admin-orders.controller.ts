@@ -216,6 +216,11 @@ export class AdminOrdersController {
         amountPaise: order.totalPaise,
         receipt: `refund-${id}`.slice(0, 40),
         notes: { gzOrderId: id, reason: body.reason.slice(0, 200), approvedBy: req.authUser.uid },
+        // If markOrderRefunded below throws (DB write fails), an admin
+        // retry would call createRefund again. The idempotency key tells
+        // Razorpay this is the SAME refund and returns the original
+        // result rather than firing a second one. Issue #85.
+        idempotencyKey: `refund-${id}`,
       });
       await markOrderRefunded(this.db, id, { providerRefundId: refund.id, reason: body.reason });
     } finally {

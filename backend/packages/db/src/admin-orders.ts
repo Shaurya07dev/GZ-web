@@ -39,15 +39,40 @@ export async function listOrdersAdmin(
   let query: FirebaseFirestore.Query = db.collection(Collections.orders).orderBy("createdAt", "desc");
   if (Number.isFinite(limit)) query = query.limit(limit);
   const snap = await query.get();
-  return withNfc(db, await Promise.all(snap.docs.map((d) => decorate(db, d.id, d.data() as OrderDoc))));
+  // decorate() strips artist-only fields for the buyer view (issue #83); admin
+  // needs them for ledger + settlement work, so add them back here with the
+  // original doc as source of truth. Conditional spread keeps the field types
+  // narrow on legacy orders where artistId/artistPricePaise is absent.
+  return withNfc(
+    db,
+    await Promise.all(
+      snap.docs.map(async (d) => {
+        const order = d.data() as OrderDoc;
+        return {
+          ...(await decorate(db, d.id, order)),
+          ...(order.artistId !== undefined ? { artistId: order.artistId } : {}),
+          ...(order.artistPricePaise !== undefined ? { artistPricePaise: order.artistPricePaise } : {}),
+        };
+      }),
+    ),
+  );
 }
 
 export async function getOrderAdmin(db: Firestore, orderId: string): Promise<AdminOrderView | null> {
   const snap = await db.collection(Collections.orders).doc(orderId).get();
   if (!snap.exists) return null;
   const order = snap.data() as OrderDoc;
-  // decorate() leaves the label out of the shared view; an admin may need to print it.
-  const [view] = await withNfc(db, [{ ...(await decorate(db, snap.id, order)), shiprocketLabelUrl: order.shiprocketLabelUrl ?? null }]);
+  // decorate() leaves the label + artist price out of the shared view; an
+  // admin may need to print the label and sees the artist's own price for
+  // reconciliation. Add them back from the order doc. Issue #83.
+  const [view] = await withNfc(db, [
+    {
+      ...(await decorate(db, snap.id, order)),
+      shiprocketLabelUrl: order.shiprocketLabelUrl ?? null,
+      ...(order.artistId !== undefined ? { artistId: order.artistId } : {}),
+      ...(order.artistPricePaise !== undefined ? { artistPricePaise: order.artistPricePaise } : {}),
+    },
+  ]);
   return view ?? null;
 }
 

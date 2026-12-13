@@ -30,7 +30,15 @@ export async function decorate(db: Firestore, id: string, order: OrderDoc): Prom
   const artwork = artworkSnap.data() as ArtworkDoc | undefined;
   // The label and packing photos show the artist's address, so they are not
   // part of the shared view; listArtistOrders adds them back for the artist.
-  const { packing: _packing, shiprocketLabelUrl: _label, ...view } = {
+  //
+  // `artistPricePaise` + `artistId` are the artist's own price and identity --
+  // meant to stay private. Spreading the whole order into the buyer view
+  // leaked them to anyone fetching /v1/orders or an order detail: comparing
+  // artistPricePaise with displayPricePaise shows the platform's margin on
+  // every piece. Strip them here; listArtistOrders adds them back for the
+  // artist / admin (issue #83, 13 Dec 2026). Companion price-leak guard for
+  // artworks: `check:price-leak`.
+  const { packing: _packing, shiprocketLabelUrl: _label, artistPricePaise: _artistPrice, artistId: _artistId, ...view } = {
     id,
     ...order,
     status: forClients(order.status),
@@ -90,6 +98,12 @@ export async function listArtistOrders(db: Firestore, artistId: string): Promise
         ...view,
         packing: order.packing ?? null,
         shiprocketLabelUrl: order.shiprocketLabelUrl ?? null,
+        // Re-added here: stripped in decorate() to stop buyers reading them,
+        // but the artist's own order view legitimately needs both. Both are
+        // optional on OrderDoc (legacy pre-30-Oct-2026 orders predate the
+        // columns); conditional spread keeps the field types narrow. Issue #83.
+        ...(order.artistId !== undefined ? { artistId: order.artistId } : {}),
+        ...(order.artistPricePaise !== undefined ? { artistPricePaise: order.artistPricePaise } : {}),
         artistNetPaise: sales.get(d.id)?.netPaise ?? pricing?.artistPricePaise ?? 0,
       };
     }),
