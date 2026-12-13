@@ -1002,6 +1002,71 @@ void main() {
       expect(find.text('Cancel'), findsOneWidget);
     });
 
+    testWidgets('removing a photo asks first, and the last one stays', (
+      tester,
+    ) async {
+      await _open(tester, _Artist(existing: stored()), artworkId: 'aw-9');
+
+      await _tap(tester, find.byTooltip('Remove photo 1'));
+      await _tap(tester, find.text('Keep'));
+      expect(find.text('2 / 8 uploaded'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Remove photo 1'));
+      await _tap(tester, find.text('Remove'));
+      expect(find.text('1 / 8 uploaded'), findsOneWidget);
+
+      await _tap(tester, find.byTooltip('Remove photo 1'));
+      expect(find.text('Remove this photo?'), findsNothing);
+      expect(
+        find.textContaining('A listing needs at least one photo'),
+        findsOneWidget,
+      );
+      expect(find.text('1 / 8 uploaded'), findsOneWidget);
+    });
+
+    testWidgets('press, hold and drag changes which photo is the cover', (
+      tester,
+    ) async {
+      final repository = _Artist(existing: stored());
+      await _open(tester, repository, artworkId: 'aw-9');
+
+      final second = find.text('Photo 2');
+      await tester.ensureVisible(second);
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(tester.getCenter(second));
+      await tester.pump(const Duration(seconds: 1));
+      await drag.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await drag.moveBy(const Offset(0, -80));
+      await tester.pumpAndSettle();
+      await drag.up();
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Save changes'));
+
+      expect(repository.edits.single.images.map((i) => i.id), ['i2', 'i1']);
+    });
+
+    testWidgets('a sold piece cannot have its photos changed', (tester) async {
+      await _open(
+        tester,
+        _Artist(existing: stored(status: ArtworkStatus.sold)),
+        artworkId: 'aw-9',
+      );
+
+      expect(
+        tester
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byTooltip('Remove photo 1'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.textContaining('drag, to change the order'), findsNothing);
+    });
+
     testWidgets('saves with the photos it has and the size it was given', (
       tester,
     ) async {
@@ -1014,6 +1079,7 @@ void main() {
       );
 
       await _tap(tester, find.byTooltip('Remove photo 1'));
+      await _tap(tester, find.text('Remove'));
       await _tap(tester, find.text('Camera'));
       await _type(tester, 'Title', 'Monsoon, Madurai II');
       await _tap(tester, find.text('Save changes'));

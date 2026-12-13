@@ -297,6 +297,43 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
     }
   }
 
+  /// Removal takes effect when the form is saved; a photo already on the
+  /// piece is confirmed first.
+  Future<void> _removePhoto(int index) async {
+    final image = _images[index];
+    if (_isEdit && _images.length == 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'A listing needs at least one photo. Add the new one first, then remove this one.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (!image.isNew) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Remove this photo?'),
+          content: const Text('It is deleted when you save your changes.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Keep'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Remove'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _images.remove(image));
+  }
+
   // --- Type of artwork ---------------------------------------------------------------
 
   Future<void> _pickType() async {
@@ -637,7 +674,10 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
                   ),
                   const SizedBox(height: 16),
                 ],
-                _photosSection(theme),
+                _photosSection(
+                  theme,
+                  locked: _isEdit && !(editState?.editable ?? false),
+                ),
                 const SizedBox(height: 16),
                 _detailsSection(theme),
                 const SizedBox(height: 16),
@@ -718,7 +758,7 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
 
   // --- Sections ------------------------------------------------------------------------
 
-  Widget _photosSection(ThemeData theme) {
+  Widget _photosSection(ThemeData theme, {required bool locked}) {
     final full = _images.length >= maxArtworkImages;
     return _Section(
       title: 'Artwork images',
@@ -737,17 +777,28 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
             height: 1.4,
           ),
         ),
+        if (!locked && _images.length > 1) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Press and hold a photo, then drag, to change the order.',
+            style: theme.textTheme.labelSmall,
+          ),
+        ],
         const SizedBox(height: 12),
-        _ImageGrid(
+        _ImageList(
           images: _images,
-          onRemove: (index) => setState(() => _images.removeAt(index)),
+          onRemove: locked ? null : _removePhoto,
+          onReorder: (from, to) =>
+              setState(() => _images.insert(to, _images.removeAt(from))),
         ),
         const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: full ? null : () => _addPhotos(ImageSource.camera),
+                onPressed: full || locked
+                    ? null
+                    : () => _addPhotos(ImageSource.camera),
                 icon: const Icon(LucideIcons.camera, size: 16),
                 label: const Text('Camera'),
               ),
@@ -755,7 +806,9 @@ class _ArtworkUploadScreenState extends ConsumerState<ArtworkUploadScreen> {
             const SizedBox(width: 12),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: full ? null : () => _addPhotos(ImageSource.gallery),
+                onPressed: full || locked
+                    ? null
+                    : () => _addPhotos(ImageSource.gallery),
                 icon: const Icon(LucideIcons.imagePlus, size: 16),
                 label: const Text('Gallery'),
               ),
@@ -1668,14 +1721,21 @@ class _Preview extends StatelessWidget {
   }
 }
 
-/// Picked files are device paths, not bundled assets or URLs, so they render
+/// The photos in order, cover first. Files picked but not yet uploaded render
 /// through `Image.file`; photos already on the piece go through
 /// [ArtworkImageView].
-class _ImageGrid extends StatelessWidget {
-  const _ImageGrid({required this.images, required this.onRemove});
+class _ImageList extends StatelessWidget {
+  const _ImageList({
+    required this.images,
+    required this.onRemove,
+    required this.onReorder,
+  });
 
   final List<_FormImage> images;
-  final ValueChanged<int> onRemove;
+
+  /// Null when the piece is locked: nothing can be removed or moved.
+  final ValueChanged<int>? onRemove;
+  final ReorderCallback onReorder;
 
   @override
   Widget build(BuildContext context) {
@@ -1692,22 +1752,21 @@ class _ImageGrid extends StatelessWidget {
       );
     }
 
-    return GridView.builder(
+    return ReorderableListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-      ),
+      buildDefaultDragHandles: onRemove != null,
       itemCount: images.length,
+      onReorderItem: onReorder,
       itemBuilder: (context, index) {
         final image = images[index];
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.md),
+        return ListTile(
+          key: ObjectKey(image),
+          contentPadding: EdgeInsets.zero,
+          leading: ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            child: SizedBox.square(
+              dimension: 56,
               child: image.isNew
                   ? Image.file(
                       File(image.url),
@@ -1718,39 +1777,17 @@ class _ImageGrid extends StatelessWidget {
                     )
                   : ArtworkImageView(url: image.url),
             ),
-            Positioned(
-              top: 2,
-              right: 2,
-              child: IconButton(
-                iconSize: 14,
-                tooltip: 'Remove photo ${index + 1}',
-                visualDensity: VisualDensity.compact,
-                style: IconButton.styleFrom(
-                  backgroundColor: theme.colorScheme.surface.withValues(
-                    alpha: 0.85,
-                  ),
-                ),
-                icon: const Icon(Icons.close),
-                onPressed: () => onRemove(index),
-              ),
-            ),
-            if (index == 0)
-              Positioned(
-                bottom: 4,
-                left: 4,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surface.withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Text('Cover', style: theme.textTheme.labelSmall),
-                ),
-              ),
-          ],
+          ),
+          title: Text(
+            index == 0 ? 'Cover' : 'Photo ${index + 1}',
+            style: theme.textTheme.bodySmall,
+          ),
+          trailing: IconButton(
+            iconSize: 18,
+            tooltip: 'Remove photo ${index + 1}',
+            icon: const Icon(Icons.close),
+            onPressed: onRemove == null ? null : () => onRemove!(index),
+          ),
         );
       },
     );
