@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RotateCcw, X } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
@@ -49,19 +49,23 @@ function MarketplacePageContent() {
   // Keep filters in sync when the URL's `q` or `category` param changes
   // without a remount — e.g. the header's search popover routes to
   // `/marketplace?q=sunset` while this page is already mounted (soft nav).
-  // Without this effect the useState initializer only runs once, so the
+  // Without this the useState initializer only runs once, so the
   // header's query would vanish into thin air. Reported 5 Nov 2026 as
   // "the search button is not working".
+  // Adjusted during render (not in an effect) when the params change, so
+  // the page doesn't paint once with stale filters and then render again.
   const qParam = searchParams.get("q") ?? "";
   const catParam = searchParams.get("category") ?? "";
-  useEffect(() => {
+  const [syncedParams, setSyncedParams] = useState({ q: qParam, cat: catParam });
+  if (syncedParams.q !== qParam || syncedParams.cat !== catParam) {
+    setSyncedParams({ q: qParam, cat: catParam });
     setFilters((f) => {
       const nextQuery = qParam || undefined;
       const nextCategory = catParam ? [catParam] : f.category;
       if (f.query === nextQuery && (f.category?.[0] ?? "") === catParam) return f;
       return { ...f, query: nextQuery, category: nextCategory, page: undefined };
     });
-  }, [qParam, catParam]);
+  }
 
   // The unfiltered first page, newest first: its facets feed the hero's
   // category pills, and it picks the piece the passport band shows (one with a

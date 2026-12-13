@@ -190,7 +190,7 @@ export function VerifyPhoneSection() {
               disabled={busy}
               className="text-xs text-muted-foreground underline-offset-4 hover:underline disabled:opacity-50"
             >
-              Didn't get it? Resend
+              Didn’t get it? Resend
             </button>
             <Button onClick={handleVerify} disabled={busy || code.length !== 6}>
               {busy ? (
