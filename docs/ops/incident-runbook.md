@@ -13,7 +13,7 @@ API on Railway, website on Vercel, data in Firestore, payments on Razorpay.
 ## 1. Payment captured, order not paid
 
 1. In Razorpay, confirm the payment is **captured** and its amount equals the order total. If the amounts differ, do not mark the order paid: refund.
-2. **Check the piece has not been sold to someone else** (another `paid` order with the same `artworkId`). If it has, refund in the Razorpay dashboard and stop. Nothing in the code refuses a late payment for a sold piece: a resent webhook or the script below would sell it twice.
+2. **Check the piece has not been sold to someone else** (another `paid` order with the same `artworkId`). If it has, refund in the Razorpay dashboard and stop. With the Payments PR (#81) live, a resent webhook refuses such a payment by itself (the order becomes `paid_conflict` and is refunded automatically), but the script below does not check: never run it for a sold piece.
 3. Check the order was not already refunded (`providerRefundId` set). If it was, stop: the same steps would mark it paid again.
 4. Resend the webhook (section 3). Or run the script, dry run first:
    ```
@@ -30,7 +30,7 @@ API on Railway, website on Vercel, data in Firestore, payments on Razorpay.
 
 **Gallery reservation that lost the race** (`reservationIntents`, `status: needs_refund`). The API refunds it itself and retries for 24 hours. After `refundGiveUpAt` it stops: check in Razorpay that no refund exists, refund there, and record the refund id on the document.
 
-**Paid order the buyer wants refunded:** admin console, order, **Refund order** (only while paid, confirmed or packed). It refunds the full total and cancels the order. It does **not** relist the piece or reverse the artist's settlement: do both by hand.
+**Paid order the buyer wants refunded:** admin console, order, **Refund order** (only while paid, confirmed or packed). It cancels the Shiprocket courier first (refused once the parcel is collected), refunds the full total, cancels the order and reverses the artist's settlement in the ledger. A piece the courier never collected goes back on the marketplace; otherwise a `refund_not_relisted` reconciliation flag says why it didn't. (Needs the Payments PR #81 and the Fulfilment PR #82.)
 
 ## 3. Resending a webhook
 
