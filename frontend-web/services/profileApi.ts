@@ -4,6 +4,7 @@
 // the full number in a doc no read route returns and hands back a mask.
 
 import { http } from "@/lib/api";
+import { compressImage } from "@/lib/image/compress";
 
 export interface OwnProfileDto {
   uid: string;
@@ -114,7 +115,8 @@ export const profileApi = {
   //   2. PUT the file bytes straight to the bucket
   //   3. confirmPhoto(key) tells the API to accept and point the account at it
   // Keeps the API off the hot path: file bytes never traverse our server.
-  async uploadPhoto(file: File): Promise<string> {
+  async uploadPhoto(original: File): Promise<string> {
+    const file = await compressImage(original, "avatar");
     const type = file.type;
     if (!(PROFILE_PHOTO_CONTENT_TYPES as readonly string[]).includes(type)) {
       throw new Error("Choose a JPEG, PNG or WebP image.");
