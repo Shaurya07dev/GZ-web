@@ -33,6 +33,7 @@ import {
   type Db,
 } from "@galleryzone/db";
 import { Public, Roles } from "../auth/roles.decorator.ts";
+import { billedLimit } from "../auth/throttle.ts";
 import type { AuthenticatedRequest } from "../auth/roles.guard.ts";
 import { DB } from "../db.module.ts";
 import { CashfreeVerification } from "./cashfree-verification.ts";
@@ -86,7 +87,7 @@ export class VerificationController {
    */
   @Roles("artist", "aggregator")
   // Every call is a billed Cashfree lookup: a person retries a few times, a script would run up the bill.
-  @Throttle({ burst: { limit: 3, ttl: 60_000 }, sustained: { limit: 10, ttl: 3_600_000 } })
+  @Throttle(billedLimit(10))
   @Post("profile/gstin/verify")
   async verifyGstin(@Req() req: AuthenticatedRequest) {
     const { gstin, companyName } = await savedGstin(this.db, req.authUser.uid);
@@ -118,7 +119,7 @@ export class VerificationController {
    */
   @Roles("artist", "aggregator")
   // Every call is a billed Cashfree lookup: a person retries a few times, a script would run up the bill.
-  @Throttle({ burst: { limit: 3, ttl: 60_000 }, sustained: { limit: 10, ttl: 3_600_000 } })
+  @Throttle(billedLimit(10))
   @Post("profile/aadhaar/digilocker")
   async startDigiLocker(@Req() req: AuthenticatedRequest) {
     const verificationId = `gz-dl-${randomUUID()}`;

@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { HealthController } from "./health.controller.ts";
+import { AppConfigController } from "./app-config.controller.ts";
 import { NotificationsController } from "./notifications.controller.ts";
 import { BroadcastsController } from "./broadcasts.controller.ts";
 import { EnquiriesController } from "./enquiries.controller.ts";
@@ -41,12 +42,16 @@ import { PassportController } from "./passport.controller.ts";
 import { OwnershipController } from "./ownership.controller.ts";
 import { MouController } from "./mou.controller.ts";
 import { ImagesController } from "./images.controller.ts";
+import { KycDocumentsController } from "./kyc-documents.controller.ts";
 import { Storage } from "./storage.ts";
 import { ListingBackfill } from "./listing-backfill.ts";
 import { HoldingExpirySweep } from "./holding-expiry.ts";
 import { NfcReminderSweep } from "./nfc-reminders.ts";
 import { AbandonedCartSweep } from "./abandoned-cart.ts";
+import { StaleOrderSweep } from "./stale-order-sweep.ts";
+import { BroadcastFanout } from "./broadcast-fanout.ts";
 import { Mailer } from "./mail/mailer.ts";
+import { MailOutbox } from "./mail/outbox.ts";
 import { Emails } from "./mail/emails.ts";
 import { PushSender } from "./mail/push.ts";
 import { NotificationPreferencesController } from "./notification-preferences.controller.ts";
@@ -71,23 +76,28 @@ import { Razorpay } from "./payments/razorpay.ts";
 import { CashfreeVerification } from "./verification/cashfree-verification.ts";
 import { VerificationController } from "./verification/verification.controller.ts";
 import { RolesGuard } from "./auth/roles.guard.ts";
+import { accountTracker } from "./auth/throttle.ts";
 import { requestIdMiddleware } from "./request-id.middleware.ts";
 import { DbModule } from "./db.module.ts";
 
 @Module({
   imports: [
     DbModule,
-    // Per-IP token buckets, in memory (one instance today). "burst" stops
-    // scripted hammering of the public routes; "sustained" caps a single
-    // client at a rate a human never reaches. Auth-gated routes get the
-    // same limits — a stolen token shouldn't scrape the API either.
-    ThrottlerModule.forRoot([
-      { name: "burst", ttl: 1_000, limit: 20 },
-      { name: "sustained", ttl: 60_000, limit: 300 },
-    ]),
+    // Token buckets per route, in memory (one instance today), counted per
+    // account on signed-in routes and per address otherwise (auth/throttle.ts).
+    // "burst" stops scripted hammering; "sustained" caps a single client at a
+    // rate a human never reaches — a stolen token shouldn't scrape the API.
+    ThrottlerModule.forRoot({
+      throttlers: [
+        { name: "burst", ttl: 1_000, limit: 20 },
+        { name: "sustained", ttl: 60_000, limit: 300 },
+      ],
+      getTracker: accountTracker(),
+    }),
   ],
   controllers: [
     HealthController,
+    AppConfigController,
     NotificationsController,
     BroadcastsController,
     EnquiriesController,
@@ -133,6 +143,7 @@ import { DbModule } from "./db.module.ts";
     OwnershipController,
     MouController,
     ImagesController,
+    KycDocumentsController,
     PaymentsController,
     VerificationController,
     ProfileController,
@@ -158,7 +169,10 @@ import { DbModule } from "./db.module.ts";
     HoldingExpirySweep,
     NfcReminderSweep,
     AbandonedCartSweep,
+    StaleOrderSweep,
+    BroadcastFanout,
     Mailer,
+    MailOutbox,
     Emails,
     PushSender,
     WhatsAppSender,

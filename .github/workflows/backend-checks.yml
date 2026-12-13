@@ -45,9 +45,8 @@ jobs:
           cache: "npm"
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      # TODO SEC-01 backend phase: remove continue-on-error once high and critical are fixed.
-      - name: Dependency audit (non-blocking)
-        continue-on-error: true
+      # Blocks on high and critical. unzipper and websocket-driver fixes live in backend/package.json and the lock.
+      - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high
       - run: npm run check
 

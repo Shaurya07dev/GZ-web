@@ -144,11 +144,20 @@ export class Mailer {
 
   /** Fire-and-forget: resolves to the Resend message id, or null when not sent. Never throws. */
   async send(mail: OutgoingMail): Promise<string | null> {
+    return (await this.dispatch(mail)).id;
+  }
+
+  /** The same, for the outbox: false when the send failed and is worth trying again later. Never throws. */
+  async trySend(mail: OutgoingMail): Promise<boolean> {
+    return !(await this.dispatch(mail)).failed;
+  }
+
+  private async dispatch(mail: OutgoingMail): Promise<{ id: string | null; failed: boolean }> {
     const to = Array.isArray(mail.to) ? mail.to : [mail.to];
     const label = logLabel(mail.idempotencyKey);
     if (!this.client) {
       this.logger.log(`[dry-run] to=${logLabel(mail.idempotencyKey) === "password-reset" ? "(hidden)" : to.join(",")} subject="${mail.subject}" key=${label}`);
-      return null;
+      return { id: null, failed: false };
     }
     // Per-recipient per-template throttle (audit 6.3). Skip the send
     // (don't throw — the caller's code treats the send as fire-and-
@@ -161,7 +170,8 @@ export class Mailer {
       );
       // Remove throttled recipients from the real send; if nothing left, bail.
       const remaining = to.filter((r) => !throttledRecipients.includes(r));
-      if (remaining.length === 0) return null;
+      // Not sent: the outbox tries it again once the window has passed.
+      if (remaining.length === 0) return { id: null, failed: true };
       // Rewrite the recipient list to just the un-throttled ones.
       mail = { ...mail, to: remaining };
     }
@@ -189,7 +199,7 @@ export class Mailer {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         const { data, error, headers } = await this.client.emails.send(payload, { idempotencyKey: mail.idempotencyKey.slice(0, 256) });
-        if (!error) return data?.id ?? null;
+        if (!error) return { id: data?.id ?? null, failed: false };
 
         const retryAfter = Number(headers?.["retry-after"]);
         const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 10) * 1000 : 500 * 2 ** attempt;
@@ -201,7 +211,7 @@ export class Mailer {
           continue;
         }
         this.logger.error(`send failed (${label}): ${error.name} ${error.message}${this.hint(error.name)}`);
-        return null;
+        return { id: null, failed: true };
       } catch (error) {
         // A network error before any answer. The idempotency key makes the retry safe.
         if (attempt < MAX_ATTEMPTS) {
@@ -210,10 +220,10 @@ export class Mailer {
           continue;
         }
         this.logger.error(`send threw (${label}): ${String(error)}`);
-        return null;
+        return { id: null, failed: true };
       }
     }
-    return null;
+    return { id: null, failed: true };
   }
 
   /** What to do about the failures that are settings, not bugs. */

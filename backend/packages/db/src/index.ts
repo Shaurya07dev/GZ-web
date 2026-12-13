@@ -72,3 +72,8 @@ export * from "./doc-field-guards.ts";
 export * from "./unique-identifiers.ts";
 export * from "./shipment-booking-queue.ts";
 export * from "./coupons.ts";
+export * from "./leases.ts";
+export * from "./ping.ts";
+export * from "./stale-orders.ts";
+export * from "./kyc-documents.ts";
+export * from "./outbox.ts";

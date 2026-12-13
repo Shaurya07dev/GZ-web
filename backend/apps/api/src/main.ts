@@ -23,8 +23,8 @@ async function bootstrap() {
   // Secure ID's over the timestamp plus the body) are computed over the exact
   // bytes received, so a re-serialised body will not match.
   const app = await NestFactory.create(AppModule, { rawBody: true, bodyParser: true });
-  // Image bytes for the fallback upload route arrive as the raw body.
-  app.use(express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "16mb" }));
+  // File bytes for the fallback image upload and the KYC documents arrive as the raw body.
+  app.use(express.raw({ type: ["image/jpeg", "image/png", "image/webp", "application/pdf"], limit: "16mb" }));
   app.getHttpAdapter().getInstance().set("trust proxy", 1);
   // JSON API + images: never framed, never sniffed, HTTPS only. Images are loaded
   // cross-origin by the website, hence cross-origin CORP.

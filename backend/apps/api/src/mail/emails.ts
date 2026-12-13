@@ -33,6 +33,7 @@ import { DB, ENV } from "../db.module.ts";
 import { renderEmail } from "./layout.ts";
 import { handoutAttachment } from "./handouts.ts";
 import { Mailer } from "./mailer.ts";
+import { MailOutbox } from "./outbox.ts";
 import { PushSender } from "./push.ts";
 import { asText } from "./rich.ts";
 import * as T from "./templates.ts";
@@ -51,6 +52,12 @@ export function oobCodeOf(actionLink: string): string | null {
 /** A one-time link is not kept in the in-app inbox: it goes to whoever typed the address, and works once. */
 const NOT_IN_INBOX = ["password-reset/", "verify-email/"];
 
+/**
+ * Sent inside the request, not queued: someone is waiting for it, or it carries
+ * a one-time code or link that should not sit in the database.
+ */
+const SENT_AT_ONCE = ["signup-email-otp/", "password-reset-otp/", "password-reset/", "verify-email/", "welcome/"];
+
 /** A key part that changes every time, for emails that can legitimately happen again. */
 const again = (): string => Date.now().toString(36);
 
@@ -64,6 +71,7 @@ export class Emails {
     @Inject(ENV) env: AppEnv,
     private readonly mailer: Mailer,
     private readonly push: PushSender,
+    private readonly outbox: MailOutbox,
   ) {
     this.ctx = { site: (process.env.PUBLIC_SITE_URL || env.corsOrigins[0] || "https://www.galleryzone.in").replace(/\/$/, "") };
   }
@@ -140,7 +148,7 @@ export class Emails {
       }).catch((error: unknown) => this.logger.warn(`in-app notification ${key} failed: ${error instanceof Error ? error.message : String(error)}`));
     }
     const { html, text } = renderEmail(this.ctx, layout);
-    await this.mailer.send({
+    const mail = {
       to: recipients,
       subject: content.subject,
       html,
@@ -148,8 +156,17 @@ export class Emails {
       idempotencyKey: key,
       replyTo: content.replyTo,
       tag: key.split("/")[0],
-      ...(attachments && attachments.length ? { attachments } : {}),
-    });
+    };
+    // Attachments are too big for a queue entry. MAIL_OUTBOX=false sends everything at once.
+    const queue = this.mailer.enabled && !attachments?.length && !SENT_AT_ONCE.some((p) => key.startsWith(p)) && process.env.MAIL_OUTBOX !== "false";
+    if (queue) {
+      await this.outbox.queue(mail).catch(async (error: unknown) => {
+        this.logger.warn(`could not queue ${mail.tag}: ${String(error)}`);
+        await this.mailer.send(mail);
+      });
+    } else {
+      await this.mailer.send({ ...mail, ...(attachments && attachments.length ? { attachments } : {}) });
+    }
     if (inApp) {
       // Push mirrors the in-app notification. Non-blocking: the mail has
       // already landed and PushSender swallows its own errors, but awaiting

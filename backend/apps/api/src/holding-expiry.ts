@@ -13,9 +13,7 @@
 // Turn the whole thing off with HOLDING_EXPIRY_SWEEP=false.
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
-import { bumpRefundAttempt, completeShipmentBooking, expireDueHoldings, flagDueDay20Reminders, markIntentRefunded, pickDueRefunds, pickDueShipmentBookings, type Db } from "@galleryzone/db";
-import { Timestamp, FieldValue } from "firebase-admin/firestore";
-import { randomUUID } from "node:crypto";
+import { bumpRefundAttempt, completeShipmentBooking, expireDueHoldings, flagDueDay20Reminders, markIntentRefunded, pickDueRefunds, pickDueShipmentBookings, withLease, type Db } from "@galleryzone/db";
 import { DB } from "./db.module.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { Emails } from "./mail/emails.ts";
@@ -25,16 +23,12 @@ import { bookInboundShipment, bookOutboundAggregatorSaleShipment, bookOutboundOr
 import { Collections, type AggregatorHoldingDoc, type AggregatorSaleDoc } from "@galleryzone/db";
 
 const EVERY_MS = 15 * 60_000;
-const LEASE_TTL_MS = 10 * 60_000; // 10 min — comfortably longer than one sweep
-const LEASE_DOC = "holding-expiry-sweep";
-const LEASE_COLLECTION = "sweepLocks";
 
 @Injectable()
 export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(HoldingExpirySweep.name);
   private timer: NodeJS.Timeout | null = null;
   private running = false;
-  private readonly instanceId = randomUUID();
 
   constructor(
     @Inject(DB) private readonly db: Db,
@@ -43,51 +37,6 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
     private readonly ewayBill: EwayBillService,
     private readonly razorpay: Razorpay,
   ) {}
-
-  /**
-   * Try to acquire the Firestore lease. Returns true if we got it,
-   * false if another instance currently holds it. The lease auto-
-   * expires in LEASE_TTL_MS, so a crashed holder can't deadlock the
-   * sweep forever.
-   */
-  private async acquireLease(): Promise<boolean> {
-    const ref = this.db.collection(LEASE_COLLECTION).doc(LEASE_DOC);
-    try {
-      return await this.db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        const now = Date.now();
-        const existing = snap.data() as
-          | { heldBy: string; expiresAt: FirebaseFirestore.Timestamp }
-          | undefined;
-        if (existing && existing.expiresAt.toMillis() > now && existing.heldBy !== this.instanceId) {
-          return false;
-        }
-        tx.set(ref, {
-          heldBy: this.instanceId,
-          acquiredAt: FieldValue.serverTimestamp(),
-          expiresAt: Timestamp.fromMillis(now + LEASE_TTL_MS),
-        });
-        return true;
-      });
-    } catch (err) {
-      this.logger.warn(`lease acquire failed: ${String(err)}`);
-      return false;
-    }
-  }
-
-  private async releaseLease(): Promise<void> {
-    const ref = this.db.collection(LEASE_COLLECTION).doc(LEASE_DOC);
-    try {
-      await this.db.runTransaction(async (tx) => {
-        const snap = await tx.get(ref);
-        const existing = snap.data() as { heldBy?: string } | undefined;
-        if (existing?.heldBy !== this.instanceId) return;
-        tx.delete(ref);
-      });
-    } catch {
-      // Lease expiry will clean up anyway.
-    }
-  }
 
   /**
    * Drain the shipmentBookingQueue — any Shiprocket booking that
@@ -191,51 +140,48 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
   async sweep(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    // Try to grab the cross-instance lease before doing any real work.
-    // If another Railway instance holds it, this tick is a no-op.
-    const leased = await this.acquireLease();
-    if (!leased) {
-      this.running = false;
-      return;
-    }
     try {
-      // Shipment-booking retries first — a queued booking means the
-      // holding/sale is already real but the courier never got called.
-      // The sooner we retry the smaller the courier's "you booked late"
-      // window. Audit 6.1.
-      await this.retryShipmentBookings();
-
-      // Reservation-intent refund retries (audit 1.7): buyer paid,
-      // allocation was lost, the inline refund call failed. Retry
-      // every sweep tick until success or giveUpAt (24h), after
-      // which admin has to call Razorpay by hand.
-      await this.retryNeedsRefundIntents();
-
-      // Day-20 reminders — these only READ + stamp an
-      // idempotency marker, never close a holding. Safe to run
-      // before the end-of-window pass.
-      const day20 = await flagDueDay20Reminders(this.db);
-      if (day20.length) {
-        this.logger.log(`flagged ${day20.length} placement(s) at day 20`);
-        for (const d of day20) {
-          void this.emails.holdingDisplayDay20(d).catch(this.emails.swallow("day-20 reminder mail"));
-        }
-      }
-
-      const { expired, failed } = await expireDueHoldings(this.db);
-      for (const f of failed) this.logger.error(`could not end holding ${f.holdingId}: ${f.error}`);
-      if (!expired.length) return;
-      this.logger.log(`ended ${expired.length} placement(s) whose window ran out`);
-      // The pieces are back on the marketplace and open to the next aggregator.
-      this.cache.clear();
-      for (const e of expired) {
-        void this.emails.holdingPeriodEnded(e).catch(this.emails.swallow("holding period ended mail"));
-      }
+      // If another Railway instance holds the lease, this tick is a no-op.
+      await withLease(this.db, "holding-expiry-sweep", 2 * EVERY_MS, () => this.tick());
     } catch (error) {
       this.logger.error(`holding expiry sweep failed: ${String(error)}`);
     } finally {
-      await this.releaseLease();
       this.running = false;
+    }
+  }
+
+  private async tick(): Promise<void> {
+    // Shipment-booking retries first — a queued booking means the
+    // holding/sale is already real but the courier never got called.
+    // The sooner we retry the smaller the courier's "you booked late"
+    // window. Audit 6.1.
+    await this.retryShipmentBookings();
+
+    // Reservation-intent refund retries (audit 1.7): buyer paid,
+    // allocation was lost, the inline refund call failed. Retry
+    // every sweep tick until success or giveUpAt (24h), after
+    // which admin has to call Razorpay by hand.
+    await this.retryNeedsRefundIntents();
+
+    // Day-20 reminders — these only READ + stamp an
+    // idempotency marker, never close a holding. Safe to run
+    // before the end-of-window pass.
+    const day20 = await flagDueDay20Reminders(this.db);
+    if (day20.length) {
+      this.logger.log(`flagged ${day20.length} placement(s) at day 20`);
+      for (const d of day20) {
+        void this.emails.holdingDisplayDay20(d).catch(this.emails.swallow("day-20 reminder mail"));
+      }
+    }
+
+    const { expired, failed } = await expireDueHoldings(this.db);
+    for (const f of failed) this.logger.error(`could not end holding ${f.holdingId}: ${f.error}`);
+    if (!expired.length) return;
+    this.logger.log(`ended ${expired.length} placement(s) whose window ran out`);
+    // The pieces are back on the marketplace and open to the next aggregator.
+    this.cache.clear();
+    for (const e of expired) {
+      void this.emails.holdingPeriodEnded(e).catch(this.emails.swallow("holding period ended mail"));
     }
   }
 }

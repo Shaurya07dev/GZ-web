@@ -85,6 +85,11 @@ export class Storage implements OnModuleInit {
     );
   }
 
+  /** A short-lived GET URL for a private object that no public route serves (KYC documents). */
+  presignDownload(key: string, expiresInSeconds: number): Promise<string> {
+    return getSignedUrl(this.s3(), new GetObjectCommand({ Bucket: this.bucket, Key: key, ResponseCacheControl: "private, no-store" }), { expiresIn: expiresInSeconds });
+  }
+
   /** Server-side put — the fallback when a browser can't reach the bucket directly. */
   async put(key: string, body: Buffer, contentType: string): Promise<void> {
     await this.s3().send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType, ContentLength: body.length }));

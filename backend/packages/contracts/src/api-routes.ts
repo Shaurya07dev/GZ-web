@@ -139,6 +139,9 @@ export const apiRoutes: readonly RouteSpec[] = [
   // --- Trust / KYC / Insurance ---------------------------------------------------
   { method: "POST", path: "/v1/admin/moderation/kyc/:userId/approve", authRole: "admin", summary: "Approve KYC", replaces: "adminService.approveKyc" },
   { method: "POST", path: "/v1/admin/moderation/kyc/:userId/reject", authRole: "admin", summary: "Reject KYC, reason required", replaces: "adminService.rejectKyc" },
+  { method: "POST", path: "/v1/kyc/documents", authRole: "customer", summary: "Upload an extra identity or address proof to private storage (raw file body, ?kind=; also artist, aggregator)", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/users/:userId/kyc-documents", authRole: "admin", summary: "One user's uploaded KYC documents", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/users/:userId/kyc-documents/:documentId/url", authRole: "admin", summary: "A 5-minute signed URL for one KYC document", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/moderation/payout/:userId/approve", authRole: "admin", summary: "Approve payout (bank + IFSC)", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/moderation/payout/:userId/reject", authRole: "admin", summary: "Reject payout, reason required", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/moderation/payout", authRole: "admin", summary: "Payout review queue", replaces: "n/a — new" },

@@ -1746,6 +1746,11 @@ export interface BroadcastDoc {
   sentBy: string;
   sentAt: FirebaseFirestore.Timestamp;
   recipientCount: number;
+  /** Delivery runs in the background (broadcasts.ts). Absent on broadcasts sent before it did. */
+  status?: "sending" | "sent";
+  /** Id of the last account covered, so an interrupted delivery carries on from there. */
+  cursor?: string | null;
+  deliveredCount?: number;
 }
 
 export interface MessageThreadDoc {

@@ -4,10 +4,10 @@
 // messageThreads, read by GET /v1/messages) and a bell notification that points at it. The broadcast itself
 // is kept in `broadcasts` so the admin can see what was sent, to whom, and by whom.
 //
-// ponytail: the fan-out is one batch write per 200 recipients, run one after another, inside the request. Fine
-// for hundreds or a few thousand accounts; move it to a background job if the audience ever grows past that.
+// Sending only records the broadcast; deliverBroadcasts() writes the recipients' copies afterwards, 200
+// accounts at a time, saving its place with each page so a restart carries on where it stopped.
 
-import { FieldValue, type Firestore } from "firebase-admin/firestore";
+import { FieldPath, FieldValue, type Firestore } from "firebase-admin/firestore";
 import { Collections, type BroadcastDoc, type MessageThreadDoc, type UserDoc } from "./collections.ts";
 import { DbError } from "./errors.ts";
 import { notificationIdFor, userNotificationsCol, type NotificationDoc } from "./notifications.ts";
@@ -58,7 +58,10 @@ export interface BroadcastInput {
   url: string | null;
 }
 
-export async function sendBroadcast(db: Firestore, input: BroadcastInput): Promise<{ id: string; recipientCount: number }> {
+const PAGE = 200;
+
+/** Records a broadcast for delivery. recipientCount is who it reaches now; the delivered total replaces it. */
+export async function queueBroadcast(db: Firestore, input: BroadcastInput): Promise<{ id: string; recipientCount: number }> {
   const title = input.title.trim();
   const body = input.body.trim();
   const audiences = [...new Set(input.audiences)];
@@ -79,36 +82,11 @@ export async function sendBroadcast(db: Firestore, input: BroadcastInput): Promi
     sentBy: input.adminId,
     sentAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
     recipientCount: uids.length,
+    status: "sending",
+    cursor: null,
+    deliveredCount: 0,
   };
   await ref.create(doc);
-
-  const notificationKey = notificationIdFor(`broadcast/${ref.id}`);
-  const preview = previewOf(body);
-  const roleOf = new Map(accounts.map((a) => [a.id, a.role]));
-  for (let i = 0; i < uids.length; i += 200) {
-    const batch = db.batch();
-    for (const uid of uids.slice(i, i + 200)) {
-      const thread: Omit<MessageThreadDoc, "receivedAt"> & { receivedAt: FieldValue } = {
-        userId: uid,
-        fromLabel: "GalleryZone",
-        subject: title,
-        preview,
-        body,
-        unread: true,
-        receivedAt: FieldValue.serverTimestamp(),
-      };
-      batch.create(db.collection(Collections.messageThreads).doc(`bc_${ref.id}_${uid}`), thread);
-      const bell: Omit<NotificationDoc, "createdAt"> & { createdAt: FieldValue } = {
-        title,
-        body: preview,
-        url: input.url ?? (roleOf.get(uid) === "aggregator" ? "/aggregator/messages" : "/dashboard/messages"),
-        readAt: null,
-        createdAt: FieldValue.serverTimestamp(),
-      };
-      batch.create(db.collection(userNotificationsCol(uid)).doc(notificationKey), bell);
-    }
-    await batch.commit();
-  }
 
   await db.collection(Collections.auditLog).add({
     adminId: input.adminId,
@@ -120,6 +98,65 @@ export async function sendBroadcast(db: Firestore, input: BroadcastInput): Promi
     createdAt: FieldValue.serverTimestamp(),
   });
   return { id: ref.id, recipientCount: uids.length };
+}
+
+/** Delivers the next page of one broadcast. False once there is nothing left to do. */
+export async function deliverBroadcastPage(db: Firestore, broadcastId: string): Promise<boolean> {
+  const ref = db.collection(Collections.broadcasts).doc(broadcastId);
+  const job = (await ref.get()).data() as BroadcastDoc | undefined;
+  if (job?.status !== "sending") return false;
+
+  let query = db.collection(Collections.users).where("role", "in", job.audiences).orderBy(FieldPath.documentId()).limit(PAGE);
+  if (job.cursor) query = query.startAfter(job.cursor);
+  const snap = await query.get();
+  const accounts = snap.docs.map((d) => {
+    const user = d.data() as UserDoc;
+    return { id: d.id, role: user.role as string, status: user.status as string };
+  });
+  const uids = new Set(recipientsOf(accounts, job.audiences));
+  const last = snap.docs.at(-1)?.id ?? job.cursor ?? null;
+  const done = snap.size < PAGE;
+  const notificationKey = notificationIdFor(`broadcast/${broadcastId}`);
+  const preview = previewOf(job.body);
+
+  // The copies and the cursor commit together, and only if nobody else has moved the cursor meanwhile,
+  // so each account gets the message once even if two processes deliver at the same time.
+  await db.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data() as BroadcastDoc | undefined;
+    if (current?.status !== "sending" || (current.cursor ?? null) !== (job.cursor ?? null)) return;
+    for (const { id: uid, role } of accounts) {
+      if (!uids.has(uid)) continue;
+      const thread: Omit<MessageThreadDoc, "receivedAt"> & { receivedAt: FieldValue } = {
+        userId: uid,
+        fromLabel: "GalleryZone",
+        subject: job.title,
+        preview,
+        body: job.body,
+        unread: true,
+        receivedAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(db.collection(Collections.messageThreads).doc(`bc_${broadcastId}_${uid}`), thread, { merge: true });
+      const bell: Omit<NotificationDoc, "createdAt"> & { createdAt: FieldValue } = {
+        title: job.title,
+        body: preview,
+        url: job.url ?? (role === "aggregator" ? "/aggregator/messages" : "/dashboard/messages"),
+        readAt: null,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(db.collection(userNotificationsCol(uid)).doc(notificationKey), bell, { merge: true });
+    }
+    const delivered = (current.deliveredCount ?? 0) + uids.size;
+    tx.update(ref, { cursor: last, deliveredCount: delivered, ...(done ? { status: "sent", recipientCount: delivered } : {}) });
+  });
+  return !done;
+}
+
+/** Delivers every broadcast still being sent, including one a restart interrupted. */
+export async function deliverBroadcasts(db: Firestore): Promise<void> {
+  const pending = await db.collection(Collections.broadcasts).where("status", "==", "sending").get();
+  for (const doc of pending.docs) {
+    while (await deliverBroadcastPage(db, doc.id));
+  }
 }
 
 export interface BroadcastView {

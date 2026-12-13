@@ -10,9 +10,9 @@
 //     code + new password.
 //
 // Rate limiting: per endpoint + per identifier. db/otp.ts already caps 5
-// send attempts per hour per identifier; the controller also applies IP
-// throttling via @Throttle to stop an attacker from cycling emails from
-// one host.
+// send attempts per hour per identifier; the controller also applies a loose
+// per-address ceiling via @Throttle to stop an attacker from cycling emails
+// from one host (auth/throttle.ts).
 
 import {
   BadRequestException,
@@ -42,6 +42,7 @@ import { DB } from "../db.module.ts";
 import { Emails } from "../mail/emails.ts";
 import { WhatsAppSendError, WhatsAppSender } from "../sms/whatsapp.ts";
 import { Public, Roles } from "./roles.decorator.ts";
+import { billedLimit, PUBLIC_SIGNUP_LIMIT } from "./throttle.ts";
 import type { AuthenticatedRequest } from "./roles.guard.ts";
 import { ZodValidationPipe } from "../zod-validation.pipe.ts";
 
@@ -112,7 +113,7 @@ export class OtpController {
    * whether an address is registered.
    */
   @Public()
-  @Throttle({ burst: { limit: 3, ttl: 60_000 }, sustained: { limit: 20, ttl: 3_600_000 } })
+  @Throttle(PUBLIC_SIGNUP_LIMIT)
   @Post("email-otp/send")
   @HttpCode(202)
   async sendEmailOtp(@Body(new ZodValidationPipe(emailOtpSendSchema)) body: EmailOtpSendBody) {
@@ -177,7 +178,7 @@ export class OtpController {
    * used for the sign-up flow.
    */
   @Public()
-  @Throttle({ burst: { limit: 5, ttl: 60_000 }, sustained: { limit: 30, ttl: 3_600_000 } })
+  @Throttle(PUBLIC_SIGNUP_LIMIT)
   @Post("email-otp/verify")
   @HttpCode(200)
   async verifyEmailOtp(@Body(new ZodValidationPipe(emailOtpVerifySchema)) body: EmailOtpVerifyBody) {
@@ -227,7 +228,7 @@ export class OtpController {
    *                                                   OTP-issue throttle.
    */
   @Roles("customer", "artist", "aggregator", "admin")
-  @Throttle({ burst: { limit: 3, ttl: 60_000 }, sustained: { limit: 10, ttl: 3_600_000 } })
+  @Throttle(billedLimit(10))
   @Post("phone-otp/send")
   @HttpCode(202)
   async sendPhoneOtp(
@@ -326,7 +327,7 @@ export class OtpController {
    * leaked verify response doesn't give the attacker a token to replay.
    */
   @Public()
-  @Throttle({ burst: { limit: 3, ttl: 60_000 }, sustained: { limit: 10, ttl: 3_600_000 } })
+  @Throttle(PUBLIC_SIGNUP_LIMIT)
   @Post("reset-password")
   @HttpCode(200)
   async resetPassword(@Body(new ZodValidationPipe(resetPasswordSchema)) body: ResetPasswordBody) {

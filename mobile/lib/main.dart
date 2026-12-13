@@ -19,6 +19,7 @@ import 'data/storage/mock_db.dart';
 import 'features/auth/providers/auth_providers.dart';
 import 'features/auth/role_options.dart';
 import 'features/splash/splash_screen.dart';
+import 'features/update/app_update.dart';
 
 Future<void> main() async {
   // The offline mock accepts any password and fakes payments. A store build
@@ -128,6 +129,8 @@ class GalleryZoneApp extends ConsumerWidget {
     // Notification tap (cold-start or warm resume): deep-link into the
     // payload's URL and mark the inbox row read.
     ref.watch(fcmDeepLinkProvider);
+    // Only true once the API has said this install is too old.
+    final mustUpdate = ref.watch(updateRequiredProvider).value ?? false;
 
     return MaterialApp.router(
       title: 'GalleryZone',
@@ -144,7 +147,7 @@ class GalleryZoneApp extends ConsumerWidget {
       // the platform default between pages.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
         value: AppTheme.overlayStyleFor(Theme.of(context).brightness),
-        child: child!,
+        child: mustUpdate ? const UpdateRequiredScreen() : child!,
       ),
     );
   }
