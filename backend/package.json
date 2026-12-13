@@ -76,7 +76,7 @@
     "demo:seed": "node --experimental-strip-types scripts/seed-demo.ts seed",
     "demo:reseed": "node --experimental-strip-types scripts/seed-demo.ts reseed",
     "demo:clear": "node --experimental-strip-types scripts/seed-demo.ts clear",
-    "test:emulator": "npx firebase-tools emulators:exec --only firestore --project demo-gz-test \"node --experimental-strip-types --test \\\"packages/**/*.emulator.test.ts\\\" \\\"apps/**/*.emulator.test.ts\\\"\""
+    "test:emulator": "npx firebase-tools emulators:exec --only firestore --project demo-gz-test \"node --experimental-strip-types --test --test-concurrency=1 \\\"packages/**/*.emulator.test.ts\\\" \\\"apps/**/*.emulator.test.ts\\\"\""
   },
   "engines": {
     "node": ">=22.6"
