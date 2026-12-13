@@ -2,10 +2,10 @@
 // "generation" computes real aggregates on demand, same as the Postgres
 // version — no rendering pipeline, no persistence table yet.
 
-import type { Firestore } from "firebase-admin/firestore";
+import { AggregateField, type Firestore } from "firebase-admin/firestore";
 import { shouldFlagEarningsAbove5L, type PricingRates } from "@galleryzone/domain";
 import { artistSalesSoFar } from "./artist-sales.ts";
-import { Collections, userProfileCol, type OrderDoc, type SettlementDoc } from "./collections.ts";
+import { Collections, userProfileCol } from "./collections.ts";
 import { DbError } from "./errors.ts";
 
 export class ReportError extends DbError {}
@@ -43,9 +43,11 @@ export async function listReports(): Promise<ReportRow[]> {
 }
 
 export async function generateReport(db: Firestore, type: ReportType): Promise<ReportRow> {
-  const [orderSnap, settlementSnap] = await Promise.all([db.collection(Collections.orders).get(), db.collection(Collections.settlements).get()]);
-  const totalGstPaise = orderSnap.docs.reduce((sum, d) => sum + (d.data() as OrderDoc).gstPaise, 0);
-  const totalSettledPaise = settlementSnap.docs.reduce((sum, d) => sum + (d.data() as SettlementDoc).artistAmountPaise, 0);
+  // Totalled by Firestore, so the report does not read every order and settlement.
+  const [orders, settlements] = await Promise.all([
+    db.collection(Collections.orders).aggregate({ count: AggregateField.count(), gst: AggregateField.sum("gstPaise") }).get(),
+    db.collection(Collections.settlements).aggregate({ settled: AggregateField.sum("artistAmountPaise") }).get(),
+  ]);
 
-  return { type, generatedAt: new Date(), totalOrders: orderSnap.size, totalGstPaise, totalSettledPaise };
+  return { type, generatedAt: new Date(), totalOrders: orders.data().count, totalGstPaise: orders.data().gst, totalSettledPaise: settlements.data().settled };
 }

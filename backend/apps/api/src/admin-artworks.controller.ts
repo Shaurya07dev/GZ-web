@@ -1,8 +1,8 @@
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req } from "@nestjs/common";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { NotFoundException } from "@nestjs/common";
-import { FirestoreRateConfigStore, clearReservation, getArtworkForAdmin, listArtworksForAdmin, readActiveReservation, setArtworkRarity, delistArtwork, getAuditLog, artworkRarityValues, reindexAllListings, refreshListing, Collections, type Db } from "@galleryzone/db";
+import { FirestoreRateConfigStore, clearReservation, getArtworkForAdmin, adminPage, pageArtworksForAdmin, readActiveReservation, setArtworkRarity, delistArtwork, getAuditLog, artworkRarityValues, reindexAllListings, refreshListing, Collections, type Db } from "@galleryzone/db";
 import { loadActiveRates } from "@galleryzone/config";
 import { activeHoldingForArtwork, adminPullBackHolding, decideHoldingExtension, listAggregatorHoldings, listPendingExtensionRequests, AggregatorReadError, HoldingLifecycleError } from "@galleryzone/db";
 import { NfcError, adminUnlinkNfcTag, getNfcOverview, nfcStateViewOf, overrideShipmentGate, type ArtworkDoc } from "@galleryzone/db";
@@ -40,9 +40,9 @@ export class AdminArtworksController {
 
   @Roles("admin")
   @Get("artworks")
-  async list() {
+  async list(@Query("limit") limit?: string, @Query("cursor") cursor?: string) {
     const rates = await loadActiveRates(new FirestoreRateConfigStore(this.db));
-    return { artworks: await listArtworksForAdmin(this.db, rates) };
+    return pageArtworksForAdmin(this.db, rates, adminPage(limit, cursor));
   }
 
   @Roles("admin")

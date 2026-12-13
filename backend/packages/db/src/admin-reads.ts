@@ -18,6 +18,7 @@ import { getArtistArtwork, type OwnerArtworkView } from "./artist-artworks.ts";
 import { getWalletBalance } from "./wallets.ts";
 import { getArtworkNfc } from "./nfc.ts";
 import { adminNames, loadReviews, type ReviewStamp } from "./reviews.ts";
+import { DbError } from "./errors.ts";
 
 export interface AdminArtworkView extends OwnerArtworkView {
   artistEmail: string | null;
@@ -42,17 +43,46 @@ async function withArtist(db: Firestore, view: OwnerArtworkView, artwork: Artwor
   };
 }
 
+/** One page of an admin list. No limit means everything; `cursor` is the previous page's nextCursor. */
+export interface AdminPage {
+  limit?: number | undefined;
+  cursor?: string | undefined;
+}
+
+/** Reads ?limit= and ?cursor= (limit 1 to 200; 50 when only a cursor is given). */
+export function adminPage(limit?: string, cursor?: string): AdminPage {
+  if (limit === undefined && !cursor) return {};
+  return { limit: Math.min(Math.max(Math.trunc(Number(limit)) || 50, 1), 200), cursor };
+}
+
+async function readPage(query: FirebaseFirestore.Query, collection: FirebaseFirestore.CollectionReference, { limit, cursor }: AdminPage) {
+  if (cursor) {
+    const last = cursor.includes("/") ? null : await collection.doc(cursor).get();
+    if (!last?.exists) throw new DbError("No such cursor");
+    query = query.startAfter(last);
+  }
+  // One extra row says whether there is a next page.
+  const { docs } = await (limit ? query.limit(limit + 1) : query).get();
+  if (!limit || docs.length <= limit) return { docs, nextCursor: null };
+  return { docs: docs.slice(0, limit), nextCursor: docs[limit - 1]!.id };
+}
+
 /** Every artwork, newest first, with the owner view's detail. Filter by status client-side (statuses are few, rows are hundreds). */
 export async function listArtworksForAdmin(db: Firestore, rates: PricingRates): Promise<AdminArtworkView[]> {
-  const snap = await db.collection(Collections.artworks).orderBy("createdAt", "desc").get();
+  return (await pageArtworksForAdmin(db, rates)).artworks;
+}
+
+export async function pageArtworksForAdmin(db: Firestore, rates: PricingRates, page: AdminPage = {}): Promise<{ artworks: AdminArtworkView[]; nextCursor: string | null }> {
+  const artworks = db.collection(Collections.artworks);
+  const { docs, nextCursor } = await readPage(artworks.orderBy("createdAt", "desc"), artworks, page);
   const views = await Promise.all(
-    snap.docs.map(async (d) => {
+    docs.map(async (d) => {
       const artwork = d.data() as ArtworkDoc;
       const view = await getArtistArtwork(db, artwork.artistId, d.id, rates);
       return view ? withArtist(db, view, artwork) : null;
     }),
   );
-  return views.filter((v): v is AdminArtworkView => v !== null);
+  return { artworks: views.filter((v): v is AdminArtworkView => v !== null), nextCursor };
 }
 
 export async function getArtworkForAdmin(db: Firestore, artworkId: string, rates: PricingRates): Promise<AdminArtworkView | null> {
@@ -132,15 +162,19 @@ async function toAdminUser(db: Firestore, id: string, u: UserDoc): Promise<Admin
 export async function listUsersForAdmin(
   db: Firestore,
   role?: UserRole,
-  opts: { limit?: number } = {},
+  opts: AdminPage = {},
 ): Promise<AdminUserView[]> {
-  const limit = opts.limit ?? 100;
-  let query = db.collection(Collections.users) as FirebaseFirestore.Query;
-  if (role) query = query.where("role", "==", role);
-  if (Number.isFinite(limit)) query = query.limit(limit);
-  const snap = await query.get();
-  const users = await Promise.all(snap.docs.map((d) => toAdminUser(db, d.id, d.data() as UserDoc)));
-  return users.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return (await pageUsersForAdmin(db, role, opts)).users;
+}
+
+/** Pages run in id order (no extra index); rows within a page are newest first. 100 rows unless a limit says otherwise. */
+export async function pageUsersForAdmin(db: Firestore, role?: UserRole, page: AdminPage = {}): Promise<{ users: AdminUserView[]; nextCursor: string | null }> {
+  const collection = db.collection(Collections.users);
+  const limit = page.limit ?? 100;
+  const query = role ? collection.where("role", "==", role) : collection;
+  const { docs, nextCursor } = await readPage(query, collection, { cursor: page.cursor, limit: Number.isFinite(limit) ? limit : undefined });
+  const users = await Promise.all(docs.map((d) => toAdminUser(db, d.id, d.data() as UserDoc)));
+  return { users: users.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), nextCursor };
 }
 
 export async function getUserForAdmin(db: Firestore, id: string): Promise<AdminUserView | null> {
@@ -165,9 +199,15 @@ export interface AdminWithdrawalView {
 
 /** All withdrawal requests, pending first then newest. */
 export async function listWithdrawalsForAdmin(db: Firestore): Promise<AdminWithdrawalView[]> {
-  const snap = await db.collection(Collections.withdrawalRequests).get();
+  return (await pageWithdrawalsForAdmin(db)).withdrawals;
+}
+
+/** With a limit, pages run newest first; pending rows lead within each page. */
+export async function pageWithdrawalsForAdmin(db: Firestore, page: AdminPage = {}): Promise<{ withdrawals: AdminWithdrawalView[]; nextCursor: string | null }> {
+  const collection = db.collection(Collections.withdrawalRequests);
+  const { docs, nextCursor } = await readPage(page.limit ? collection.orderBy("requestedAt", "desc") : collection, collection, page);
   const rows = await Promise.all(
-    snap.docs.map(async (d) => {
+    docs.map(async (d) => {
       const w = d.data() as WithdrawalRequestDoc;
       const [userSnap, profileSnap, balance] = await Promise.all([
         db.collection(Collections.users).doc(w.userId).get(),
@@ -193,7 +233,15 @@ export async function listWithdrawalsForAdmin(db: Firestore): Promise<AdminWithd
   );
   const names = await adminNames(db, rows.map((r) => r.processedBy ?? ""));
   const rank = (s: string) => (s === "pending" ? 0 : 1);
-  return rows.map(({ processedBy, ...row }) => ({ ...row, processedByName: processedBy ? (names.get(processedBy) ?? "An admin") : null })).sort((a, b) => rank(a.status) - rank(b.status) || b.requestedAt.localeCompare(a.requestedAt));
+  const withdrawals = rows.map(({ processedBy, ...row }) => ({ ...row, processedByName: processedBy ? (names.get(processedBy) ?? "An admin") : null })).sort((a, b) => rank(a.status) - rank(b.status) || b.requestedAt.localeCompare(a.requestedAt));
+  return { withdrawals, nextCursor };
+}
+
+/** Everyone who can sit in a review queue: all of them, not one page of users. */
+async function listSellers(db: Firestore): Promise<AdminUserView[]> {
+  const snap = await db.collection(Collections.users).where("role", "in", ["artist", "aggregator"]).get();
+  const users = await Promise.all(snap.docs.map((d) => toAdminUser(db, d.id, d.data() as UserDoc)));
+  return users.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 export type ModerationUserView = AdminUserView & { review: ReviewStamp | null };
@@ -206,19 +254,19 @@ export type ModerationUserView = AdminUserView & { review: ReviewStamp | null };
  * for payout approval to be a distinct admin workflow.
  */
 export async function listModerationQueueWithReviews(db: Firestore, kind: "gst" | "kyc" | "payout", state: "waiting" | "reviewed"): Promise<ModerationUserView[]> {
-  const users = await listUsersForAdmin(db);
+  const users = await listSellers(db);
   const field = kind === "gst" ? "gstStatus" : kind === "kyc" ? "aadhaarStatus" : "payoutStatus";
   const wanted = (status: string | null) => (state === "waiting" ? status === "submitted" : status === "approved" || status === "rejected");
-  const rows = users.filter((u) => (u.role === "artist" || u.role === "aggregator") && wanted(u[field] ?? null));
+  const rows = users.filter((u) => wanted(u[field] ?? null));
   const reviews = await loadReviews(db, [`${kind}.approved`, `${kind}.rejected`]);
   return rows.map((u) => ({ ...u, review: reviews.get(u.id) ?? null }));
 }
 
 /** Artists/aggregators whose GST, KYC or payout is waiting on a decision. */
 export async function listModerationQueue(db: Firestore, kind: "gst" | "kyc" | "payout"): Promise<AdminUserView[]> {
-  const users = await listUsersForAdmin(db);
+  const users = await listSellers(db);
   const field = kind === "gst" ? "gstStatus" : kind === "kyc" ? "aadhaarStatus" : "payoutStatus";
-  return users.filter((u) => (u.role === "artist" || u.role === "aggregator") && (u[field] ?? null) === "submitted");
+  return users.filter((u) => (u[field] ?? null) === "submitted");
 }
 
 export interface AdminKpiView {

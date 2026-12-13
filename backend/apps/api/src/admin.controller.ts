@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Inject, Logger, Param, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { NotFoundException } from "@nestjs/common";
-import { FirestoreRateConfigStore, addSurveyRespondents, listSurveyRespondents, suggestEarningsAbove5L, adminKpis, listCategories, createCategory, updateCategory, deleteCategory, getUserForAdmin, listModerationQueueWithReviews, listUsersForAdmin, listWithdrawalsForAdmin, setUserExternalArtist, setUserGalleryzoneRating, setUserStatus, userRoleValues, userStatusValues, type Db, type UserRole } from "@galleryzone/db";
+import { FirestoreRateConfigStore, addSurveyRespondents, listSurveyRespondents, suggestEarningsAbove5L, adminKpis, listCategories, createCategory, updateCategory, deleteCategory, getUserForAdmin, listModerationQueueWithReviews, adminPage, pageUsersForAdmin, pageWithdrawalsForAdmin, setUserExternalArtist, setUserGalleryzoneRating, setUserStatus, userRoleValues, userStatusValues, type Db, type UserRole } from "@galleryzone/db";
 import { loadActiveRates } from "@galleryzone/config";
 import { Roles } from "./auth/roles.decorator.ts";
 import { Emails } from "./mail/emails.ts";
@@ -41,8 +41,8 @@ export class AdminController {
 
   @Roles("admin")
   @Get("withdrawals")
-  async withdrawals() {
-    return { withdrawals: await listWithdrawalsForAdmin(this.db) };
+  withdrawals(@Query("limit") limit?: string, @Query("cursor") cursor?: string) {
+    return pageWithdrawalsForAdmin(this.db, adminPage(limit, cursor));
   }
 
   @Roles("admin")
@@ -102,9 +102,9 @@ export class AdminController {
 
   @Roles("admin")
   @Get("users")
-  async users(@Query("role") role?: string) {
+  users(@Query("role") role?: string, @Query("limit") limit?: string, @Query("cursor") cursor?: string) {
     const parsedRole = role && (userRoleValues as readonly string[]).includes(role) ? (role as UserRole) : undefined;
-    return { users: await listUsersForAdmin(this.db, parsedRole) };
+    return pageUsersForAdmin(this.db, parsedRole, adminPage(limit, cursor));
   }
 
   @Roles("admin")
