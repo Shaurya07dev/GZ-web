@@ -1,24 +1,41 @@
-import { Controller, Get, Inject } from "@nestjs/common";
+import { Controller, Get, Inject, Logger, ServiceUnavailableException } from "@nestjs/common";
+import { pingDb, type Db } from "@galleryzone/db";
 import { Public, Roles } from "./auth/roles.decorator.ts";
 import { Emails } from "./mail/emails.ts";
 import type { AppEnv } from "@galleryzone/config";
-import { ENV } from "./db.module.ts";
+import { DB, ENV } from "./db.module.ts";
 
-// Wired to Cloud Run's readiness/liveness probe once deployed (plan's
-// Phase 0). Deliberately does no DB/Redis ping yet — that's added once
-// packages/db has a real Postgres client (Phase 1), at which point this
-// becomes the place a broken connection pool actually shows up as an
-// unhealthy container instead of silently serving 500s.
+const READY_TIMEOUT_MS = 2_000;
+
+// Two probes. /v1/health is liveness: the process answers. /v1/health/ready
+// is readiness: it can also reach Firestore. Railway's healthcheck
+// (railway.json) uses /ready, so a deploy that cannot reach the database
+// never takes over from the running one.
 @Controller("v1/health")
 export class HealthController {
+  private readonly logger = new Logger(HealthController.name);
+
   constructor(
     private readonly emails: Emails,
     @Inject(ENV) private readonly env: AppEnv,
+    @Inject(DB) private readonly db: Db,
   ) {}
 
   @Public()
   @Get()
   check(): { status: "ok"; timestamp: string } {
+    return { status: "ok", timestamp: new Date().toISOString() };
+  }
+
+  @Public()
+  @Get("ready")
+  async ready(): Promise<{ status: "ok"; timestamp: string }> {
+    try {
+      await pingDb(this.db, READY_TIMEOUT_MS);
+    } catch (error) {
+      this.logger.error(`readiness probe failed: ${String(error)}`);
+      throw new ServiceUnavailableException("Not ready");
+    }
     return { status: "ok", timestamp: new Date().toISOString() };
   }
 
