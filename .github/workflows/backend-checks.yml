@@ -46,3 +46,34 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm run check
+
+  emulator-tests:
+    # Firestore-emulator tests (`npm run test:emulator`, added by GZ-001).
+    # hashFiles() is not allowed in a job-level `if`, so each step is gated
+    # on the emulator harness existing; until GZ-001 merges, this job only
+    # prints a notice and passes.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip notice
+        if: hashFiles('backend/packages/db/src/testing/emulator.ts') == ''
+        run: echo "::notice::backend/packages/db/src/testing/emulator.ts not found; emulator tests skipped until GZ-001 lands."
+      - uses: actions/setup-java@v4
+        if: hashFiles('backend/packages/db/src/testing/emulator.ts') != ''
+        with:
+          distribution: "temurin"
+          java-version: "17"
+      - uses: actions/setup-node@v4
+        if: hashFiles('backend/packages/db/src/testing/emulator.ts') != ''
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: backend/package-lock.json
+      - if: hashFiles('backend/packages/db/src/testing/emulator.ts') != ''
+        run: npm ci
+      - name: Emulator tests
+        if: hashFiles('backend/packages/db/src/testing/emulator.ts') != ''
+        run: npm run test:emulator

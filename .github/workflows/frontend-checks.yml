@@ -20,6 +20,18 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Placeholder public config so `next build` and `next dev` run without any
+# real project or secret. These values point nowhere (.invalid / demo-*).
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  NEXT_PUBLIC_API_URL: "https://api.example.invalid"
+  NEXT_PUBLIC_FIREBASE_API_KEY: "ci-placeholder"
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "demo-gz.example.invalid"
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: "demo-gz"
+  NEXT_PUBLIC_FIREBASE_APP_ID: "1:000000000000:web:ci"
+  NEXT_PUBLIC_SUPABASE_URL: "https://supabase.example.invalid"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci-placeholder"
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -34,4 +46,39 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend-web/package-lock.json
       - run: npm ci
-      - run: npm run check
+      # tsc needs the generated route types, which a clean checkout lacks.
+      - name: Type-check
+        run: npx next typegen && npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Pure-helper checks
+        run: npm run check
+
+  smoke:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend-web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # playwright.config.ts also defines firefox/webkit projects; only
+      # chromium is installed here.
+      - name: Playwright smoke
+        run: npm run test:smoke -- --project=chromium
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-smoke-report
+          path: |
+            frontend-web/playwright-report
+            frontend-web/test-results
+          retention-days: 7
