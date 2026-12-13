@@ -31,6 +31,4 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - name: Tests
-        # TODO GZ-124 make blocking (pre-existing failures)
-        continue-on-error: true
         run: flutter test

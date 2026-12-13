@@ -244,8 +244,12 @@ final filterCountsProvider = Provider.autoDispose<FilterCounts?>((ref) {
 /// `toggle` updates optimistically and sends the mutation in the
 /// background — a failed mutation rolls back and surfaces the error.
 class WishlistNotifier extends Notifier<Set<String>> {
+  // Taps made while the first read is in flight: its answer predates them.
+  final _early = <String, bool>{};
+
   @override
   Set<String> build() {
+    _early.clear();
     _refresh();
     return const <String>{};
   }
@@ -253,17 +257,24 @@ class WishlistNotifier extends Notifier<Set<String>> {
   Future<void> _refresh() async {
     try {
       final ids = await ref.read(customerRepositoryProvider).getWishlist();
-      state = ids;
+      state = _withEarly(ids);
     } catch (_) {
       // Logged-out callers get an API 401 — leave the set empty and let
       // the UI show its signed-out state.
     }
   }
 
+  Set<String> _withEarly(Set<String> ids) {
+    final next = Set<String>.from(ids);
+    _early.forEach((id, on) => on ? next.add(id) : next.remove(id));
+    return next;
+  }
+
   bool has(String artworkId) => state.contains(artworkId);
 
   Future<void> toggle(String artworkId) async {
     final was = state.contains(artworkId);
+    _early[artworkId] = !was;
     final optimistic = Set<String>.from(state);
     was ? optimistic.remove(artworkId) : optimistic.add(artworkId);
     state = optimistic;
@@ -278,6 +289,7 @@ class WishlistNotifier extends Notifier<Set<String>> {
       // Roll back on failure; the UI stays truthful to what the server has.
       final rolled = Set<String>.from(state);
       was ? rolled.add(artworkId) : rolled.remove(artworkId);
+      _early.remove(artworkId);
       state = rolled;
       rethrow;
     }
@@ -292,8 +304,12 @@ final wishlistProvider = NotifierProvider<WishlistNotifier, Set<String>>(
 /// `/v1/me/follows` so the artist's follower count can eventually be a
 /// real number instead of client-only fiction.
 class FollowsNotifier extends Notifier<Set<String>> {
+  // Taps made while the first read is in flight: its answer predates them.
+  final _early = <String, bool>{};
+
   @override
   Set<String> build() {
+    _early.clear();
     _refresh();
     return const <String>{};
   }
@@ -301,16 +317,23 @@ class FollowsNotifier extends Notifier<Set<String>> {
   Future<void> _refresh() async {
     try {
       final ids = await ref.read(customerRepositoryProvider).getFollows();
-      state = ids;
+      state = _withEarly(ids);
     } catch (_) {
       // Signed-out path.
     }
+  }
+
+  Set<String> _withEarly(Set<String> ids) {
+    final next = Set<String>.from(ids);
+    _early.forEach((id, on) => on ? next.add(id) : next.remove(id));
+    return next;
   }
 
   bool has(String artistId) => state.contains(artistId);
 
   Future<void> toggle(String artistId) async {
     final was = state.contains(artistId);
+    _early[artistId] = !was;
     final optimistic = Set<String>.from(state);
     was ? optimistic.remove(artistId) : optimistic.add(artistId);
     state = optimistic;
@@ -324,6 +347,7 @@ class FollowsNotifier extends Notifier<Set<String>> {
     } catch (error) {
       final rolled = Set<String>.from(state);
       was ? rolled.add(artistId) : rolled.remove(artistId);
+      _early.remove(artistId);
       state = rolled;
       rethrow;
     }

@@ -136,7 +136,7 @@ class _Ops implements AggregatorRepository {
   double free;
 
   final advanced = <({String id, String? ref})>[];
-  final remitted = <({String id, RemitVia via})>[];
+  final paid = <List<String>>[];
   final processed = <String>[];
   Object? failSalesWith;
   Object? failRemitWith;
@@ -191,18 +191,13 @@ class _Ops implements AggregatorRepository {
   }
 
   @override
-  Future<AggregatorSale> markRemitted(
-    String saleId, {
-    RemitVia via = RemitVia.wallet,
-  }) async {
+  Future<void> payRemittanceViaRazorpay(List<String> saleIds) async {
     if (failRemitWith != null) throw failRemitWith!;
-    remitted.add((id: saleId, via: via));
-    final sale = due.firstWhere((s) => s.id == saleId);
+    paid.add(saleIds);
     due = [
       for (final s in due)
-        if (s.id != saleId) s,
+        if (!saleIds.contains(s.id)) s,
     ];
-    return sale;
   }
 
   @override
@@ -850,8 +845,9 @@ void main() {
           findsOneWidget,
           reason: 'only the one not yet late says when it is due',
         );
-        expect(find.text('Pay from wallet'), findsNothing);
-        expect(find.text('Mark transferred'), findsNWidgets(2));
+        // Razorpay is the only way to remit; nothing can be ticked off by hand.
+        expect(find.text('Mark transferred'), findsNothing);
+        expect(find.text('Pay ₹1,30,000'), findsOneWidget);
       },
     );
 
@@ -884,71 +880,34 @@ void main() {
         );
         await _show(tester, ops, AggregatorSettlementsScreen.path);
         expect(find.textContaining('wallet'), findsNothing);
-        expect(
-          tester
-              .widget<OutlinedButton>(
-                find.widgetWithText(OutlinedButton, 'Mark transferred'),
-              )
-              .onPressed,
-          isNotNull,
-        );
+        expect(find.text('Pay ₹90,000'), findsOneWidget);
       },
     );
 
-    testWidgets(
-      '"Mark transferred" is by bank - not the wallet, which is what the old button silently did',
-      (tester) async {
-        final ops = _Ops(
-          due: [cash('s1', 'Ravi Kumar', 90000, dueAt: _daysAgo(-1))],
-          free: 500000,
-        );
-        await _show(tester, ops, AggregatorSettlementsScreen.path);
-        await _tap(
-          tester,
-          find.widgetWithText(OutlinedButton, 'Mark transferred'),
-        );
-        expect(find.text('Mark as transferred?'), findsOneWidget);
-        expect(
-          find.textContaining(
-            "transferred ₹90,000 to GalleryZone's bank account",
-          ),
-          findsOneWidget,
-        );
-        await _tap(
-          tester,
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.widgetWithText(FilledButton, 'Mark transferred'),
-          ),
-        );
-        expect(ops.remitted, [(id: 's1', via: RemitVia.bank)]);
-        expect(
-          find.text('Marked as transferred — awaiting reconciliation'),
-          findsOneWidget,
-        );
-      },
-    );
+    testWidgets('Pay sends every due sale through Razorpay', (tester) async {
+      final ops = _Ops(
+        due: [
+          cash('s1', 'Ravi Kumar', 90000, dueAt: _daysAgo(-1)),
+          cash('s2', 'Meena Iyer', 40000, dueAt: _daysAgo(-1)),
+        ],
+      );
+      await _show(tester, ops, AggregatorSettlementsScreen.path);
+      await _tap(tester, find.text('Pay ₹1,30,000'));
+      expect(ops.paid, [
+        ['s1', 's2'],
+      ]);
+      expect(find.text('Remitted 2 sales'), findsOneWidget);
+    });
 
     testWidgets('a refusal from the service is shown and the sale stays owed', (
       tester,
     ) async {
       final ops = _Ops(
         due: [cash('s1', 'Ravi Kumar', 90000, dueAt: _daysAgo(-1))],
-        free: 500000,
-      )..failRemitWith = Exception('Bank transfer could not be recorded');
+      )..failRemitWith = Exception('Payment could not be started');
       await _show(tester, ops, AggregatorSettlementsScreen.path);
-      await _tap(
-        tester,
-        find.widgetWithText(OutlinedButton, 'Mark transferred'),
-      );
-      await _tap(
-        tester,
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.widgetWithText(FilledButton, 'Mark transferred'),
-        ),
-      );
-      expect(find.text('Bank transfer could not be recorded'), findsOneWidget);
+      await _tap(tester, find.text('Pay ₹90,000'));
+      expect(find.text('Payment could not be started'), findsOneWidget);
       expect(find.text('Ravi Kumar'), findsOneWidget);
     });
 

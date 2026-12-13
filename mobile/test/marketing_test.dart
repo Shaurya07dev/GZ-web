@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gallery_zone/features/auth/providers/auth_providers.dart';
 import 'package:gallery_zone/core/launch.dart';
 import 'package:gallery_zone/core/theme/app_theme.dart';
 import 'package:gallery_zone/features/legal/screens/legal_document_screen.dart';
@@ -13,8 +15,7 @@ void main() {
     // web, this list changes with it — `frontend-web/app/<name>/page.tsx` is
     // the source of truth.
     expect(AboutScreen.companyLinks.map((link) => link.path).toSet(), {
-      '/about',
-      '/contact',
+      // About and Contact left the list on 10 Nov 2026: this screen is them.
       '/artist-survey',
     });
 
@@ -45,7 +46,10 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      MaterialApp(theme: AppTheme.light, home: const AboutScreen()),
+      ProviderScope(
+        overrides: [initialRoleProvider.overrideWithValue(null)],
+        child: MaterialApp(theme: AppTheme.light, home: const AboutScreen()),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -53,7 +57,12 @@ void main() {
       await tester.scrollUntilVisible(find.text(link.label), 200);
       expect(find.text(link.label), findsOneWidget);
     }
+    // Signed out, neither the artist's nor the aggregator's terms apply.
     for (final row in AboutScreen.legalDocs) {
+      if (row.doc == LegalDoc.artistTerms ||
+          row.doc == LegalDoc.aggregatorTerms) {
+        continue;
+      }
       final title = legalDocs[row.doc]!.title;
       await tester.scrollUntilVisible(find.text(title), 200);
       expect(find.text(title), findsOneWidget);

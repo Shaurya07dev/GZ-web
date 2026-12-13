@@ -639,6 +639,8 @@ void main() {
         await _type(tester, 'City', 'Udaipur');
         await _type(tester, 'State', 'Rajasthan');
         await _type(tester, 'PIN code', '313001');
+        // A full pincode starts a city/state lookup; let it answer.
+        await tester.pump(const Duration(seconds: 1));
         expect(
           find.textContaining('Add this before your first sale.'),
           findsNothing,

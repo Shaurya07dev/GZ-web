@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gallery_zone/core/theme/app_theme.dart';
 import 'package:gallery_zone/data/mock/mock_artist_repository.dart';
 import 'package:gallery_zone/data/mock/mock_artwork_repository.dart';
+import 'package:gallery_zone/data/mock/mock_customer_repository.dart';
 import 'package:gallery_zone/data/mock/seed/artists_seed.dart';
 import 'package:gallery_zone/data/models/artwork_filters.dart';
 import 'package:gallery_zone/data/storage/mock_db.dart';
+import 'package:gallery_zone/features/account/providers/account_providers.dart';
 import 'package:gallery_zone/features/account/screens/wishlist_screen.dart';
 import 'package:gallery_zone/features/marketplace/providers/marketplace_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,15 +26,29 @@ void main() {
     return c;
   }
 
-  test('following an artist survives a fresh read of the store', () {
-    final first = container();
-    expect(first.read(followsProvider), isEmpty);
-    first.read(followsProvider.notifier).toggle('meera-nair');
-    expect(first.read(followsProvider), {'meera-nair'});
+  test('following an artist survives a fresh read from the account', () async {
+    // Follows live with the account, so two containers on one repository are
+    // what a cold start looks like.
+    final repository = MockCustomerRepository();
+    ProviderContainer start() {
+      final c = ProviderContainer(
+        overrides: [customerRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
 
-    // A second container rebuilds the notifier from storage, which is what a
-    // cold start does.
-    expect(container().read(followsProvider), {'meera-nair'});
+    final first = start();
+    final saving = first.read(followsProvider.notifier).toggle('meera-nair');
+    // Shown at once, and not undone by the first read answering afterwards.
+    await pumpEventQueue();
+    expect(first.read(followsProvider), {'meera-nair'});
+    await saving;
+
+    final second = start();
+    second.read(followsProvider);
+    await pumpEventQueue();
+    expect(second.read(followsProvider), {'meera-nair'});
   });
 
   test(

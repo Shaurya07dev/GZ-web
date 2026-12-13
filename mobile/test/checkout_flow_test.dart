@@ -204,7 +204,8 @@ void main() {
       await tester.pumpAndSettle();
       await _toReview(tester);
 
-      expect(find.textContaining("couldn't price this order"), findsOneWidget);
+      // The reason the server (here, the network) gave is what the buyer reads.
+      expect(find.text('offline'), findsOneWidget);
       expect(
         tester
             .widget<FilledButton>(
