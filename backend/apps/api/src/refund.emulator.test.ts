@@ -56,7 +56,10 @@ const refund = (orderId: string, extra: { shipmentCancelledByHand?: boolean } = 
 
 async function paidOrder(order: Record<string, unknown> = {}) {
   const seeded = await seedMarketplaceOrder(db, order);
-  await db.collection("payments").add({ orderId: seeded.orderId, status: "captured", providerPaymentId: "pay_1" });
+  // The order already has its payment record (seeded pending): capture that one.
+  // A second record made the refund's lookup pick either, at random.
+  const payments = await db.collection("payments").where("orderId", "==", seeded.orderId).get();
+  await Promise.all(payments.docs.map((doc) => doc.ref.update({ status: "captured", providerPaymentId: "pay_1" })));
   return seeded;
 }
 
