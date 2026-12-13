@@ -39,7 +39,7 @@
     "fuse.js": "^7.5.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.31.0",
-    "next": "^16.3.5",
+    "next": "^16.5.1",
     "next-themes": "^0.4.6",
     "ogl": "^1.0.11",
     "qrcode": "^1.5.4",
@@ -64,9 +64,15 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.3.0",
+    "eslint-config-next": "16.5.1",
     "shadcn": "^4.23.0",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "//overrides": {
+    "@grpc/grpc-js": "@firebase/firestore pins ~1.9.0, which has high advisories fixed in 1.13.6. Remove once firebase is on a release that no longer needs this."
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.13.6"
   }
 }
