@@ -717,9 +717,9 @@ async function requestPickup(input: { shipmentId: number; token: string }): Prom
   });
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    // A resumed booking may ask twice. ShipRocket's "Already in Pickup Queue"
-    // means the courier is coming.
-    if (/already/i.test(detail) && /pickup/i.test(detail)) return null;
+    // A resumed booking may ask twice. "Already in Pickup Queue." and
+    // "Duplicate request for pickup generation" both mean the courier is coming.
+    if (/(already in|duplicate request for) pickup/i.test(detail)) return null;
     throw new Error(`courier/generate/pickup failed (${res.status})${detail ? `: ${detail.slice(0, 400)}` : ""}`);
   }
   const data = (await res.json().catch(() => ({}))) as { response?: { pickup_scheduled_date?: string | null } };

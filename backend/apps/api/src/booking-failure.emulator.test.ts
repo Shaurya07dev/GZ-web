@@ -129,12 +129,14 @@ for (const [step, path, assigns] of [
   });
 }
 
-test("a pickup ShipRocket already has counts as requested", async () => {
-  const { orderId, artistId } = await seedMarketplaceOrder(db, { status: "confirmed" });
-  shiprocket.reply("/courier/generate/pickup", 400, { message: "Already in Pickup Queue." });
-  assert.equal((await artist.readyToShip(as(artistId), orderId, packing)).booked, true);
-  assert.equal(alerts.length, 0);
-});
+for (const [status, message] of [[400, "Already in Pickup Queue."], [500, "Duplicate request for pickup generation"]] as const) {
+  test(`"${message}" counts as a requested pickup`, async () => {
+    const { orderId, artistId } = await seedMarketplaceOrder(db, { status: "confirmed" });
+    shiprocket.reply("/courier/generate/pickup", status, { message });
+    assert.equal((await artist.readyToShip(as(artistId), orderId, packing)).booked, true);
+    assert.equal(alerts.length, 0);
+  });
+}
 
 test("the AWB scan leaves a pending courier pending; a pickup scan settles it", async () => {
   const { orderId, artistId } = await seedMarketplaceOrder(db, { status: "confirmed" });
