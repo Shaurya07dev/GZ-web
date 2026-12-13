@@ -5,7 +5,7 @@ import { orderStateMachine, type OrderStatus } from "@galleryzone/domain";
 import { Collections, orderStatusEventsCol, type AddressDoc, type ArtworkDoc, type OrderDoc } from "./collections.ts";
 import { decorate, type OrderView } from "./order-listings.ts";
 import { assertNfcDispatchAllowed } from "./nfc.ts";
-import { DbError } from "./errors.ts";
+import { DbError, isContentionError } from "./errors.ts";
 
 export class AdminOrderError extends DbError {}
 
@@ -91,30 +91,46 @@ export async function listPaymentConflicts(db: Firestore): Promise<PaymentConfli
   return rows.sort((a, b) => (b.detectedAt ?? "").localeCompare(a.detectedAt ?? ""));
 }
 
-/** Advances real order fulfillment — confirmed→packed→transit→delivered, or cancelled from an early state. */
-export async function advanceOrderStatus(db: Firestore, orderId: string, to: OrderStatus): Promise<void> {
+/**
+ * Advances real order fulfillment — confirmed→packed→transit→delivered, or cancelled from an early state.
+ * `changed` is false when the order was already there (a repeat click, or the second of two admins):
+ * no event was written, and nobody should be mailed.
+ */
+export async function advanceOrderStatus(db: Firestore, orderId: string, to: OrderStatus): Promise<{ changed: boolean }> {
   const ref = db.collection(Collections.orders).doc(orderId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new AdminOrderError(`No order ${orderId}`);
-  const order = snap.data() as OrderDoc;
   // Only a verified payment (markOrderPaid) may set "paid": it posts the ledger and moves title.
   // Setting it here would mark an unpaid order paid and leave the artist never credited.
   if (to === "paid") throw new AdminOrderError("An order is marked paid only by its payment, never by hand");
   // Likewise "paid_conflict": only settlement knows there is money to give back.
   if (to === "paid_conflict") throw new AdminOrderError("A payment conflict is recorded only by the payment itself");
-  // Idempotent — a repeated "Mark delivered" click on the admin panel
-  // used to write a second status-history row + fire a second email.
-  // State machine would accept the self-transition (same-to-same);
-  // return early instead so no history entry or email is duplicated.
-  // Audit 2.3, 28 Nov 2026.
-  if (order.status === to) return;
-  orderStateMachine.assertTransition(order.status, to);
+
   // Transit is the point of no return: once the courier has the piece nobody can lock the
   // chip any more, whereas packing still happens at the artist's (NFC_IMPLEMENTATION.md §5.1).
-  if (to === "transit") await assertNfcDispatchAllowed(db, order.artworkId, { channel: "marketplace", refId: orderId });
+  // Checked before the transaction: it may write an audit row, which a retry would repeat.
+  if (to === "transit") {
+    const order = (await ref.get()).data() as OrderDoc | undefined;
+    if (order && order.status !== to) {
+      orderStateMachine.assertTransition(order.status, to);
+      await assertNfcDispatchAllowed(db, order.artworkId, { channel: "marketplace", refId: orderId });
+    }
+  }
 
-  await db.runTransaction(async (tx) => {
-    tx.update(ref, { status: to });
-    tx.set(db.collection(orderStatusEventsCol(orderId)).doc(), { status: to, changedAt: FieldValue.serverTimestamp() });
-  });
+  return db
+    .runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new AdminOrderError(`No order ${orderId}`);
+      const order = snap.data() as OrderDoc;
+      // Idempotent — a repeated "Mark delivered" click on the admin panel
+      // used to write a second status-history row + fire a second email.
+      // Audit 2.3, 28 Nov 2026.
+      if (order.status === to) return { changed: false };
+      orderStateMachine.assertTransition(order.status, to);
+      tx.update(ref, { status: to });
+      tx.set(db.collection(orderStatusEventsCol(orderId)).doc(), { status: to, changedAt: FieldValue.serverTimestamp() });
+      return { changed: true };
+    })
+    .catch((error: unknown) => {
+      if (isContentionError(error)) throw new AdminOrderError("This order is already being updated. Please reload and try again.");
+      throw error;
+    });
 }

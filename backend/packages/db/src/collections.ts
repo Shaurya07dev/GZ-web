@@ -89,6 +89,10 @@ export const Collections = {
   ledgerEntries: "ledgerEntries",
   settlements: "settlements",
   withdrawalRequests: "withdrawalRequests",
+  /** One doc per payout account. Every transaction that spends its balance reads and writes it, so two collide. */
+  withdrawalLocks: "withdrawalLocks",
+  /** The same, one per artwork, for starting a manual ownership transfer. */
+  ownershipTransferLocks: "ownershipTransferLocks",
   aggregatorHoldings: "aggregatorHoldings",
   aggregatorSales: "aggregatorSales",
   gallerySpaces: "gallerySpaces",

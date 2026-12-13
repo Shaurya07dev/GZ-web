@@ -20,3 +20,14 @@
  * catches the error itself; this is the floor, not a ceiling.
  */
 export class DbError extends Error {}
+
+/**
+ * The database gave up on a transaction because another one was racing it:
+ * ABORTED once the client's own retries run out, or (the emulator, under
+ * contention) INVALID_ARGUMENT "Transaction is invalid or closed", which the
+ * client does not retry. Nothing was written, so the caller can try again.
+ */
+export function isContentionError(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: number; message?: string };
+  return code === 10 || (code === 3 && /transaction is invalid or closed/i.test(message ?? ""));
+}
