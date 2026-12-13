@@ -135,6 +135,13 @@ export async function advanceOrderStatus(db: Firestore, orderId: string, to: Ord
       // used to write a second status-history row + fire a second email.
       // Audit 2.3, 28 Nov 2026.
       if (order.status === to) return { changed: false };
+      // Cancelling an order the buyer has paid for is a refund: only the Refund
+      // action sends the money back and reverses the sale. Done here it would
+      // keep the buyer's money and the artist's credit, and Refund would then
+      // refuse the cancelled order.
+      if (to === "cancelled" && order.status !== "pending") {
+        throw new AdminOrderError("A paid order is cancelled by refunding it. Use Refund instead.");
+      }
       orderStateMachine.assertTransition(order.status, to);
       tx.update(ref, { status: to });
       tx.set(db.collection(orderStatusEventsCol(orderId)).doc(), { status: to, changedAt: FieldValue.serverTimestamp() });
