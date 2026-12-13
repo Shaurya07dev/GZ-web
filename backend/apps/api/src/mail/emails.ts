@@ -866,6 +866,39 @@ export class Emails {
     await this.deliver(`support-new-admin/${input.ticketId}`, admins, T.supportNewAdmin({ subject: input.subject, message: input.message, name: user?.name ?? input.userId, email: user?.email ?? null, role: user?.role ?? null }));
   }
 
+  // ── Orphan payment alert (operator-level) ────────────────────────────
+  //
+  // Razorpay captured money for an order that was already cancelled when
+  // the webhook arrived. Admin needs to refund via the Razorpay dashboard
+  // or reinstate the order; either way they need to see this NOW, not
+  // through log archaeology. One mail per detection -- deliver's
+  // idempotency key is the payment id.
+  async orphanPaymentDetected(input: {
+    orderId: string;
+    customerId: string | null;
+    artworkId: string | null;
+    amountPaise: number;
+    providerPaymentId: string | null;
+  }) {
+    const admins = await this.admins();
+    if (!admins.length) return;
+    const key = `orphan-payment/${input.providerPaymentId ?? input.orderId}`;
+    await this.deliver(
+      key,
+      admins,
+      T.orphanPaymentAdmin(
+        {
+          orderId: input.orderId,
+          customerId: input.customerId,
+          artworkId: input.artworkId,
+          amountPaise: input.amountPaise,
+          providerPaymentId: input.providerPaymentId,
+        },
+        this.ctx,
+      ),
+    );
+  }
+
   /** Any unexpected failure in a mail hook is logged here and never propagated. */
   swallow(label: string) {
     return (error: unknown) => this.logger.error(`${label}: ${String(error)}`);

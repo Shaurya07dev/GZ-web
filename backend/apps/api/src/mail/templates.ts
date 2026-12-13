@@ -942,6 +942,37 @@ export function holdingReservedAdmin(
   };
 }
 
+/** Money captured by Razorpay for an order that was already cancelled
+ *  by the time the webhook arrived -- the buyer closed the Razorpay
+ *  sheet fast and /abandon raced the webhook. Admin sees this and
+ *  decides: refund via Razorpay dashboard, or reinstate the order. */
+export function orphanPaymentAdmin(
+  i: { orderId: string; customerId: string | null; artworkId: string | null; amountPaise: number; providerPaymentId: string | null },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Orphan payment: ${inr(i.amountPaise)} captured on a cancelled order`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "Razorpay captured money for a cancelled order",
+      paragraphs: [
+        rich`${strong(inr(i.amountPaise))} landed in Razorpay for order ${strong(i.orderId)}, but the order was already cancelled when the webhook arrived. Buyer's money is sitting unmatched -- refund it via the Razorpay dashboard, or reinstate the order if the piece is still available and the buyer still wants it.`,
+      ],
+      details: [
+        ["Order", i.orderId],
+        ["Amount captured", inr(i.amountPaise)],
+        ...(i.providerPaymentId ? [["Razorpay payment id", i.providerPaymentId] as [string, string]] : []),
+        ...(i.customerId ? [["Customer id", i.customerId] as [string, string]] : []),
+        ...(i.artworkId ? [["Artwork id", i.artworkId] as [string, string]] : []),
+      ],
+      cta: { label: "Open orphan payments", url: `${c.site}/admin/orphan-payments` },
+      footnote:
+        "This gets written as an orphanPayments row so it can't be missed. If the same payment id arrives twice (webhook retry), only one row is created.",
+    },
+  };
+}
+
 export function holdingPriceWarning(i: { title: string; aggregatorName: string; sellingPricePaise: number; offerPaise: number | null; artworkId: string }, c: Ctx): Content {
   // The offer is only known on the route that computes it in the request; the other route stores the flag, not the offer.
   const over = i.offerPaise ? Math.round((i.sellingPricePaise / i.offerPaise - 1) * 100) : null;
@@ -1384,6 +1415,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "support-new-admin", who: "Admin", when: "A support ticket arrives", make: () => supportNewAdmin({ subject: "My payout is late", message: "Hi, my withdrawal from Monday hasn't arrived.\nCan you check?", name: "Meera Iyer", email: "meera@example.in", role: "artist" }) },
   { id: "holding-reserved-admin", who: "Admin", when: "An aggregator reserves a piece (every reservation)", make: (c) => holdingReservedAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", advancePaise: 390_000, deliveryPaise: 25_000, displayPricePaise: 8_190_000, paymentId: "pay_PHfZabc1234567", artworkId: "art_44", holdingId: "hld_FXnmm6" }, c) },
   { id: "holding-price-warning", who: "Admin", when: "A piece is reserved far above the offer", make: (c) => holdingPriceWarning({ title: T, aggregatorName: "Kala Ghar Gallery", sellingPricePaise: 3_000_000, offerPaise: 2_100_000, artworkId: "art_44" }, c) },
+  { id: "orphan-payment-admin", who: "Admin", when: "Razorpay captures money for an already-cancelled order (buyer closed the sheet fast; /abandon raced the webhook)", make: (c) => orphanPaymentAdmin({ orderId: "ord_abc123", customerId: "cus_123", artworkId: "art_devine_ocean", amountPaise: 29_222, providerPaymentId: "pay_PhAbCd12345678" }, c) },
   { id: "holding-extension-requested", who: "Admin", when: "An aggregator asks for more time", make: (c) => holdingExtensionRequested({ title: T, aggregatorName: "Kala Ghar Gallery", until: D, assurance: "A collector has seen it twice and is deciding this week.", artworkId: "art_44" }, c) },
   { id: "holding-report-filed", who: "Admin", when: "An aggregator reports a problem with a piece", make: (c) => holdingReportFiledAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", issueType: "damaged_in_transit", description: "The frame corner arrived cracked." }, c) },
   { id: "refund-failed-admin", who: "Admin", when: "An automatic reservation refund fails", make: (c) => refundFailedAdmin({ intentId: "ri_77", aggregatorName: "Kala Ghar Gallery", amountPaise: 370_000, reason: "BAD_REQUEST_ERROR: payment is not captured" }, c) },

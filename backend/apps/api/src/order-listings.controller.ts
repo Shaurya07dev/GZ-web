@@ -24,7 +24,11 @@ export class OrderListingsController {
     await sweepStalePendingOrders(this.db, req.authUser.uid, {
       hasCapturedPayment: async (providerOrderId: string) => {
         const payments = await this.razorpay.fetchPayments(providerOrderId);
-        return payments.some((p) => p.status === "captured");
+        // Include "authorized" alongside "captured" -- UPI payments pass
+        // through authorized for a handful of seconds before the state
+        // flips, and treating authorized as abandoned is what caused
+        // the 11 Dec 2026 orphan payment. See /abandon's own note.
+        return payments.some((p) => p.status === "captured" || p.status === "authorized");
       },
     }).catch(() => undefined);
     return listCustomerOrders(this.db, req.authUser.uid);
@@ -109,18 +113,27 @@ export class OrderListingsController {
     if (providerOrderId) {
       try {
         const payments = await this.razorpay.fetchPayments(providerOrderId);
-        const captured = payments.find((p) => p.status === "captured");
-        if (captured) {
-          // Payment IS captured. Do NOT abandon — the webhook will settle
-          // this into "paid" within seconds. Returning 204 silently so the
-          // client flow doesn't spin on an error; the buyer sees "paid" on
-          // the next order list fetch.
+        // "captured" means money is in our escrow -- obvious no-cancel.
+        // "authorized" is the state a UPI payment sits in for a few
+        // seconds BEFORE the capture flips the state (PhonePe success
+        // screen is visible to the buyer well before Razorpay propagates
+        // the capture). Treating "authorized" as cancellable was the
+        // 11 Dec 2026 "The devine ocean" orphan-payment root cause --
+        // our abandon happened at authorized time and the webhook
+        // arrived against a now-cancelled order. Keep it conservative.
+        const committed = payments.find((p) => p.status === "captured" || p.status === "authorized");
+        if (committed) {
+          // Payment is captured OR authorized. Do NOT abandon -- the
+          // webhook will settle this into "paid" within seconds.
+          // Returning 204 silently so the client flow doesn't spin on an
+          // error; the buyer sees "paid" on the next order list fetch.
           console.warn(
             JSON.stringify({
-              event: "orders.abandon.refused_payment_captured",
+              event: "orders.abandon.refused_payment_committed",
               orderId: id,
               providerOrderId,
-              razorpayPaymentId: captured.id,
+              razorpayPaymentId: committed.id,
+              razorpayStatus: committed.status,
             }),
           );
           return;
