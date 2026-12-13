@@ -65,6 +65,8 @@ class RazorpayGateway implements PaymentGateway {
         'email': session.prefillEmail,
         'contact': session.prefillContact,
       },
+      // Closes the sheet before the piece's hold runs out.
+      if (session.timeoutSeconds != null) 'timeout': session.timeoutSeconds,
       'theme': {'color': '#B8892B'},
     });
 

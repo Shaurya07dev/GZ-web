@@ -21,6 +21,7 @@ class GatewaySession {
     this.prefillName = '',
     this.prefillEmail = '',
     this.prefillContact = '',
+    this.timeoutSeconds,
   });
 
   final String keyId;
@@ -32,6 +33,10 @@ class GatewaySession {
   final String prefillName;
   final String prefillEmail;
   final String prefillContact;
+
+  /// How long the sheet stays open, no longer than the checkout hold. Sent by
+  /// the order payment session only; null keeps Razorpay's default.
+  final int? timeoutSeconds;
 
   factory GatewaySession.fromApi(Map<String, dynamic> json) {
     final prefill = json['prefill'] is Map
@@ -47,6 +52,7 @@ class GatewaySession {
       prefillName: prefill['name'] as String? ?? '',
       prefillEmail: prefill['email'] as String? ?? '',
       prefillContact: prefill['contact'] as String? ?? '',
+      timeoutSeconds: (json['timeout'] as num?)?.toInt(),
     );
   }
 }
