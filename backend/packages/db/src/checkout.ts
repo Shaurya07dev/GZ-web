@@ -20,7 +20,7 @@ import { FirestoreRateConfigStore } from "./firestore-rate-config-store.ts";
 import { getArtistSale, postArtistSaleInTx } from "./artist-sales.ts";
 import { redeemCouponTx, releaseCouponRedemption } from "./coupons.ts";
 import { artworkReservationRef, claimReservationInTx, type ArtworkReservationDoc } from "./artwork-reservations.ts";
-import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc } from "./collections.ts";
+import { Collections, artworkPricingCol, artworkStatusEventsCol, orderStatusEventsCol, type ArtworkPricingDoc, type ArtworkStatusEventDoc, type OrderDoc, type PaymentDoc, type ReconciliationFlagDoc } from "./collections.ts";
 import { refreshListing } from "./listing-projection.ts";
 import { recordSaleTransfer } from "./ownership.ts";
 import { recordOrphanPayment } from "./orphan-payments.ts";
@@ -964,9 +964,23 @@ export async function markOrderPaid(db: Firestore, orderId: string, capture: Pay
       // Cap-exceeded, status flipped to paused, or validity window closed
       // between order creation and capture. The customer already paid via
       // Razorpay for the discounted total; refusing here would strand the
-      // sale. Log loudly, honour the stamped discount anyway (so the
-      // settlement still makes sense), and leave reconciliation to admin.
+      // sale. Honour the stamped discount anyway (so the settlement still makes
+      // sense) and flag it, so an admin sees that the coupon's count is short.
       console.error(JSON.stringify({ event: "coupon.redeem.failed", orderId, code: order.couponCode, error: String(error) }));
+      const flag: ReconciliationFlagDoc = {
+        kind: "coupon_redeem_failed",
+        orderId,
+        couponCode: order.couponCode,
+        discountPaise: couponDiscountPaise,
+        error: String(error),
+        createdAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+      };
+      // Never fail a settled sale over the note about it.
+      await db
+        .collection(Collections.reconciliationFlags)
+        .doc(`coupon_${orderId}`)
+        .set(flag)
+        .catch((flagError: unknown) => console.error(JSON.stringify({ event: "reconciliation_flag.write_failed", orderId, error: String(flagError) })));
     }
   }
 

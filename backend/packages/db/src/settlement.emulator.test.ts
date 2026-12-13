@@ -9,7 +9,8 @@ import { after, beforeEach, mock, test } from "node:test";
 import { abandonPendingOrder, createOrder, markOrderPaid, PaymentConflictError, refundPaymentConflict, type OnSettled, type PaymentCapture, type RefundPayment } from "./checkout.ts";
 import { artworkReservationRef } from "./artwork-reservations.ts";
 import { markSoldElsewhere } from "./artist-artworks.ts";
-import { advanceOrderStatus, listPaymentConflicts } from "./admin-orders.ts";
+import { advanceOrderStatus, listPaymentConflicts, listReconciliationFlags } from "./admin-orders.ts";
+import { createCoupon, setCouponStatus } from "./coupons.ts";
 import { getOrder } from "./order-listings.ts";
 import { Collections, artworkOwnershipEventsCol, orderStatusEventsCol, type OrderDoc } from "./collections.ts";
 import { appendArtworkStatus, latestStatusOf } from "./listing-projection.ts";
@@ -226,4 +227,26 @@ test("an admin cannot set paid_conflict by hand", async () => {
   const { artworkId, alice } = await setup();
   const orderId = await open(alice, artworkId);
   await assert.rejects(advanceOrderStatus(db, orderId, "paid_conflict"), /recorded only by the payment/);
+});
+
+test("a coupon redemption that fails after capture is flagged for the admin, and the sale stands", async () => {
+  const { artworkId, alice } = await setup();
+  const day = 86_400_000;
+  await createCoupon(
+    db,
+    { code: "late10", kind: "flat", value: 10_000, minOrderPaise: null, maxDiscountPaise: null, validFrom: new Date(Date.now() - day), validUntil: new Date(Date.now() + day), usageCap: null, perUserCap: null, scope: "both", artistIds: null },
+    "admin-1",
+  );
+  const { orderId } = await createOrder({ db, customerId: alice.uid, artworkId, addressId: alice.addressId, idempotencyKey: key(), couponCode: "late10", couponDiscountPaise: 10_000 });
+  await setCouponStatus(db, "late10", "paused");
+
+  await markOrderPaid(db, orderId, upi("pay_alice"));
+  await markOrderPaid(db, orderId, upi("pay_alice")); // a replayed webhook adds nothing
+
+  assert.equal((await orderDoc(orderId)).status, "paid");
+  const flags = await listReconciliationFlags(db);
+  assert.equal(flags.length, 1);
+  assert.equal(flags[0]!.orderId, orderId);
+  assert.equal(flags[0]!.couponCode, "late10");
+  assert.equal(flags[0]!.discountPaise, 10_000);
 });

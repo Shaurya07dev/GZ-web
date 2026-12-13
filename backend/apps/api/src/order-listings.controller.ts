@@ -1,5 +1,5 @@
 import { Controller, Get, HttpCode, Inject, NotFoundException, Param, Post, Req } from "@nestjs/common";
-import { abandonPendingOrder, extendHoldForPayment, listCustomerOrders, listPaymentConflicts, getOrder, providerOrderIdForOrder, repricePendingOrder, sweepStalePendingOrders, type Db } from "@galleryzone/db";
+import { abandonPendingOrder, extendHoldForPayment, listCustomerOrders, listPaymentConflicts, listReconciliationFlags, getOrder, providerOrderIdForOrder, repricePendingOrder, sweepStalePendingOrders, type Db } from "@galleryzone/db";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
@@ -23,6 +23,13 @@ export class OrderListingsController {
   @Get("admin/orders/conflicts")
   conflicts() {
     return listPaymentConflicts(this.db);
+  }
+
+  /** Sales whose follow-up bookkeeping failed, such as a coupon redemption after capture (BH-19). */
+  @Roles("admin")
+  @Get("admin/reconciliation-flags")
+  reconciliationFlags() {
+    return listReconciliationFlags(this.db);
   }
 
   @Roles("customer")

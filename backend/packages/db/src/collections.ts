@@ -120,6 +120,8 @@ export const Collections = {
    *  reinstate. Written from the webhook catch path so an operator
    *  sees these on the admin page rather than digging through logs. */
   orphanPayments: "orphanPayments",
+  /** Money-side bookkeeping that failed after a sale and needs a person to square it (BH-19). */
+  reconciliationFlags: "reconciliation_flags",
   artistConnections: "artistConnections",
   affiliateProducts: "affiliateProducts",
   blogs: "blogs",
@@ -1817,6 +1819,16 @@ export interface OrphanPaymentDoc {
   detectedAt: FirebaseFirestore.Timestamp;
   resolvedAt: FirebaseFirestore.Timestamp | null;
   resolvedBy: string | null;
+}
+
+/** reconciliation_flags/coupon_{orderId}: the buyer paid the discounted price, but the redemption was never recorded. */
+export interface ReconciliationFlagDoc {
+  kind: "coupon_redeem_failed";
+  orderId: string;
+  couponCode: string;
+  discountPaise: number;
+  error: string;
+  createdAt: FirebaseFirestore.Timestamp;
 }
 
 export type BugReportCategory =

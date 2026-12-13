@@ -2,7 +2,7 @@
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { orderStateMachine, type OrderStatus } from "@galleryzone/domain";
-import { Collections, orderStatusEventsCol, type AddressDoc, type ArtworkDoc, type OrderDoc } from "./collections.ts";
+import { Collections, orderStatusEventsCol, type AddressDoc, type ArtworkDoc, type OrderDoc, type ReconciliationFlagDoc } from "./collections.ts";
 import { decorate, type OrderView } from "./order-listings.ts";
 import { assertNfcDispatchAllowed } from "./nfc.ts";
 import { DbError, isContentionError } from "./errors.ts";
@@ -89,6 +89,17 @@ export async function listPaymentConflicts(db: Firestore): Promise<PaymentConfli
     }),
   );
   return rows.sort((a, b) => (b.detectedAt ?? "").localeCompare(a.detectedAt ?? ""));
+}
+
+export type ReconciliationFlagRow = Omit<ReconciliationFlagDoc, "createdAt"> & { id: string; createdAt: string | null };
+
+/** Sales whose follow-up bookkeeping failed (BH-19), newest first. */
+export async function listReconciliationFlags(db: Firestore): Promise<ReconciliationFlagRow[]> {
+  const snap = await db.collection(Collections.reconciliationFlags).orderBy("createdAt", "desc").limit(200).get();
+  return snap.docs.map((d) => {
+    const flag = d.data() as ReconciliationFlagDoc;
+    return { ...flag, id: d.id, createdAt: flag.createdAt?.toDate().toISOString() ?? null };
+  });
 }
 
 /**
