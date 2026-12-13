@@ -886,6 +886,39 @@ class MockArtistRepository implements ArtistRepository {
   }
 
   @override
+  Future<void> confirmOrder(String orderId) =>
+      mockDelay(() => _moveOrder(orderId, OrderStatus.confirmed));
+
+  /// The demo books no courier, so the order waits for one.
+  @override
+  Future<bool> readyToShip(String orderId, ParcelInput parcel) => mockDelay(() {
+    _moveOrder(orderId, OrderStatus.packed);
+    return false;
+  });
+
+  void _moveOrder(String orderId, OrderStatus status) {
+    final orders = MockDb.getCollection(
+      _ordersKey,
+      () => const <Order>[],
+      Order.fromJson,
+      (o) => o.toJson(),
+    );
+    final event = OrderStatusEvent(
+      status: status,
+      changedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    MockDb.setCollection<Order>(_ordersKey, [
+      for (final order in orders)
+        order.id == orderId
+            ? order.copyWith(
+                status: status,
+                statusHistory: [...order.statusHistory, event],
+              )
+            : order,
+    ], (o) => o.toJson());
+  }
+
+  @override
   Future<List<ArtistOrder>> listOrders() => mockDelay(() {
     final mine = {for (final a in _artistArtworks()) a.id: a};
     final ids = mine.keys.toSet();

@@ -506,8 +506,78 @@ class RemoteArtistRepository implements ArtistRepository {
         ArtistOrder(
           order: orderFromApi(row),
           artistPayout: rupeesAt(row, 'artistNetPaise'),
+          courierStage: row['shiprocketStage'] as String?,
+          trackingId: row['shiprocketTrackingId'] as String?,
+          carrier: row['shiprocketCarrier'] as String?,
+          labelUrl: row['shiprocketLabelUrl'] as String?,
+          pickupDate: row['pickupScheduledDate'] as String?,
+          expectedDate: row['estimatedDeliveryDate'] as String?,
+          courierPending: row['courierPending'] == true,
+          bookingFailed: row['bookingFailed'] == true,
         ),
     ];
+  }
+
+  @override
+  Future<void> confirmOrder(String orderId) async {
+    await api.post(
+      '/v1/artist/orders/${Uri.encodeComponent(orderId)}/confirm',
+    );
+  }
+
+  @override
+  Future<bool> readyToShip(String orderId, ParcelInput parcel) async {
+    final photoUrls = <String>[];
+    // One at a time: phone connections are slow, and the error names the photo.
+    for (final path in parcel.photoPaths) {
+      photoUrls.add(await _uploadPackingPhoto(orderId, path));
+    }
+    final result = asMap(
+      await api.post(
+        '/v1/artist/orders/${Uri.encodeComponent(orderId)}/ready-to-ship',
+        body: {
+          'weightKg': parcel.weightKg,
+          'lengthCm': parcel.lengthCm,
+          'breadthCm': parcel.breadthCm,
+          'heightCm': parcel.heightCm,
+          'photoUrls': photoUrls,
+        },
+        // Booking the courier takes several calls on the server.
+        timeout: const Duration(seconds: 120),
+      ),
+    );
+    return result['booked'] == true;
+  }
+
+  /// PUTs one photo of the packed parcel to the bucket and returns the URL
+  /// Ready to ship takes.
+  Future<String> _uploadPackingPhoto(String orderId, String path) async {
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final contentType = imageTypes[name.split('.').last.toLowerCase()];
+    if (contentType == null) {
+      throw Exception('"$name" isn\'t a JPEG, PNG or WebP image.');
+    }
+    final bytes = await _readFile(path);
+    if (bytes.length > maxImageBytes) {
+      throw Exception(
+        '"$name" is larger than 15 MB. Please resize it and try again.',
+      );
+    }
+    final slot = asMap(
+      await api.post(
+        '/v1/artist/orders/${Uri.encodeComponent(orderId)}/packing-photos/upload-url',
+        body: {'contentType': contentType, 'contentLength': bytes.length},
+      ),
+    );
+    await api.putToSignedUrl(
+      slot['uploadUrl'] as String,
+      bytes,
+      headers: {
+        for (final entry in asMap(slot['headers']).entries)
+          entry.key: '${entry.value}',
+      },
+    );
+    return slot['url'] as String;
   }
 
   /// Settlements as the ledger has them, filtered to this artist.
