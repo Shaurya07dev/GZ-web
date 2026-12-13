@@ -150,33 +150,69 @@ export interface ReservableArtwork extends PublicArtworkView {
   offer: AggregatorOffer;
 }
 
+/** Where a page ended: the newest-first order is (createdAt, id), both descending. */
+export interface InventoryCursor {
+  createdAtMillis: number;
+  id: string;
+}
+
+/** The wire form is "{createdAtMillis}_{artworkId}". Null when it isn't one. */
+export function parseInventoryCursor(cursor: string): InventoryCursor | null {
+  const match = /^(\d+)_(.+)$/.exec(cursor);
+  return match ? { createdAtMillis: Number(match[1]), id: match[2]! } : null;
+}
+
+const INVENTORY_CHUNK = 8;
+
 /**
  * Pieces this aggregator may reserve now: live, aggregator-listed, not held by
  * anyone, cycle not exhausted, and not one they have already held (a piece
  * moves on to a different aggregator).
+ *
+ * One page of up to `limit` pieces, newest first. Only the pieces looked at for
+ * this page are read further (and quoted). nextCursor is null on the last page;
+ * a page after a non-null one can still be empty.
  */
 export async function listAggregatorInventory(
   db: Firestore,
   rates: PricingRates,
   aggregatorId: string,
-  opts: { getDeliveryQuote?: DeliveryQuoteFn } = {},
-): Promise<ReservableArtwork[]> {
+  opts: { getDeliveryQuote?: DeliveryQuoteFn; limit?: number; after?: InventoryCursor } = {},
+): Promise<{ artworks: ReservableArtwork[]; nextCursor: string | null }> {
+  const limit = opts.limit ?? 30;
+  const after = opts.after;
   const snap = await db.collection(Collections.artworks).where("listing.status", "==", "marketplace").get();
-  const candidates = snap.docs.filter((d) => AGGREGATOR_LISTING_TYPES.has((d.data() as ArtworkDoc).listingType));
-  const out: ReservableArtwork[] = [];
-  for (const d of candidates) {
-    const holdings = await holdingsFor(db, d.id);
-    if (holdings.some((h) => ACTIVE_HOLDING.has(h.status))) continue;
-    if (holdings.some((h) => h.aggregatorId === aggregatorId)) continue;
-    if (holdings.length >= rates.aggregatorCycleMonths) continue;
+  const candidates = snap.docs
+    .filter((d) => AGGREGATOR_LISTING_TYPES.has((d.data() as ArtworkDoc).listingType))
+    .map((d) => ({ id: d.id, createdAtMillis: (d.data() as ArtworkDoc).createdAt?.toMillis() ?? 0 }))
+    .sort((a, b) => b.createdAtMillis - a.createdAtMillis || (a.id < b.id ? 1 : -1))
+    .filter((c) => !after || c.createdAtMillis < after.createdAtMillis || (c.createdAtMillis === after.createdAtMillis && c.id < after.id));
+
+  const reservable = async (id: string): Promise<ReservableArtwork | null> => {
+    const holdings = await holdingsFor(db, id);
+    if (holdings.some((h) => ACTIVE_HOLDING.has(h.status))) return null;
+    if (holdings.some((h) => h.aggregatorId === aggregatorId)) return null;
+    if (holdings.length >= rates.aggregatorCycleMonths) return null;
     const [view, offer] = await Promise.all([
-      getPublicArtwork(db, d.id),
-      computeOffer(db, d.id, rates, { aggregatorId, ...(opts.getDeliveryQuote ? { getDeliveryQuote: opts.getDeliveryQuote } : {}) }),
+      getPublicArtwork(db, id),
+      computeOffer(db, id, rates, { aggregatorId, ...(opts.getDeliveryQuote ? { getDeliveryQuote: opts.getDeliveryQuote } : {}) }),
     ]);
-    if (!view || !offer || offer.daysLeftInListing < rates.aggregatorPlacementDays) continue;
-    out.push({ ...view, offer });
+    if (!view || !offer || offer.daysLeftInListing < rates.aggregatorPlacementDays) return null;
+    return { ...view, offer };
+  };
+
+  const artworks: ReservableArtwork[] = [];
+  let last = -1; // index of the last candidate this page accounts for
+  for (let i = 0; i < candidates.length && artworks.length < limit; i += INVENTORY_CHUNK) {
+    const chunk = await Promise.all(candidates.slice(i, i + INVENTORY_CHUNK).map((c) => reservable(c.id)));
+    for (let j = 0; j < chunk.length && artworks.length < limit; j++) {
+      const piece = chunk[j];
+      if (piece) artworks.push(piece);
+      last = i + j;
+    }
   }
-  return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const end = last < candidates.length - 1 ? candidates[last] : undefined;
+  return { artworks, nextCursor: end ? `${end.createdAtMillis}_${end.id}` : null };
 }
 
 /**

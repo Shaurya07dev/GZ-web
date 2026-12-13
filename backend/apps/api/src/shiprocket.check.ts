@@ -9,6 +9,7 @@ import {
   type WebhookPayload,
   type WebhookStatus,
 } from "./shiprocket.ts";
+import { shippingQuoteCacheKey, weightBandKg } from "./shipping-quote-cache.ts";
 import {
   applyShiprocketWebhook,
   nextException,
@@ -317,4 +318,9 @@ assert.equal(s1.shiprocketStage, "delivered", "the sale leg never rewinds");
 assert.equal(s1.trackingId, "19041424751540");
 assert.equal(s1.carrier, "Delhivery Surface");
 
+// BH-18: quote cache bands follow ShipRocket's 0.5 kg steps.
+assert.deepEqual([0, 0.2, 0.5, 0.51, 1, 2, 2.01].map(weightBandKg), [0.5, 0.5, 0.5, 1, 1, 2, 2.5]);
+assert.equal(shippingQuoteCacheKey("400001", "560001", 1.2), "400001_560001_1.5");
+assert.notEqual(shippingQuoteCacheKey("400001", "560001", 1), shippingQuoteCacheKey("560001", "400001", 1), "direction matters");
+assert.ok(!shippingQuoteCacheKey("40/01", "560001", 1).includes("/"), "a typed pincode can't split the doc path");
 console.log("shiprocket check passed");
