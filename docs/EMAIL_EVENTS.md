@@ -102,6 +102,7 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | Your piece was delivered | The piece is delivered | Live | `order-delivered-artist` |
 | The order was cancelled | The order is cancelled | Live | `order-cancelled-artist` |
 | Lock the NFC tag | A linked tag is still unlocked after 48 hours | Live | `nfc-reminder-48h` |
+| Your tag has been waiting five days | The tag is still unlocked after 5 days | Live | `nfc-reminder-5d` |
 | Your tag is still not locked | The tag is still unlocked after 7 days | Live | `nfc-reminder-7d` |
 | We're waiting on your NFC tag | An admin chases the tag by hand | Live | `nfc-nudge` |
 | A collector wants the printed certificate | A collector asks for the printed certificate | Live | `coa-requested` |
@@ -147,6 +148,7 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | New support ticket (reply goes to the person) | A support ticket arrives | Live | `support-new-admin` |
 | An aggregator reserved a piece (with money details) | An aggregator reserves a piece (every reservation) | Live | `holding-reserved-admin` |
 | A piece was priced far above the offer | A piece is reserved far above the offer | Live | `holding-price-warning` |
+| Orphan payment: money captured on a cancelled order | Razorpay captures money for an already-cancelled order (buyer closed the sheet fast; /abandon raced the webhook) | Live | `orphan-payment-admin` |
 | An aggregator wants more time | An aggregator asks for more time | Live | `holding-extension-requested` |
 | An aggregator reported a problem | An aggregator reports a problem with a piece | Live | `holding-report-filed` |
 | A refund needs doing by hand | An automatic reservation refund fails | Live | `refund-failed-admin` |

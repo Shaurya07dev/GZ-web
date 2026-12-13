@@ -287,7 +287,7 @@ export async function linkNfcTag(db: Firestore, input: { artworkId: string; tagU
     const now = Timestamp.now();
     tx.update(artworkRef(db, artworkId), { nfcLinkedAt: now, nfcLockedAt: null });
     // A new link restarts the reminder clock (nfc-reminders.ts).
-    tx.set(privateRef(db, artworkId), { tagUid, shipmentGateOverrideReason: priv?.shipmentGateOverrideReason ?? null, shipmentGateOverrideBy: priv?.shipmentGateOverrideBy ?? null, reminder48hAt: null, reminder7dAt: null } satisfies ArtworkNfcDoc);
+    tx.set(privateRef(db, artworkId), { tagUid, shipmentGateOverrideReason: priv?.shipmentGateOverrideReason ?? null, shipmentGateOverrideBy: priv?.shipmentGateOverrideBy ?? null, reminder48hAt: null, reminder5dAt: null, reminder7dAt: null } satisfies ArtworkNfcDoc);
     writeAudit(tx, db, {
       actorId: actor.uid,
       artworkId,
@@ -333,7 +333,7 @@ export async function adminUnlinkNfcTag(db: Firestore, input: { artworkId: strin
     }
 
     tx.update(artworkRef(db, artworkId), { nfcLinkedAt: null, nfcLockedAt: null });
-    tx.set(privateRef(db, artworkId), { tagUid: null, shipmentGateOverrideReason: priv?.shipmentGateOverrideReason ?? null, shipmentGateOverrideBy: priv?.shipmentGateOverrideBy ?? null, reminder48hAt: null, reminder7dAt: null } satisfies ArtworkNfcDoc);
+    tx.set(privateRef(db, artworkId), { tagUid: null, shipmentGateOverrideReason: priv?.shipmentGateOverrideReason ?? null, shipmentGateOverrideBy: priv?.shipmentGateOverrideBy ?? null, reminder48hAt: null, reminder5dAt: null, reminder7dAt: null } satisfies ArtworkNfcDoc);
     writeAudit(tx, db, {
       actorId: adminUid,
       action: "nfc.admin_unlinked",
@@ -362,7 +362,7 @@ export async function overrideShipmentGate(db: Firestore, input: { artworkId: st
     const priv = (await tx.get(privateRef(db, artworkId))).data() as ArtworkNfcDoc | undefined;
     const now = Timestamp.now();
     tx.update(artworkRef(db, artworkId), { nfcShipmentGateOverrideAt: now });
-    tx.set(privateRef(db, artworkId), { tagUid: priv?.tagUid ?? null, shipmentGateOverrideReason: reason, shipmentGateOverrideBy: adminUid, reminder48hAt: priv?.reminder48hAt ?? null, reminder7dAt: priv?.reminder7dAt ?? null } satisfies ArtworkNfcDoc);
+    tx.set(privateRef(db, artworkId), { tagUid: priv?.tagUid ?? null, shipmentGateOverrideReason: reason, shipmentGateOverrideBy: adminUid, reminder48hAt: priv?.reminder48hAt ?? null, reminder5dAt: priv?.reminder5dAt ?? null, reminder7dAt: priv?.reminder7dAt ?? null } satisfies ArtworkNfcDoc);
     writeAudit(tx, db, { actorId: adminUid, action: "nfc.shipment_gate_overridden", artworkId, title: artwork.title, detail: { artworkId, reason, adminUid } });
     return { artworkId, artistId: artwork.artistId, nfcShipmentGateOverrideAt: now.toDate().toISOString(), nfcShipmentGateOverrideReason: reason };
   });
@@ -441,10 +441,17 @@ export async function assertNfcDispatchAllowed(
 
 // --- Lock reminders (§13) ----------------------------------------------------------
 
-export type NfcReminderStage = "48h" | "7d";
+export type NfcReminderStage = "48h" | "5d" | "7d";
 
 const HOUR_MS = 3_600_000;
-const REMINDER_AFTER_MS: Record<NfcReminderStage, number> = { "48h": 48 * HOUR_MS, "7d": 7 * 24 * HOUR_MS };
+const DAY_MS = 24 * HOUR_MS;
+// Third stage added 9 Dec 2026 per client: catch the artists who missed
+// the first two before the piece ships.
+const REMINDER_AFTER_MS: Record<NfcReminderStage, number> = {
+  "48h": 48 * HOUR_MS,
+  "5d": 5 * DAY_MS,
+  "7d": 7 * DAY_MS,
+};
 /** Only while the piece can still be locked: once it has sold or shipped nobody can reach the chip. */
 const STILL_LOCKABLE = new Set(["pending_approval", "marketplace", "reserved", "with_aggregator"]);
 
@@ -456,11 +463,16 @@ export interface NfcReminderDue {
   linkedAt: Date;
 }
 
-/** Pure: which reminder, if any, a linked-unlocked tag is due for. The 7-day one replaces the 48-hour one when both are overdue, so nobody gets two mails at once. */
-export function reminderStageDue(input: { linkedAt: Date; now: Date; sent48h: boolean; sent7d: boolean }): NfcReminderStage | null {
+/** Pure: which reminder, if any, a linked-unlocked tag is due for. Each
+ *  stage is independent of the next -- the artist can receive up to three
+ *  reminders per linked tag, one per stage. When multiple are overdue (the
+ *  sweep was down, say) the latest unsent stage is returned first so they
+ *  don't all land at once. */
+export function reminderStageDue(input: { linkedAt: Date; now: Date; sent48h: boolean; sent5d: boolean; sent7d: boolean }): NfcReminderStage | null {
   const age = input.now.getTime() - input.linkedAt.getTime();
   if (age >= REMINDER_AFTER_MS["7d"] && !input.sent7d) return "7d";
-  if (age >= REMINDER_AFTER_MS["48h"] && age < REMINDER_AFTER_MS["7d"] && !input.sent48h) return "48h";
+  if (age >= REMINDER_AFTER_MS["5d"] && !input.sent5d) return "5d";
+  if (age >= REMINDER_AFTER_MS["48h"] && !input.sent48h) return "48h";
   return null;
 }
 
@@ -480,16 +492,29 @@ export async function dueNfcReminders(db: Firestore, now: Date = new Date()): Pr
     const a = d.data() as Pick<ArtworkDoc, "title" | "artistId" | "nfcLinkedAt">;
     const priv = privSnaps[i]?.data() as ArtworkNfcDoc | undefined;
     if (!priv?.tagUid || !a.nfcLinkedAt) return;
-    const stage = reminderStageDue({ linkedAt: a.nfcLinkedAt.toDate(), now, sent48h: Boolean(priv.reminder48hAt), sent7d: Boolean(priv.reminder7dAt) });
+    const stage = reminderStageDue({
+      linkedAt: a.nfcLinkedAt.toDate(),
+      now,
+      sent48h: Boolean(priv.reminder48hAt),
+      sent5d: Boolean(priv.reminder5dAt),
+      sent7d: Boolean(priv.reminder7dAt),
+    });
     if (stage) due.push({ artworkId: d.id, artistId: a.artistId, title: a.title, stage, linkedAt: a.nfcLinkedAt.toDate() });
   });
   return due;
 }
 
-/** Records that a reminder went out. The 7-day one also stands in for a 48-hour one that was never sent. */
+/** Records that a reminder went out. Only the fired stage is stamped --
+ *  stages are independent, so each stage runs through the sweep on its
+ *  own clock. */
 export async function markNfcReminderSent(db: Firestore, artworkId: string, stage: NfcReminderStage): Promise<void> {
   const now = Timestamp.now();
-  await privateRef(db, artworkId).update(stage === "7d" ? { reminder48hAt: now, reminder7dAt: now } : { reminder48hAt: now });
+  const field: Record<NfcReminderStage, keyof ArtworkNfcDoc> = {
+    "48h": "reminder48hAt",
+    "5d": "reminder5dAt",
+    "7d": "reminder7dAt",
+  };
+  await privateRef(db, artworkId).update({ [field[stage]]: now });
 }
 
 // --- Admin overview (§13) --------------------------------------------------------

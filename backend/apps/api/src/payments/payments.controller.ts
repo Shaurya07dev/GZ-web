@@ -80,6 +80,7 @@ import {
   ReservationIntentError,
   Collections,
   enqueueShipmentBooking,
+  recordOrphanPayment,
   type Db,
   type ArtworkDoc,
 } from "@galleryzone/db";
@@ -642,8 +643,55 @@ export class PaymentsController {
             gatewayFeeGstActualPaise: typeof payment?.tax === "number" ? payment.tax : null,
           });
         } catch (error) {
-          // A cancelled order that later gets a capture is an operator problem, not a retry loop.
+          // A cancelled order that later gets a capture is money sitting
+          // in Razorpay escrow with no paid order to match it to -- the
+          // /abandon or sweep path raced the webhook. Record an orphan
+          // payment row so admin reconciles rather than finding it by
+          // grepping logs, and send an alert mail. Idempotent on
+          // providerPaymentId: a Razorpay webhook retry writes the same
+          // row, not a second one. Client incident: 11 Dec 2026 am,
+          // ₹292.22 UPI from Y.SAI PAWAN for "The devine ocean" sat
+          // unmatched until the client noticed by hand.
           if (!(error instanceof CheckoutError)) throw error;
+          console.error(
+            JSON.stringify({
+              event: "payments.orphan_capture",
+              orderId,
+              providerOrderId,
+              providerPaymentId: payment?.id ?? null,
+              amountPaise: reportedAmount,
+              reason: String(error),
+            }),
+          );
+          try {
+            await recordOrphanPayment(this.db, {
+              orderId,
+              customerId: order.customerId,
+              artworkId: order.artworkId,
+              providerOrderId,
+              providerPaymentId: payment?.id ?? null,
+              amountPaise: reportedAmount ?? order.totalPaise,
+              method: payment?.method ? `razorpay_${payment.method}` : "razorpay",
+              rawPayload: event,
+            });
+          } catch (recordErr) {
+            console.error(
+              JSON.stringify({
+                event: "payments.orphan_capture.record_failed",
+                orderId,
+                error: String(recordErr),
+              }),
+            );
+          }
+          void this.emails
+            .orphanPaymentDetected({
+              orderId,
+              customerId: order.customerId,
+              artworkId: order.artworkId,
+              amountPaise: reportedAmount ?? order.totalPaise,
+              providerPaymentId: payment?.id ?? null,
+            })
+            .catch(this.emails.swallow("orphan payment alert"));
         }
         break;
       }

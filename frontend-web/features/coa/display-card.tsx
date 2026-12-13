@@ -160,7 +160,12 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
       {/* Brand */}
       <Image src="/brand/gz-logo.png" alt="GalleryZone" width={822} height={560} priority style={abs({ left: u(2.4), top: u(-0.9), width: u(17.4) })} />
       <div style={abs({ left: u(21.4), top: u(2.6), width: u(36) })}>
-        <p className="font-wordmark leading-none" style={{ fontSize: u(4.8), letterSpacing: "0.02em" }}>GalleryZone</p>
+        {/* A2 (9 Dec 2026, client font ref): match the Playfair-style
+            reference the client sent -- correct camel case, drop the
+            heaviest weight so the serif detail reads, and give it a
+            touch of positive tracking so the display card lockup looks
+            like a classic wordmark, not a compressed headline. */}
+        <p className="font-display leading-none" style={{ fontSize: u(5.4), fontWeight: 700, letterSpacing: "0.015em" }}>GalleryZone</p>
         <div className="flex items-center" style={{ gap: u(0.8), margin: `${u(0.7)} 0 ${u(0.8)}` }}>
           <span className="flex-1" style={{ height: u(0.2), background: GOLD }} />
           <span style={{ width: u(0.9), height: u(0.9), background: GOLD, transform: "rotate(45deg)" }} />

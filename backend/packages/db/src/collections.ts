@@ -109,6 +109,13 @@ export const Collections = {
    *  header. Separate from supportTickets because bugs have a fixed
    *  category taxonomy and get triaged by engineering, not support. */
   bugReports: "bugReports",
+  /** Razorpay captures that landed AFTER we already cancelled the
+   *  order (buyer closed the sheet fast, our /abandon raced the
+   *  webhook). Each row is money sitting in Razorpay with no paid
+   *  order to attach it to — admin reconciles via refund or
+   *  reinstate. Written from the webhook catch path so an operator
+   *  sees these on the admin page rather than digging through logs. */
+  orphanPayments: "orphanPayments",
   artistConnections: "artistConnections",
   affiliateProducts: "affiliateProducts",
   blogs: "blogs",
@@ -490,6 +497,7 @@ export interface ArtworkNfcDoc {
   shipmentGateOverrideBy: string | null;
   /** Reminder emails to lock a linked-but-unlocked tag, so each goes out once per link (nfc-reminders.ts). */
   reminder48hAt?: FirebaseFirestore.Timestamp | null;
+  reminder5dAt?: FirebaseFirestore.Timestamp | null;
   reminder7dAt?: FirebaseFirestore.Timestamp | null;
 }
 
@@ -1760,6 +1768,29 @@ export interface SupportTicketDoc {
   message: string;
   status: "open" | "answered" | "closed";
   createdAt: FirebaseFirestore.Timestamp;
+}
+
+// A Razorpay capture whose order was already cancelled when the webhook
+// arrived. Buyer's money is sitting in Razorpay with nothing to attach
+// it to; admin reviews at /admin/orphan-payments and either refunds
+// (via Razorpay dashboard) or, if still safe, reinstates the order.
+export type OrphanPaymentStatus = "new" | "refunded" | "reinstated" | "ignored";
+
+export interface OrphanPaymentDoc {
+  orderId: string;
+  customerId: string | null;
+  artworkId: string | null;
+  providerOrderId: string | null;
+  providerPaymentId: string | null;
+  amountPaise: number;
+  method: string | null;
+  /** Full Razorpay webhook event payload for audit. */
+  rawPayload: unknown;
+  status: OrphanPaymentStatus;
+  adminNote: string | null;
+  detectedAt: FirebaseFirestore.Timestamp;
+  resolvedAt: FirebaseFirestore.Timestamp | null;
+  resolvedBy: string | null;
 }
 
 export type BugReportCategory =

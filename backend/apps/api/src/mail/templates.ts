@@ -330,8 +330,11 @@ export function artworkDelisted(i: { title: string; reason?: string | undefined 
   };
 }
 
-/** A tag that was linked but never locked. 48 hours and 7 days after linking, or when an admin chases it by hand. */
-export function nfcLockReminder(i: { title: string; stage: "48h" | "7d" | "nudge"; linked: boolean }, c: Ctx): Content {
+/** A tag that was linked but never locked. 48 hours, 5 days and 7 days
+ *  after linking, or when an admin chases it by hand. (Client added the
+ *  5-day middle reminder 9 Dec 2026 to catch artists who missed the first
+ *  two before the piece ships.) */
+export function nfcLockReminder(i: { title: string; stage: "48h" | "5d" | "7d" | "nudge"; linked: boolean }, c: Ctx): Content {
   const cta = { label: "See my pieces", url: `${c.site}/dashboard/coa-nfc` };
   if (i.stage === "nudge") {
     return {
@@ -345,16 +348,23 @@ export function nfcLockReminder(i: { title: string; stage: "48h" | "7d" | "nudge
       },
     };
   }
-  const week = i.stage === "7d";
+  const since =
+    i.stage === "48h" ? "two days ago" : i.stage === "5d" ? "five days ago" : "a week ago";
+  const heading =
+    i.stage === "48h"
+      ? "One step left on your NFC tag"
+      : i.stage === "5d"
+        ? "Your tag has been waiting five days"
+        : "Your tag is still not locked";
   return {
     subject: `Lock the NFC tag on ${q(short(i.title))}`,
     category: "reminder",
     layout: {
       audience: "artist",
       preheader: "A linked tag that isn't locked can be rewritten, and the piece can't ship until it is.",
-      heading: week ? "Your tag is still not locked" : "One step left on your NFC tag",
+      heading,
       paragraphs: [
-        `The NFC tag on ${q(i.title)} was linked ${week ? "a week ago" : "two days ago"} but has not been locked. Until it is, anyone with a phone could rewrite the chip to point somewhere else.`,
+        `The NFC tag on ${q(i.title)} was linked ${since} but has not been locked. Until it is, anyone with a phone could rewrite the chip to point somewhere else.`,
         "Locking makes the chip read-only for good, and a piece can't be dispatched to a buyer or a gallery until it's done. Open the GalleryZone app, choose the piece and tap the chip once more.",
       ],
       cta,
@@ -932,6 +942,37 @@ export function holdingReservedAdmin(
   };
 }
 
+/** Money captured by Razorpay for an order that was already cancelled
+ *  by the time the webhook arrived -- the buyer closed the Razorpay
+ *  sheet fast and /abandon raced the webhook. Admin sees this and
+ *  decides: refund via Razorpay dashboard, or reinstate the order. */
+export function orphanPaymentAdmin(
+  i: { orderId: string; customerId: string | null; artworkId: string | null; amountPaise: number; providerPaymentId: string | null },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Orphan payment: ${inr(i.amountPaise)} captured on a cancelled order`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "Razorpay captured money for a cancelled order",
+      paragraphs: [
+        rich`${strong(inr(i.amountPaise))} landed in Razorpay for order ${strong(i.orderId)}, but the order was already cancelled when the webhook arrived. Buyer's money is sitting unmatched -- refund it via the Razorpay dashboard, or reinstate the order if the piece is still available and the buyer still wants it.`,
+      ],
+      details: [
+        ["Order", i.orderId],
+        ["Amount captured", inr(i.amountPaise)],
+        ...(i.providerPaymentId ? [["Razorpay payment id", i.providerPaymentId] as [string, string]] : []),
+        ...(i.customerId ? [["Customer id", i.customerId] as [string, string]] : []),
+        ...(i.artworkId ? [["Artwork id", i.artworkId] as [string, string]] : []),
+      ],
+      cta: { label: "Open orphan payments", url: `${c.site}/admin/orphan-payments` },
+      footnote:
+        "This gets written as an orphanPayments row so it can't be missed. If the same payment id arrives twice (webhook retry), only one row is created.",
+    },
+  };
+}
+
 export function holdingPriceWarning(i: { title: string; aggregatorName: string; sellingPricePaise: number; offerPaise: number | null; artworkId: string }, c: Ctx): Content {
   // The offer is only known on the route that computes it in the request; the other route stores the flag, not the offer.
   const over = i.offerPaise ? Math.round((i.sellingPricePaise / i.offerPaise - 1) * 100) : null;
@@ -1336,6 +1377,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "order-delivered-artist", who: "Artist", when: "The piece is delivered", make: (c) => orderStatusArtist({ orderId: "ord_8f3k2", title: T, status: "delivered" }, c) },
   { id: "order-cancelled-artist", who: "Artist", when: "The order is cancelled", make: (c) => orderStatusArtist({ orderId: "ord_8f3k2", title: T, status: "cancelled" }, c) },
   { id: "nfc-reminder-48h", who: "Artist", when: "A linked tag is still unlocked after 48 hours", make: (c) => nfcLockReminder({ title: T, stage: "48h", linked: true }, c) },
+  { id: "nfc-reminder-5d", who: "Artist", when: "…and after 5 days", make: (c) => nfcLockReminder({ title: T, stage: "5d", linked: true }, c) },
   { id: "nfc-reminder-7d", who: "Artist", when: "…and after 7 days", make: (c) => nfcLockReminder({ title: T, stage: "7d", linked: true }, c) },
   { id: "nfc-nudge", who: "Artist", when: "An admin chases the tag by hand", make: (c) => nfcLockReminder({ title: T, stage: "nudge", linked: false }, c) },
   { id: "coa-requested", who: "Artist", when: "A collector asks for the printed certificate", make: (c) => physicalCoaRequested({ title: T, requestedByName: "Priya Sharma" }, c) },
@@ -1373,6 +1415,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "support-new-admin", who: "Admin", when: "A support ticket arrives", make: () => supportNewAdmin({ subject: "My payout is late", message: "Hi, my withdrawal from Monday hasn't arrived.\nCan you check?", name: "Meera Iyer", email: "meera@example.in", role: "artist" }) },
   { id: "holding-reserved-admin", who: "Admin", when: "An aggregator reserves a piece (every reservation)", make: (c) => holdingReservedAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", advancePaise: 390_000, deliveryPaise: 25_000, displayPricePaise: 8_190_000, paymentId: "pay_PHfZabc1234567", artworkId: "art_44", holdingId: "hld_FXnmm6" }, c) },
   { id: "holding-price-warning", who: "Admin", when: "A piece is reserved far above the offer", make: (c) => holdingPriceWarning({ title: T, aggregatorName: "Kala Ghar Gallery", sellingPricePaise: 3_000_000, offerPaise: 2_100_000, artworkId: "art_44" }, c) },
+  { id: "orphan-payment-admin", who: "Admin", when: "Razorpay captures money for an already-cancelled order (buyer closed the sheet fast; /abandon raced the webhook)", make: (c) => orphanPaymentAdmin({ orderId: "ord_abc123", customerId: "cus_123", artworkId: "art_devine_ocean", amountPaise: 29_222, providerPaymentId: "pay_PhAbCd12345678" }, c) },
   { id: "holding-extension-requested", who: "Admin", when: "An aggregator asks for more time", make: (c) => holdingExtensionRequested({ title: T, aggregatorName: "Kala Ghar Gallery", until: D, assurance: "A collector has seen it twice and is deciding this week.", artworkId: "art_44" }, c) },
   { id: "holding-report-filed", who: "Admin", when: "An aggregator reports a problem with a piece", make: (c) => holdingReportFiledAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", issueType: "damaged_in_transit", description: "The frame corner arrived cracked." }, c) },
   { id: "refund-failed-admin", who: "Admin", when: "An automatic reservation refund fails", make: (c) => refundFailedAdmin({ intentId: "ri_77", aggregatorName: "Kala Ghar Gallery", amountPaise: 370_000, reason: "BAD_REQUEST_ERROR: payment is not captured" }, c) },
