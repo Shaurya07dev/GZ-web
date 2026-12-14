@@ -65,7 +65,23 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          // Two separate concerns on this one header:
+          //   frame-ancestors 'self' = nobody frames US (anti-clickjack).
+          //   frame-src = who WE embed. Razorpay's checkout SDK injects an
+          //     iframe pointing at api.razorpay.com (and the UPI "intent"
+          //     flow hands off to phonepe.com / tez.google / paytm), and
+          //     posts a success message back to our page. Without the
+          //     allowlist entries the browser refuses the embed and the
+          //     success callback never fires -- buyer sees the Review step
+          //     again even though money captured on Razorpay's side.
+          //     (14 Dec 2026 incident.)
+          {
+            key: "Content-Security-Policy",
+            value: [
+              "frame-ancestors 'self'",
+              "frame-src 'self' https://api.razorpay.com https://*.razorpay.com https://checkout.razorpay.com https://*.phonepe.com https://*.paytm.com https://pay.google.com",
+            ].join("; "),
+          },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
