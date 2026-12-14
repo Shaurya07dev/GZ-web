@@ -50,11 +50,14 @@ interface CheckoutAddressStepProps {
 // variant rather than reusing that page's Dialog component here, per the
 // plan's "don't force a wrapper if it's awkward" note.
 //
-// customerService.addAddress never mutates the shared mockAddresses array
-// (same pattern as every other mock mutation in this app), so a freshly
-// added address won't show up if useAddresses() refetches — it's tracked in
-// local `sessionAddresses` state instead and merged into the list for
-// display/selection.
+// A freshly-added address is tracked in local `sessionAddresses` so that the
+// buyer sees it instantly without waiting for the server refetch, and it is
+// also pushed through useAddAddressMutation (which invalidates the addresses
+// query, so the refetch brings the same row back from the server). Deduping
+// by id below collapses the two sources: 14 Dec 2026 the buyer saw the same
+// address twice right after saving, because the optimistic session row and
+// the just-refetched server row were both being rendered. Keep the session
+// cache so the UX stays instant, dedup so no duplicate flash.
 export function CheckoutAddressStep({
   selectedAddressId,
   onSelect,
@@ -65,7 +68,30 @@ export function CheckoutAddressStep({
   const [isAdding, setIsAdding] = useState(false);
   const addAddressMutation = useAddAddressMutation();
 
-  const addresses = [...(fetchedAddresses ?? []), ...sessionAddresses];
+  // Server list wins on conflict: the server has the canonical isDefault
+  // flag + any admin-side normalisation. Session rows only fill gaps while
+  // the refetch is in flight.
+  const seenIds = new Set<string>();
+  const addresses: Address[] = [];
+  for (const a of fetchedAddresses ?? []) {
+    seenIds.add(a.id);
+    addresses.push(a);
+  }
+  for (const a of sessionAddresses) {
+    if (!seenIds.has(a.id)) addresses.push(a);
+  }
+
+  // Once the server echoes a session row back, drop it from sessionAddresses
+  // so the local cache doesn't grow across a long checkout. One-shot cleanup
+  // per fetched list change; the dedup above handles the brief overlap.
+  useEffect(() => {
+    if (!fetchedAddresses || sessionAddresses.length === 0) return;
+    const serverIds = new Set(fetchedAddresses.map((a) => a.id));
+    if (sessionAddresses.some((a) => serverIds.has(a.id))) {
+      setSessionAddresses((prev) => prev.filter((a) => !serverIds.has(a.id)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fetchedAddresses]);
 
   const { control, handleSubmit, reset, setValue } = useForm<AddressFormValues>({
     resolver: zodResolver(addressSchema),
