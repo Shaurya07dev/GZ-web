@@ -65,21 +65,42 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          // Two separate concerns on this one header:
+          // Three concerns on this one header (14 Dec 2026):
+          //
           //   frame-ancestors 'self' = nobody frames US (anti-clickjack).
+          //
           //   frame-src = who WE embed. Razorpay's checkout SDK injects an
-          //     iframe pointing at api.razorpay.com (and the UPI "intent"
-          //     flow hands off to phonepe.com / tez.google / paytm), and
-          //     posts a success message back to our page. Without the
-          //     allowlist entries the browser refuses the embed and the
-          //     success callback never fires -- buyer sees the Review step
-          //     again even though money captured on Razorpay's side.
-          //     (14 Dec 2026 incident.)
+          //     iframe pointing at *.razorpay.com (checkout, API, 3DS,
+          //     redirect flows) and the UPI collect/intent path can hand
+          //     off to any bank UPI PSP. The buyer's chosen UPI app is a
+          //     NATIVE handoff (upi:// URL scheme, no iframe) -- the apps
+          //     in the second group are only the browser-based wallets
+          //     (PhonePe web, Paytm web, GPay web) that Razorpay's SDK
+          //     sometimes embeds. A UPI app like Zapay / HDFC UPI / BHIM
+          //     reaches us through the OS, never through an iframe.
+          //
+          //   script-src / connect-src / img-src = where the checkout
+          //     SDK loads from, where it phones home for payment state,
+          //     and where its small graphics come from. Without connect-
+          //     src for *.razorpay.com, the SDK's own polling to Razorpay
+          //     also 401s with a CSP block, same symptom as today.
+          //
+          // Paired with a check (packages/.../csp.check.ts) so CI fails if
+          // any of these entries is removed by future "security tightening".
           {
             key: "Content-Security-Policy",
             value: [
+              "default-src 'self'",
               "frame-ancestors 'self'",
-              "frame-src 'self' https://api.razorpay.com https://*.razorpay.com https://checkout.razorpay.com https://*.phonepe.com https://*.paytm.com https://pay.google.com",
+              "frame-src 'self' https://*.razorpay.com https://api.razorpay.com https://checkout.razorpay.com https://*.phonepe.com https://*.paytm.com https://*.paytm.in https://pay.google.com https://*.google.com",
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.razorpay.com https://checkout.razorpay.com https://api.razorpay.com https://*.googletagmanager.com https://*.sentry-cdn.com https://*.firebaseio.com https://*.gstatic.com https://*.googleapis.com",
+              "connect-src 'self' https://*.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com https://api.razorpay.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://o*.ingest.sentry.io https://o*.ingest.us.sentry.io https://o*.ingest.de.sentry.io " + (process.env.NEXT_PUBLIC_API_URL ?? ""),
+              "img-src 'self' data: blob: https: https://*.razorpay.com",
+              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.razorpay.com",
+              "font-src 'self' data: https://fonts.gstatic.com https://*.razorpay.com",
+              "form-action 'self' https://*.razorpay.com",
+              "base-uri 'self'",
+              "object-src 'none'",
             ].join("; "),
           },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },

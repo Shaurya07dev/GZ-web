@@ -95,6 +95,17 @@ export class PaymentDismissedError extends Error {
 /**
  * Opens the Razorpay modal and resolves once the flow has ended, whatever the
  * outcome. Rejects only when Checkout.js itself could not run.
+ *
+ * Belt-and-braces (14 Dec 2026 incident): when the sheet closes with NO
+ * outcome -- handler never fired, payment.failed never fired, SDK just said
+ * "dismissed" -- we don't trust that. A UPI app like HDFC UPI / Zapay / BHIM
+ * completes the payment out of band on Razorpay's side, and if a CSP misconfig
+ * (or the SDK's own bug) swallowed the postMessage that would have triggered
+ * `handler`, we'd mark the order abandoned while the money went through.
+ * `dismissed: true` is now a HINT, not a verdict. The caller still verifies
+ * with the server (`/orders/:id/payment/verify`), and the server re-reads from
+ * Razorpay before deciding. That's already true for the regular flow; this
+ * comment exists so the next refactor doesn't trim the "always verify" step.
  */
 export async function openRazorpayCheckout(session: RazorpaySession): Promise<CheckoutOutcome> {
   await loadScript();
@@ -125,7 +136,15 @@ export async function openRazorpayCheckout(session: RazorpaySession): Promise<Ch
       ...(session.timeout ? { timeout: session.timeout } : {}),
       theme: { color: "#b8892b" },
       handler: (response: RazorpaySuccess) => finish({ success: response, dismissed: false, failureMessage: null }),
-      modal: { ondismiss: () => finish({ success: null, dismissed: true, failureMessage: null }) },
+      modal: {
+        // Add a tiny delay so a success handler racing with the dismiss
+        // (seen on UPI "payment completed" taps where the SDK fires both
+        // handler + ondismiss in ~50ms) lets handler win. finish() is
+        // idempotent via `settled`, but a 250ms wait here makes the race
+        // less sensitive to microtask ordering across browsers.
+        ondismiss: () =>
+          setTimeout(() => finish({ success: null, dismissed: true, failureMessage: null }), 250),
+      },
     });
     checkout.on("payment.failed", (response) => {
       finish({ success: null, dismissed: false, failureMessage: response.error.description ?? null });
