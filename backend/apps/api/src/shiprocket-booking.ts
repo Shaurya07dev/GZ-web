@@ -543,6 +543,14 @@ async function bookClaimedOrder(db: Db, orderId: string, order: OrderDoc, ewayBi
     ...(order.packing ? { lengthCm: order.packing.lengthCm, breadthCm: order.packing.breadthCm, heightCm: order.packing.heightCm } : {}),
     artworkTitle: artwork.title,
     valueInr: Math.max(1, Math.round(order.totalPaise / 100)),
+    // Freight the buyer paid on this order. Prints under "Shipping
+    // Charges" on the AWB label so the courier sees the itemised amount
+    // (not GalleryZone's own courier cost). Rounded to whole rupees --
+    // the real paise figure lives on the tax invoice, label only needs
+    // the gist.
+    ...(order.deliveryChargePaise > 0
+      ? { shippingChargesInr: Math.round(order.deliveryChargePaise / 100) }
+      : {}),
     // Tax invoice URL — Shiprocket fetches + prints it onto the label
     // sheet so the courier attaches it to the box. Optional: if PUBLIC_API_URL
     // or the webhook secret isn't set, the shipment books without an

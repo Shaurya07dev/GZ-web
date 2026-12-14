@@ -122,6 +122,15 @@ export interface ShipmentBookingInput {
   lengthCm?: number;
   breadthCm?: number;
   heightCm?: number;
+  /**
+   * What the BUYER paid for freight on the invoice (OrderDoc.deliveryChargePaise
+   * / 100, rounded). Shiprocket prints this on the AWB label under
+   * "Shipping Charges" so a dispute or RTO can itemise what the buyer
+   * paid vs the artwork. Not the courier's own fee to GalleryZone.
+   * Omit on legs where no buyer paid freight (e.g. internal
+   * artist→aggregator rotation). Default 0 means "₹0 on the label".
+   */
+  shippingChargesInr?: number;
   /** A shipment ShipRocket already has: finish booking it instead of creating another. */
   progress?: ShipmentProgress;
   /** Called once ShipRocket has the order, and again with the AWB, so a later failure can resume. */
@@ -613,6 +622,13 @@ async function createShiprocketOrder(input: ShipmentBookingInput, token: string)
     ],
     payment_method: "Prepaid",
     sub_total: input.valueInr,
+    // Freight the buyer paid. Shows under "Shipping Charges" on the AWB
+    // label, used by Shiprocket's RTO / dispute UI to separate goods
+    // value from shipping. Omit when the leg doesn't carry a buyer freight
+    // charge; Shiprocket defaults the label field to 0 which is fine then.
+    ...(input.shippingChargesInr && input.shippingChargesInr > 0
+      ? { shipping_charges: input.shippingChargesInr }
+      : {}),
     length: input.lengthCm ?? 30,
     breadth: input.breadthCm ?? 30,
     height: input.heightCm ?? 10,
