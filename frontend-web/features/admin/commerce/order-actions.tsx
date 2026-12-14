@@ -10,6 +10,7 @@ import { RejectReasonDialog } from "@/features/admin/reject-reason-dialog";
 import {
   useAdminAdvanceOrderStatusMutation,
   useAdminFinishRevivedOrderMutation,
+  useAdminReconcileOrderWithRazorpayMutation,
   useAdminRefundOrderMutation,
 } from "@/hooks/useAdminCommerce";
 import { isApiError } from "@/lib/api";
@@ -89,6 +90,7 @@ export function AdminOrderActions({ order }: { order: Order }) {
   const refund = useAdminRefundOrderMutation(orderId);
   const advance = useAdminAdvanceOrderStatusMutation(orderId);
   const finishRevived = useAdminFinishRevivedOrderMutation(orderId);
+  const reconcile = useAdminReconcileOrderWithRazorpayMutation(orderId);
   const next = nextStatus(status);
 
   if (!next && !canRefund(status) && !canFinishRevived(status) && !canCancelPending(status)) return null;
@@ -158,33 +160,78 @@ export function AdminOrderActions({ order }: { order: Order }) {
             </Button>
           )}
           {canCancelPending(status) && (
-            <Button
-              variant="outline"
-              onClick={() => {
-                const confirmed = window.confirm(
-                  [
-                    "Cancel this pending order?",
-                    "",
-                    "The order was created but never paid. Cancelling frees the artwork back onto the marketplace and marks the order cancelled.",
-                    "",
-                    "This is NOT a refund — if money captured, close this dialog and use Refund order instead.",
-                  ].join("\n"),
-                );
-                if (!confirmed) return;
-                advance.mutate("cancelled", {
-                  onSuccess: () => toast.success("Pending order cancelled"),
-                  onError: (error) =>
-                    toast.error(
-                      error instanceof Error ? error.message : "Could not cancel order",
-                    ),
-                });
-              }}
-              disabled={advance.isPending}
-              title="Marks an unpaid order as cancelled. Does NOT refund (there's nothing to refund)."
-            >
-              {advance.isPending && <Loader2 className="size-4 animate-spin" />}
-              Cancel pending order
-            </Button>
+            <>
+              {/* Ask Razorpay FIRST, before anyone hits Cancel pending. If the
+                  gateway has a captured payment we never settled (webhook
+                  missed, CSP swallowed the browser callback, etc.) this
+                  promotes the order to paid through the same path the
+                  webhook uses. Safe to run multiple times -- idempotent on
+                  the markOrderPaid side. 14 Dec 2026 CSP incident. */}
+              <Button
+                variant="outline"
+                onClick={() =>
+                  reconcile.mutate(undefined, {
+                    onSuccess: (data) => {
+                      if (data.status === "paid" && data.action === "settled") {
+                        toast.success("Order settled from Razorpay capture", {
+                          description: `Payment ${data.providerPaymentId ?? ""} is now paid. Settlement + emails ran.`,
+                          duration: 10_000,
+                        });
+                      } else if (data.status === "paid") {
+                        toast.info("Already paid", {
+                          description: "Nothing to do; the order is already marked paid.",
+                        });
+                      } else {
+                        toast.info("No Razorpay capture found", {
+                          description: data.message,
+                          duration: 10_000,
+                        });
+                      }
+                    },
+                    onError: (error) =>
+                      toast.error(
+                        error instanceof Error
+                          ? error.message
+                          : "Reconcile failed",
+                      ),
+                  })
+                }
+                disabled={reconcile.isPending}
+                title="Checks Razorpay for a captured payment on this order. If found, settles the order to paid without the webhook. If not, confirms the order is safe to cancel."
+              >
+                {reconcile.isPending && <Loader2 className="size-4 animate-spin" />}
+                Reconcile with Razorpay
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const confirmed = window.confirm(
+                    [
+                      "Cancel this pending order?",
+                      "",
+                      "The order was created but never paid. Cancelling frees the artwork back onto the marketplace and marks the order cancelled.",
+                      "",
+                      "This is NOT a refund — if money captured, close this dialog and use Refund order instead.",
+                      "",
+                      "Tip: run \"Reconcile with Razorpay\" FIRST to catch a webhook that quietly failed.",
+                    ].join("\n"),
+                  );
+                  if (!confirmed) return;
+                  advance.mutate("cancelled", {
+                    onSuccess: () => toast.success("Pending order cancelled"),
+                    onError: (error) =>
+                      toast.error(
+                        error instanceof Error ? error.message : "Could not cancel order",
+                      ),
+                  });
+                }}
+                disabled={advance.isPending}
+                title="Marks an unpaid order as cancelled. Does NOT refund (there's nothing to refund)."
+              >
+                {advance.isPending && <Loader2 className="size-4 animate-spin" />}
+                Cancel pending order
+              </Button>
+            </>
           )}
           {canFinishRevived(status) && (
             <Button

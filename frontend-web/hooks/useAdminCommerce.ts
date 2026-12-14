@@ -116,6 +116,23 @@ export function useAdminFinishRevivedOrderMutation(orderId: string) {
 }
 
 /**
+ * Reconcile a pending order with Razorpay. If Razorpay has a captured
+ * payment the webhook never settled, this promotes the order to paid
+ * through the same markOrderPaid path (settlement + emails run). If
+ * nothing captured, response tells admin the order is safe to cancel.
+ */
+export function useAdminReconcileOrderWithRazorpayMutation(orderId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => adminService.reconcileOrderWithRazorpay(orderId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-order", orderId] });
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"] });
+    },
+  });
+}
+
+/**
  * Walk an order along the fulfilment ladder. Admin-only, backend runs the
  * state-machine assertion and emails the buyer about the new stage.
  */

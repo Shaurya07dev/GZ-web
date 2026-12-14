@@ -330,6 +330,75 @@ export class PaymentsController {
   }
 
   /**
+   * Admin "Reconcile with Razorpay" for a pending order. Same flow as the
+   * buyer's /verify endpoint but open to admin on ANY pending order -- used
+   * when a payment captured on Razorpay but our webhook never settled the
+   * order (CSP misconfig swallowed the browser success callback, webhook
+   * signature rejected, Razorpay webhook temporarily unreachable, etc).
+   *
+   * Reads the ACTUAL state from Razorpay, not any local flag. If any payment
+   * on the order is captured for the right amount, the order gets marked
+   * paid through the same markOrderPaid path the webhook uses (idempotent,
+   * emails fire, settlement runs). If no capture is found, admin is told
+   * exactly that so they can safely cancel instead.
+   *
+   * Idempotent: running this twice on an already-paid order returns {paid}
+   * without a second settlement because markOrderPaid itself no-ops.
+   */
+  @Roles("admin")
+  @Post("admin/orders/:id/reconcile-razorpay")
+  async reconcileWithRazorpay(@Param("id") id: string) {
+    const order = await getOrder(this.db, id);
+    if (!order) throw new NotFoundException({ type: "about:blank", title: "Order not found", status: 404, code: "not_found" });
+    if (order.status === "paid") return { status: "paid" as const, action: "already_paid" as const };
+    if (order.status !== "pending") {
+      throw new BadRequestException({
+        type: "about:blank",
+        title: `Order is "${order.status}", not "pending" -- reconcile only moves pending -> paid`,
+        status: 409,
+        code: "wrong_status",
+      });
+    }
+    const gatewayOrderId = await providerOrderIdForOrder(this.db, id);
+    if (!gatewayOrderId) {
+      return {
+        status: "pending" as const,
+        action: "no_gateway_order" as const,
+        message: "This order never opened a Razorpay session. Safe to cancel.",
+      };
+    }
+    const gateway = await this.razorpay.fetchOrder(gatewayOrderId);
+    const guard = this.amountGuard(gateway, order.totalPaise, gatewayOrderId);
+    if (guard) throw guard;
+    const captured = (await this.razorpay.fetchPayments(gatewayOrderId)).find((p) => p.status === "captured");
+    if (!captured) {
+      return {
+        status: "pending" as const,
+        action: "no_capture" as const,
+        gatewayOrderId,
+        gatewayStatus: gateway.status,
+        message: "No captured payment on this Razorpay order. Nothing to settle -- safe to cancel.",
+      };
+    }
+    try {
+      const result = await this.settle(id, {
+        method: captured.method ? `razorpay_${captured.method}` : "razorpay",
+        providerPaymentId: captured.id ?? null,
+      });
+      return {
+        status: "paid" as const,
+        action: "settled" as const,
+        transactionId: result.transactionId,
+        providerPaymentId: captured.id,
+      };
+    } catch (error) {
+      if (error instanceof PaymentConflictError) throw new BadRequestException({ type: "about:blank", title: error.message, status: 409, code: "paid_conflict" });
+      if (error instanceof CheckoutError) throw new BadRequestException({ type: "about:blank", title: error.message, status: 409, code: "checkout_rejected" });
+      throw error;
+    }
+  }
+
+  /**
    * A paid order whose amount is not the amount we asked for never settles.
    * This is the check that makes trusting the gateway's status safe.
    *

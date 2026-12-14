@@ -127,6 +127,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/admin/account-deletions/:userId/reject", authRole: "admin", summary: "Reject a deletion request, optional note", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/orphan-payments", authRole: "admin", summary: "Razorpay captures on already-cancelled orders (buyer closed sheet before webhook)", replaces: "n/a — new" },
   { method: "PATCH", path: "/v1/admin/orphan-payments/:id", authRole: "admin", summary: "Move an orphan payment between new / refunded / reinstated / ignored, optional admin note", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/admin/orders/:id/reconcile-razorpay", authRole: "admin", summary: "Reconcile a pending order with Razorpay -- settle to paid if a capture exists, or report there's nothing to settle (webhook missed / CSP swallow)", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/broadcasts/reach", authRole: "admin", summary: "How many artists and aggregators a broadcast would reach", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/broadcasts", authRole: "admin", summary: "Broadcasts sent so far, newest first", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/broadcasts", authRole: "admin", summary: "Send a message to every artist, every aggregator or both: lands in their Messages inbox and bell", replaces: "n/a — new" },

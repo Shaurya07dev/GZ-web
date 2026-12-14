@@ -457,6 +457,20 @@ export const adminService = {
     http.post(`/v1/admin/orders/${encodeURIComponent(orderId)}/finish-revived`),
 
   /**
+   * Admin "Reconcile with Razorpay" on a pending order. Asks Razorpay what
+   * actually happened on the gateway side -- if a payment is captured, the
+   * order gets promoted to paid through the same markOrderPaid path the
+   * webhook uses; if not, admin is told it's safe to cancel. For the
+   * webhook-missed case (CSP swallow on 14 Dec 2026).
+   */
+  reconcileOrderWithRazorpay: async (
+    orderId: string,
+  ): Promise<
+    | { status: "paid"; action: "settled" | "already_paid"; transactionId?: string; providerPaymentId?: string }
+    | { status: "pending"; action: "no_capture" | "no_gateway_order"; message: string; gatewayOrderId?: string; gatewayStatus?: string }
+  > => http.post(`/v1/admin/orders/${encodeURIComponent(orderId)}/reconcile-razorpay`),
+
+  /**
    * Look up any user (buyer / artist / aggregator / admin) by uid. Admin-only.
    * Used by the admin order-detail page to render the real buyer, not the
    * signed-in admin — the previous page was mistakenly calling
