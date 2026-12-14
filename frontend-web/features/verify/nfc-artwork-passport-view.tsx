@@ -11,6 +11,7 @@ import { notFound } from "next/navigation";
 import { BadgeCheck, CircleCheck, LockOpen } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { BrandMark } from "@/components/shared/brand-mark";
 import { CoaCertificate } from "@/features/coa/coa-certificate";
 import { DisplayCardView, labelize } from "@/features/coa/display-card";
 import type { CoaPdfInput } from "@/features/coa/coa-pdf";
@@ -62,8 +63,11 @@ function TopBar() {
   return (
     <header className={cn(PAGE, "flex h-16 items-center justify-between")}>
       <Link href="/" aria-label="GalleryZone home" className={cn("flex items-center gap-2.5", FOCUS_RING)}>
-        {/* The app icon's mark, so the page a tag opens and the app it can open agree. */}
-        <Image src="/brand/gz-app-icon.png" alt="" width={40} height={40} priority className="size-10 rounded-[10px]" />
+        {/* The full brand lockup, matching the site header. Was the tiny "GZ"
+            app icon, but the passport page is a brand-forward surface --
+            buyers scan an NFC tag and land here, so the first thing they
+            see should be the GalleryZone logo, not a badge. (14 Dec 2026) */}
+        <BrandMark priority className="h-8 w-auto shrink-0" />
         <span className="font-display text-lg font-medium tracking-[-0.01em]">GalleryZone</span>
       </Link>
       <p className="text-sm text-passport-ink-2">Artwork Passport</p>
