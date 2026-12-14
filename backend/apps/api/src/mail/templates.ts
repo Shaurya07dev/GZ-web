@@ -738,7 +738,7 @@ export function artistOrderConfirmedMarketplace(
     listedPricePaise: number;
     artworkUrl: string;
   },
-  _c: Ctx,
+  c: Ctx,
 ): Content {
   const details: Array<[string, string]> = [
     ["Artwork ID", i.artworkId],
@@ -768,11 +768,15 @@ export function artistOrderConfirmedMarketplace(
       note: {
         label: "Artist action required (Path A: Sell on the Marketplace Guide)",
         text:
-          "The attached Path A guide walks you through what to prepare before pickup. Please review it carefully to complete:\n\n• Your bottom-right signature on the artwork\n• NFC/QR tag verification\n• Videographed 3-layer protective packaging\n• Tax invoice / Delivery Challan attachment to the parcel\n\nDo NOT hand over the artwork to any person other than the designated pickup representative identified for the shipment.",
+          "The attached Path A guide walks you through what to prepare before pickup. Please review it carefully to complete:\n\n• Your bottom-right signature on the artwork\n• NFC/QR tag verification\n• Videographed 3-layer protective packaging\n• Tax invoice / Delivery Challan attachment to the parcel\n\nDo NOT hand over the artwork to any person other than the designated pickup representative identified for the shipment.\n\nFrom your Orders page you can tap \"Confirm\" to acknowledge, then \"Ready to ship\" once the parcel is packed -- that is the step that books the courier.",
       },
-      cta: { label: "View this artwork", url: i.artworkUrl },
+      // CTA goes to Orders so the artist lands exactly where the Confirm +
+      // Ready-to-ship buttons live (14 Dec 2026 feedback: the old link to the
+      // artwork page meant the artist had to navigate to Orders by hand).
+      // The artwork link stays on each row of the Orders table for context.
+      cta: { label: "Open my Orders", url: `${c.site}/dashboard/orders` },
       footnote:
-        "Pickup date, courier and AWB details will be communicated through the GalleryZone platform.",
+        "Pickup date, courier and AWB details appear on the Orders page as soon as you tap \"Ready to ship\".",
     },
   };
 }
