@@ -81,17 +81,11 @@ export function CheckoutAddressStep({
     if (!seenIds.has(a.id)) addresses.push(a);
   }
 
-  // Once the server echoes a session row back, drop it from sessionAddresses
-  // so the local cache doesn't grow across a long checkout. One-shot cleanup
-  // per fetched list change; the dedup above handles the brief overlap.
-  useEffect(() => {
-    if (!fetchedAddresses || sessionAddresses.length === 0) return;
-    const serverIds = new Set(fetchedAddresses.map((a) => a.id));
-    if (sessionAddresses.some((a) => serverIds.has(a.id))) {
-      setSessionAddresses((prev) => prev.filter((a) => !serverIds.has(a.id)));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fetchedAddresses]);
+  // Note: no cleanup effect on sessionAddresses is needed. The dedup above
+  // suppresses any echoed row for the rest of the render, and
+  // sessionAddresses only lives for the lifetime of this checkout step --
+  // navigating away unmounts it. A setState-in-effect cleanup here would
+  // trip the react-compiler lint for cascading renders.
 
   const { control, handleSubmit, reset, setValue } = useForm<AddressFormValues>({
     resolver: zodResolver(addressSchema),
