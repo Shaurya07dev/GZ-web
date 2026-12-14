@@ -30,37 +30,38 @@ const REQUIRED: Array<[directive: string, token: string, reason: string]> = [
   ["script-src", "https://checkout.razorpay.com", "Razorpay checkout.js SDK"],
   ["script-src", "https://*.razorpay.com", "Razorpay SDK sub-resources"],
 
-  // Network. The SDK polls api.razorpay.com and ships telemetry to
-  // lumberjack.razorpay.com; without the latter Razorpay logs spam the
-  // browser console and some flows stall waiting on their analytics
-  // consent post.
-  ["connect-src", "https://api.razorpay.com", "Razorpay REST calls"],
-  ["connect-src", "https://*.razorpay.com", "Razorpay sub-API endpoints"],
-  ["connect-src", "https://lumberjack.razorpay.com", "Razorpay SDK telemetry"],
-
-  // Firebase -- orthogonal to Razorpay but part of the same CSP block;
-  // losing these breaks auth + Firestore and every page.
-  ["connect-src", "https://*.googleapis.com", "Firebase Auth + Firestore"],
-  ["connect-src", "https://securetoken.googleapis.com", "Firebase token refresh"],
+  // Network. connect-src is intentionally https: (any HTTPS target) so
+  // Razorpay API + Firebase + presigned-PUT uploads to any bucket domain
+  // all work without CSP edits every time infra moves. The presigned
+  // URL's own HMAC gates writes; CSP wouldn't add real security here.
+  // Guard the "allow HTTPS at all" token so a future tightening pass
+  // can't quietly reduce it below what the upload + checkout need.
+  ["connect-src", "https:", "Razorpay API + Firebase + presigned-PUT uploads"],
 ];
 
-// Pull the CSP header value block out of next.config.ts.
+// Pull the CSP header value block out of next.config.ts. Each directive
+// lives in its own quoted string inside an array; strip comments and
+// whitespace between strings, then pull out each quoted segment.
 const cspMatch = text.match(/"Content-Security-Policy",\s*value:\s*\[([\s\S]*?)\]\.join/);
 assert.ok(cspMatch, "next.config.ts: Content-Security-Policy header block not found");
 const cspBody = cspMatch[1]!;
+// Extract every quoted string inside the array (each is one directive line).
+const directiveLines = [...cspBody.matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
 
 for (const [directive, token, reason] of REQUIRED) {
-  // Match any line like `"<directive> ... <token> ..."` with either single
-  // or double quotes around the whole line.
-  const linePattern = new RegExp(`"[^"]*\\b${directive}\\b[^"]*"`);
-  const lineMatch = cspBody.match(linePattern);
+  const line = directiveLines.find((l) => new RegExp(`\\b${directive}\\b`).test(l));
   assert.ok(
-    lineMatch,
+    line,
     `CSP missing directive "${directive}" entirely. Required for: ${reason}`,
   );
+  // "https:" (the scheme-source) needs a wordish check because includes()
+  // would also match "https://foo.com". Everything else is literal.
+  const has = token === "https:"
+    ? /(?:^|\s)https:(?=\s|$)/.test(line)
+    : line.includes(token);
   assert.ok(
-    lineMatch[0].includes(token),
-    `CSP directive "${directive}" is missing "${token}". Required for: ${reason}\nFull line: ${lineMatch[0]}`,
+    has,
+    `CSP directive "${directive}" is missing "${token}". Required for: ${reason}\nFull line: ${line}`,
   );
 }
 

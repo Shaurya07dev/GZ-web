@@ -94,7 +94,16 @@ const nextConfig: NextConfig = {
               "frame-ancestors 'self'",
               "frame-src 'self' https://*.razorpay.com https://api.razorpay.com https://checkout.razorpay.com https://*.phonepe.com https://*.paytm.com https://*.paytm.in https://pay.google.com https://*.google.com",
               "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.razorpay.com https://checkout.razorpay.com https://api.razorpay.com https://*.googletagmanager.com https://*.sentry-cdn.com https://*.firebaseio.com https://*.gstatic.com https://*.googleapis.com",
-              "connect-src 'self' https://*.razorpay.com https://lumberjack.razorpay.com https://lumberjack-cx.razorpay.com https://api.razorpay.com https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com wss://*.firebaseio.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://o*.ingest.sentry.io https://o*.ingest.us.sentry.io https://o*.ingest.de.sentry.io " + (process.env.NEXT_PUBLIC_API_URL ?? ""),
+              // Uploads go through presigned PUT URLs. The bucket domain is
+              // determined by the Railway S3_ENDPOINT env (storage.googleapis
+              // .com for GCS, *.r2.cloudflarestorage.com for R2, any custom
+              // S3-compatible endpoint). We don't know the exact host at
+              // build time, so allow any HTTPS target for connect-src -- the
+              // presigned URL's HMAC signature is what actually gates writes,
+              // not the CSP. Narrowing this would mean a CSP edit every time
+              // storage moves; broadening it costs us no real security
+              // because the server mints every URL.
+              "connect-src 'self' https: wss: " + (process.env.NEXT_PUBLIC_API_URL ?? ""),
               "img-src 'self' data: blob: https: https://*.razorpay.com",
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.razorpay.com",
               "font-src 'self' data: https://fonts.gstatic.com https://*.razorpay.com",
