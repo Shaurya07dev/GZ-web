@@ -38,11 +38,18 @@ export function WalletOverview() {
   const { data: profile } = useArtistAccountProfile();
   const saveProfileMutation = useSaveArtistProfileMutation();
 
+  // Hints added 14 Dec 2026 after the owner (artist account) saw all three
+  // cards at Rs 0 and wondered where their reserved piece's money went --
+  // answer: nothing's owed to the ARTIST until a piece actually SELLS. A
+  // reservation (aggregator pays advance + delivery) sits in the aggregator's
+  // escrow, not the artist's -- the artist only sees money here after
+  // "Record sale" fires. Short per-card copy makes that unambiguous.
   const summaryCards = [
     {
       key: "balance",
       label: "Owed to you",
       value: wallet?.balance ?? 0,
+      hint: "Your share from completed sales, ready to be paid out to your bank.",
       icon: Wallet,
       tone: "gold" as const,
     },
@@ -50,6 +57,7 @@ export function WalletOverview() {
       key: "pending",
       label: "Clearing (awaiting delivery)",
       value: wallet?.pendingBalance ?? 0,
+      hint: "From sales where payout clears 7 days after the buyer gets the piece.",
       icon: Clock3,
       tone: "neutral" as const,
     },
@@ -57,6 +65,7 @@ export function WalletOverview() {
       key: "locked",
       label: "On hold",
       value: wallet?.lockedBalance ?? 0,
+      hint: "A piece an admin has flagged (dispute, review). Rare -- usually zero.",
       icon: Lock,
       tone: "neutral" as const,
     },
@@ -85,6 +94,7 @@ export function WalletOverview() {
             <p className="mt-3 font-display text-3xl font-semibold tabular-nums text-foreground">
               ₹{card.value.toLocaleString("en-IN")}
             </p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{card.hint}</p>
           </motion.div>
         ))}
       </div>
@@ -229,9 +239,17 @@ function TransactionsCard({
         }`}
       >
         {transactions.length === 0 ? (
-          <p className="py-6 text-center text-xs text-muted-foreground">
-            No transactions yet — your settlements and payouts will appear here.
-          </p>
+          <div className="py-6 text-center">
+            <p className="text-xs text-muted-foreground">
+              No transactions yet — your settlements and payouts will appear here.
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-xs text-muted-foreground">
+              Reservations by aggregators and holds don&apos;t show here — only
+              real sales. Once a piece sells, the amount owed to you appears above
+              as &ldquo;Clearing&rdquo;, moves to &ldquo;Owed to you&rdquo; 7 days
+              after delivery, and lands in your bank after GalleryZone pays it out.
+            </p>
+          </div>
         ) : (
           transactions.map((tx) => <TransactionRow key={tx.id} tx={tx} />)
         )}

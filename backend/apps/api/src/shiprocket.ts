@@ -352,6 +352,25 @@ export interface ShippingRateInput {
   codEnabled?: boolean;
 }
 
+/**
+ * Cap on declared_value sent to Shiprocket. Courier insurance premiums
+ * are roughly 0.5-2% of declared_value, and most couriers cap coverage
+ * at Rs 25,000 anyway -- declaring a Rs 50,505 artwork adds ~Rs 500-1000
+ * to the quote in insurance premium while buying coverage you can't
+ * actually claim. 14 Dec 2026: a ~2kg piece quoted Rs 1000+ purely due
+ * to its Rs 50,505 declared value; the artwork is uninsured in transit
+ * either way, we carry the risk ourselves.
+ *
+ * SHIPROCKET_DECLARED_VALUE_CAP_INR env overrides. Default Rs 10,000 --
+ * enough to clear the courier's own "high-value parcel" risk flags
+ * without triggering the insurance premium bracket.
+ */
+export const SHIPROCKET_DECLARED_VALUE_CAP_INR = Number(process.env.SHIPROCKET_DECLARED_VALUE_CAP_INR ?? "10000");
+
+export function cappedDeclaredValueInr(valueInr: number): number {
+  return Math.max(1, Math.min(valueInr, SHIPROCKET_DECLARED_VALUE_CAP_INR));
+}
+
 export interface ShippingRateQuote {
   /** Courier company name, e.g. "Delhivery", "Bluedart". */
   carrier: string;
@@ -394,7 +413,9 @@ export async function getShippingRate(input: ShippingRateInput): Promise<Shippin
     delivery_postcode: input.dropPincode,
     weight: Math.max(0.5, input.weightKg).toFixed(2),
     cod: input.codEnabled ? "1" : "0",
-    declared_value: input.valueInr.toFixed(0),
+    // Cap declared_value to keep the courier's insurance premium off
+    // the quote. See cappedDeclaredValueInr.
+    declared_value: cappedDeclaredValueInr(input.valueInr).toFixed(0),
   });
 
   const res = await fetch(`${CONFIG!.baseUrl}/courier/serviceability?${params.toString()}`, {
@@ -617,11 +638,16 @@ async function createShiprocketOrder(input: ShipmentBookingInput, token: string)
     billing_country: "India",
     billing_email: `${input.orderReference}@galleryzone.in`,
     shipping_is_billing: true,
+    // Cap the declared value we send to Shiprocket at
+    // SHIPROCKET_DECLARED_VALUE_CAP_INR (default Rs 10,000). The real
+    // sale value lives on the tax invoice we URL-attach via
+    // invoice_url; Shiprocket's own fields are for its rate / insurance
+    // calcs, not for buyer-facing accounting. See cappedDeclaredValueInr.
     order_items: [
-      { name: input.artworkTitle, sku: input.orderReference, units: 1, selling_price: input.valueInr },
+      { name: input.artworkTitle, sku: input.orderReference, units: 1, selling_price: cappedDeclaredValueInr(input.valueInr) },
     ],
     payment_method: "Prepaid",
-    sub_total: input.valueInr,
+    sub_total: cappedDeclaredValueInr(input.valueInr),
     // Freight the buyer paid. Shows under "Shipping Charges" on the AWB
     // label, used by Shiprocket's RTO / dispute UI to separate goods
     // value from shipping. Omit when the leg doesn't carry a buyer freight

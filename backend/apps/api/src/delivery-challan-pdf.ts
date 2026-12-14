@@ -272,7 +272,10 @@ function draw(doc: PDFKit.PDFDocument, s: DeliveryChallanSnapshot): void {
       "E-Way Bill No.",
       s.ewayBill.number
         ? s.ewayBill.number
-        : "NA (Consignment ≤ ₹50,000 or not yet generated)",
+        // Below the Rs 50,000 NIC threshold doesn't legally need an e-way
+        // bill. Higher-value consignments without one mean the NIC call
+        // failed or env is unset -- admin should retry Shiprocket booking.
+        : "NA (below Rs 50,000 threshold, or generation pending)",
     ],
     // Only show the generated-at + valid-until rows when a bill
     // actually exists — "NA" for both reads as noise otherwise.

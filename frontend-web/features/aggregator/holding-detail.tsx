@@ -265,17 +265,32 @@ export function HoldingDetail({ holdingId }: { holdingId: string }) {
                 ({holding.advancePercent}%)
               </span>
             </p>
+            {/* Escrow terms made explicit so the aggregator knows exactly when
+                their money comes back if the piece doesn't sell. 14 Dec 2026
+                client ask: "if unsold then it moves next aggregator, will 5%
+                come back automatically?" -- answer is yes, on day 31. */}
+            <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
+              Held in escrow. Returns to your wallet automatically if the piece
+              doesn&rsquo;t sell by day 30 of the display window.
+            </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Delivery deposit</p>
             <p className="mt-0.5 font-medium text-foreground tabular-nums">
               {formatINR(holding.deliveryDeposit ?? 0)}
             </p>
+            <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
+              Covers the courier leg. Consumed whether the piece sells or
+              returns &mdash; not refundable.
+            </p>
           </div>
           <div>
             <p className="text-xs text-muted-foreground">Display price</p>
             <p className="mt-0.5 font-medium text-foreground tabular-nums">
               {formatINR(holding.displayPrice)}
+            </p>
+            <p className="mt-1 text-[11px] leading-tight text-muted-foreground">
+              What the buyer will pay at your gallery on a successful sale.
             </p>
           </div>
         </div>
