@@ -44,10 +44,22 @@ const STATUS_LABEL: Record<OrderStatus, string> = {
   cancelled: "Cancelled",
 };
 
+// Keyed inner body so navigating from /admin/orders/A to /admin/orders/B
+// fully re-mounts the component — same reason the artist / aggregator
+// detail pages do this. Next.js app router reuses the layout + page
+// shell across param changes, which can surface cached data from the
+// previous order while the new fetch is in flight. Keyed inner
+// component => full unmount => fresh React state + a clean Loader until
+// the new data arrives. Client-reported 15 Dec 2026: "clicking any
+// order opens the same Test Payment" — likely the stale-cache flash.
 export default function AdminOrderDetailPage(
   props: PageProps<"/admin/orders/[orderId]">,
 ) {
   const { orderId } = use(props.params);
+  return <AdminOrderDetailBody key={orderId} orderId={orderId} />;
+}
+
+function AdminOrderDetailBody({ orderId }: { orderId: string }) {
   const { data: order, isLoading } = useAdminOrder(orderId);
   const { data: artwork } = useArtwork(order?.artworkId ?? "");
   const { data: address } = useAdminAddress(order?.addressId ?? "");

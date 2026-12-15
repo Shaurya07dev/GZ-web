@@ -14,6 +14,14 @@ export function useAdminOrder(orderId: string) {
     queryKey: ["admin-order", orderId],
     queryFn: () => adminService.getOrderAdmin(orderId),
     enabled: Boolean(orderId),
+    // Same pattern as useAdminArtistPortfolio — force a refetch on every
+    // mount so navigating between two order detail pages never surfaces
+    // cached data from the previous order while the new fetch is in
+    // flight. Client-reported 15 Dec 2026: clicking an order showed
+    // another order's data. See /admin/orders/[orderId]/page.tsx for
+    // the companion keyed re-mount.
+    refetchOnMount: "always",
+    staleTime: 0,
   });
 }
 
