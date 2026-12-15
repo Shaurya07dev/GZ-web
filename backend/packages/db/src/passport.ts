@@ -34,6 +34,10 @@ const RELATION_ORDER: Record<UserRole, PassportRelation[]> = {
   aggregator: ["holder", "owner"],
   customer: ["owner"],
   admin: ["owner"],
+  // Oeuvre users only ever own the pieces in their collection — they
+  // never hold, don't create as artist, don't come in as a customer.
+  // Self-custody is ownership, nothing else.
+  oeuvre: ["owner"],
 };
 
 /** One entry per piece, relations collected, list order = role's relation order then each source's own order. Pure. */

@@ -36,7 +36,7 @@ import type {
   WithdrawalStatus,
 } from "@galleryzone/domain";
 
-export const userRoleValues = ["artist", "aggregator", "customer", "admin"] as const;
+export const userRoleValues = ["artist", "aggregator", "customer", "admin", "oeuvre"] as const;
 export type UserRole = (typeof userRoleValues)[number];
 
 export const userStatusValues = ["pending", "active", "suspended", "blocked", "deleted"] as const;
@@ -222,6 +222,33 @@ export const Collections = {
    * Discount is absorbed by platform_revenue; artist payouts never move.
    */
   coupons: "coupons",
+  /**
+   * Oeuvre (self-custody collector platform, galleryzone.art) — one
+   * row per artwork a user has registered in their personal collection.
+   * Separate from the marketplace `artworks` collection so the two
+   * products stay cleanly decoupled (an oeuvre piece never appears in
+   * the marketplace feed; a marketplace piece never crosses over to
+   * self-custody). See docs/OEUVRE_PLAN.md. Added 15 Dec 2026, Phase 1.
+   */
+  oeuvreArtworks: "oeuvre_artworks",
+  /**
+   * Public-readable passport doc keyed by passportId. What the NFC/QR
+   * scan resolves to for an oeuvre piece — shows current owner display
+   * name + the full chain of past owners. Mirror of marketplace
+   * `artworkNfc` but for self-custody.
+   */
+  oeuvrePassports: "oeuvre_passports",
+  /**
+   * Server-only NFC tag state for oeuvre pieces (UID, link/lock
+   * timestamps, 48h/5d/7d reminder stamps). Backend-only — never
+   * exposed to the client.
+   */
+  oeuvreNfc: "oeuvre_nfc",
+  /**
+   * Ownership transfer requests between two oeuvre users. 30-day
+   * expiry; status moves pending → accepted|rejected|expired|cancelled.
+   */
+  oeuvreTransfers: "oeuvre_transfers",
 } as const;
 
 // Subcollection path helpers — Firestore subcollections are addressed as
@@ -250,6 +277,16 @@ export interface UserDoc {
   createdAt: FirebaseFirestore.Timestamp;
   lastLoginAt: FirebaseFirestore.Timestamp | null;
   roleGrants: string[]; // RoleGrant values, kept as string[] for forward-compat with a grant not yet in the RoleGrant union
+  /**
+   * Roles this account is additionally allowed to use on top of its
+   * primary `role`. Multi-role users (e.g. a marketplace artist who
+   * also opted into Oeuvre self-custody) have ["oeuvre", ...] here;
+   * the mode-switcher in the app reads this to decide which surfaces
+   * to show. Absent on legacy single-role accounts — read as
+   * `roles ?? [role]` so callers can always iterate. Added 15 Dec 2026
+   * alongside the Oeuvre platform launch. Audit 11.3.
+   */
+  roles?: UserRole[];
   /**
    * Artists who are listing on GalleryZone through an external platform
    * rather than directly — the "TR" (technology-register) partners. Admin
@@ -1928,7 +1965,7 @@ export type BugReportStatus = "new" | "triaged" | "resolved";
 export interface BugReportDoc {
   userId: string | null;
   userEmail: string | null;
-  userRole: "customer" | "artist" | "aggregator" | "admin" | null;
+  userRole: UserRole | null;
   category: BugReportCategory;
   description: string;
   pagePath: string | null;
@@ -2132,4 +2169,116 @@ export interface CouponRedemptionDoc {
   redeemedAt: FirebaseFirestore.Timestamp;
   /** The order id (marketplace) or holding id (aggregator sale) this redemption belongs to. */
   refId: string;
+}
+
+// --- Oeuvre (galleryzone.art, self-custody collector platform) -----------
+//
+// See docs/OEUVRE_PLAN.md for the product spec. Phase 1 (this file) lays
+// down the doc shapes + enum extension; the backend endpoints land in
+// Phase 2.
+//
+// Core idea: an Oeuvre user registers an artwork they already own,
+// links an NFC tag to it, and can transfer ownership to another Oeuvre
+// user. No marketplace, no checkout — only ownership provenance.
+
+export const oeuvreArtFormValues = ["painting", "sculpture", "photography", "print", "mixed_media", "digital", "other"] as const;
+export type OeuvreArtForm = (typeof oeuvreArtFormValues)[number];
+
+/**
+ * One artwork in a user's personal collection. Separate from the
+ * marketplace `artworks` collection to keep the two products cleanly
+ * decoupled — the owner opted in to self-custody on purpose, and a
+ * marketplace piece never crosses over.
+ */
+export interface OeuvreArtworkDoc {
+  /** User who currently owns the piece. Updated atomically on a
+   *  successful transfer accept — don't rely on this to predate the
+   *  transfer; use the passport `chain` for history. */
+  ownerId: string;
+  title: string;
+  description: string;
+  artForm: OeuvreArtForm;
+  medium: string;
+  dimensions: string;
+  /** Optional until the user wants to initiate a transfer with a
+   *  shipping leg (out of scope for Phase 1). */
+  weightKg: number | null;
+  /** GCS paths — same bucket as marketplace, folder prefix
+   *  `oeuvre/{userId}/...`. Private; signed URLs are issued on read. */
+  photoPaths: string[];
+  /** Stable across transfers — the NFC/QR tag resolves to this. */
+  passportId: string;
+  /** Flips true the first time the NFC tag is linked. Never flips
+   *  back — a linked piece cannot be un-linked without admin
+   *  intervention (the chain of custody depends on the tag staying
+   *  attached to one specific artwork). */
+  hasNfc: boolean;
+  createdAt: FirebaseFirestore.Timestamp;
+  updatedAt: FirebaseFirestore.Timestamp;
+}
+
+/**
+ * Public-readable passport for an oeuvre piece. What the NFC scan
+ * resolves to. Doc id is the passportId stamped on the artwork at
+ * creation; stable across transfers.
+ */
+export interface OeuvrePassportDoc {
+  artworkId: string;
+  /** The user id of whoever owns the piece right now. */
+  currentOwnerId: string;
+  /** Display name snapshot of the current owner — denormalised here so
+   *  a passport read doesn't fan out to a user doc read on every scan
+   *  (public page; may be hit without auth). Refreshed inside the
+   *  transfer-accept transaction. */
+  currentOwnerDisplayName: string;
+  /** Full chain of ownership, oldest first. Current owner is the last
+   *  row and has `untilAt: null`. Appended atomically on transfer
+   *  accept. */
+  chain: Array<{
+    userId: string;
+    displayName: string;
+    sinceAt: FirebaseFirestore.Timestamp;
+    untilAt: FirebaseFirestore.Timestamp | null;
+  }>;
+}
+
+/**
+ * Server-only NFC state for an oeuvre piece. Mirror of marketplace
+ * `artworkNfc`. Catch-all security rule denies all client reads.
+ */
+export interface OeuvreNfcDoc {
+  tagUid: string | null;
+  linkedAt: FirebaseFirestore.Timestamp | null;
+  lockedAt: FirebaseFirestore.Timestamp | null;
+  /** Three-stage reminder cadence — reuse the marketplace schedule
+   *  so the mail module's existing templates can be shared. */
+  reminder48hAt: FirebaseFirestore.Timestamp | null;
+  reminder5dAt: FirebaseFirestore.Timestamp | null;
+  reminder7dAt: FirebaseFirestore.Timestamp | null;
+}
+
+export const oeuvreTransferStatusValues = ["pending", "accepted", "rejected", "expired", "cancelled"] as const;
+export type OeuvreTransferStatus = (typeof oeuvreTransferStatusValues)[number];
+
+/**
+ * A pending or decided ownership transfer between two oeuvre users.
+ * 30-day expiry; the recipient may not exist as an oeuvre user yet
+ * (invite-by-email/phone flow), in which case toUserId stays null
+ * until they sign up and we match the invite.
+ */
+export interface OeuvreTransferDoc {
+  artworkId: string;
+  fromUserId: string;
+  /** Contact the sender typed. One of email/phone is always present. */
+  toContact: { email: string | null; phone: string | null };
+  /** Populated once the recipient signs up / is matched. */
+  toUserId: string | null;
+  status: OeuvreTransferStatus;
+  initiatedAt: FirebaseFirestore.Timestamp;
+  decidedAt: FirebaseFirestore.Timestamp | null;
+  /** Rejection reason — required on reject, null otherwise. */
+  reason: string | null;
+  /** 30-day window from initiatedAt. The expiry sweep flips
+   *  still-pending transfers to "expired" at this time. */
+  expiresAt: FirebaseFirestore.Timestamp;
 }

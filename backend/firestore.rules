@@ -53,6 +53,17 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Oeuvre (self-custody) passport — the public page an NFC/QR scan
+    // on an oeuvre-registered piece resolves to. Shows the current
+    // owner's display name and the chain of past owners. The underlying
+    // oeuvre_artworks, oeuvre_nfc and oeuvre_transfers docs are private
+    // and fall to the catch-all below (API-only). Added 15 Dec 2026,
+    // Oeuvre Phase 1.
+    match /oeuvre_passports/{passportId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Users, orders, payments, ledger, KYC documents, sessions and every
     // other collection, including ones added later.
     match /{document=**} {
