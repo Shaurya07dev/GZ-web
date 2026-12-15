@@ -746,6 +746,23 @@ async function assignCourier(input: {
   };
 }
 
+/**
+ * Admin re-pickup: requests Shiprocket dispatch a courier for a
+ * shipment that's in PICKUP EXCEPTION. Returns the newly-scheduled
+ * pickup date string from Shiprocket, or null if it didn't name one.
+ * Throws when Shiprocket isn't configured or when the call fails
+ * for a reason the caller should surface to the admin.
+ *
+ * Idempotent on the Shiprocket side — repeat calls with the same
+ * shipment_id collapse into one pickup request (their "Duplicate
+ * request for pickup generation" response is treated as success
+ * by `requestPickup`).
+ */
+export async function retryShiprocketPickup(shipmentId: number): Promise<string | null> {
+  if (!isShiprocketConfigured()) throw new Error("ShipRocket is not configured; re-pickup cannot be requested");
+  return requestPickup({ shipmentId, token: await getToken() });
+}
+
 /** The pickup date ShipRocket scheduled, or null when the response names none. */
 async function requestPickup(input: { shipmentId: number; token: string }): Promise<string | null> {
   const res = await fetch(`${CONFIG!.baseUrl}/courier/generate/pickup`, {

@@ -77,4 +77,14 @@ export const adminEwayBillsService = {
         from: input.from,
       },
     ),
+
+  // Re-attempt EWB generation for a holding whose delivery challan is
+  // missing a number (White Books was in demo mode, NIC was down at
+  // booking time, etc.). Idempotent: if the DC already has an EWB
+  // number this returns it without re-firing.
+  retryHolding: (holdingId: string, leg: "inbound" | "return" = "inbound"): Promise<{ ewbNo: string | null; alreadyStamped: boolean; shiprocketUpdated: boolean }> =>
+    http.post<{ ewbNo: string | null; alreadyStamped: boolean; shiprocketUpdated: boolean }>(
+      `/v1/admin/eway-bills/holdings/${encodeURIComponent(holdingId)}/retry`,
+      { leg },
+    ),
 };

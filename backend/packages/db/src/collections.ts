@@ -1421,6 +1421,17 @@ export interface AggregatorHoldingDoc {
    * AggregatorSaleDoc: the stage comes from ShipRocket webhooks. Absent
    * until a shipment has been booked.
    */
+  /** Shiprocket's internal shipment id for the inbound leg — what
+   *  their `/courier/generate/pickup` endpoint keys on. Stored at
+   *  book time so an admin "Retry Pickup" button can fire the API
+   *  without having to look up the shipment from the Shiprocket
+   *  dashboard first. Absent on holdings booked before this field
+   *  existed; admin falls back to raising a ticket on Shiprocket for
+   *  those. 15 Dec 2026. */
+  inboundShiprocketShipmentId?: number | null;
+  /** Shiprocket's internal order id for the inbound leg. Companion to
+   *  shipmentId above; the /orders/cancel endpoint takes this one. */
+  inboundShiprocketOrderId?: number | null;
   inboundShiprocketStage?: "pickup" | "in_transit" | "out_for_delivery" | "delivered" | null;
   /**
    * When the aggregator PHYSICALLY RECEIVED the piece. Stamped by the
@@ -1439,6 +1450,9 @@ export interface AggregatorHoldingDoc {
    *  bookReturnShipment and advanced by the courier webhook under the
    *  `return-<holdingId>` reference. Absent on holdings that never
    *  returned. 9 Nov 2026. */
+  /** Mirror of inboundShiprocketShipmentId for the return leg. */
+  returnShiprocketShipmentId?: number | null;
+  returnShiprocketOrderId?: number | null;
   returnShiprocketStage?: "pickup" | "in_transit" | "out_for_delivery" | "delivered" | null;
   returnTrackingId?: string | null;
   returnCarrier?: string | null;

@@ -332,6 +332,8 @@ export async function bookInboundShipment(
     .set(
       {
         inboundShiprocketStage: booked.stage,
+        inboundShiprocketShipmentId: booked.shiprocketShipmentId,
+        inboundShiprocketOrderId: booked.shiprocketOrderId,
         inboundTrackingId: booked.trackingId,
         inboundCarrier: booked.carrier,
         inboundTrackedAt: Timestamp.now(),
@@ -856,6 +858,8 @@ export async function bookReturnShipment(
   await db.collection(Collections.aggregatorHoldings).doc(holdingId).set(
     {
       returnShiprocketStage: booked.stage,
+      returnShiprocketShipmentId: booked.shiprocketShipmentId,
+      returnShiprocketOrderId: booked.shiprocketOrderId,
       returnTrackingId: booked.trackingId,
       returnCarrier: booked.carrier,
       returnTrackedAt: Timestamp.now(),

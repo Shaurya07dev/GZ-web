@@ -1,18 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { Lock, Package } from "lucide-react";
+import { FileWarning, Loader2, Lock, Package, Truck, Undo2 } from "lucide-react";
+import { toast } from "sonner";
 import {
   AdminDataTable,
   type AdminDataTableColumn,
 } from "@/features/admin/admin-data-table";
-import { useAdminReservations } from "@/hooks/useAdminReservations";
+import {
+  useAdminReservations,
+  useForceReturnReservationMutation,
+  useRetryHoldingPickupMutation,
+} from "@/hooks/useAdminReservations";
+import { useRetryHoldingEwayBillMutation } from "@/hooks/useAdminEwayBills";
 import { formatINR, cn } from "@/lib/utils";
 import type {
   AdminReservationRow,
   AdminReservationStatusFilter,
 } from "@/services/adminReservationsService";
 import { DownloadDeliveryChallanButton } from "@/components/shared/download-delivery-challan-button";
+import { Button } from "@/components/ui/button";
+import { RejectReasonDialog } from "@/features/admin/reject-reason-dialog";
 
 const STATUS_FILTERS: { value: AdminReservationStatusFilter; label: string }[] = [
   { value: "active", label: "Active" },
@@ -26,6 +34,22 @@ export function ReservationsTable() {
   const rows = data?.rows ?? [];
 
   const totalEscrow = rows.reduce((sum, r) => sum + r.escrowedPaise, 0);
+
+  // Force-return state — admin opens the reason dialog, types what
+  // actually happened (Shiprocket cancel + Razorpay refund done, etc.),
+  // the ledger unwinds and the piece goes back on the marketplace.
+  const [returnTarget, setReturnTarget] = useState<AdminReservationRow | null>(null);
+  const forceReturn = useForceReturnReservationMutation();
+
+  // EWB retry — fires the admin endpoint that regenerates an e-way bill
+  // for a holding whose delivery challan is still showing "NA". Captures
+  // the row currently in flight so the spinner only lights its button.
+  const retryEwb = useRetryHoldingEwayBillMutation();
+  const [retryingEwbFor, setRetryingEwbFor] = useState<string | null>(null);
+
+  // Shiprocket re-pickup — same per-row tracking so one spinner at a time.
+  const retryPickup = useRetryHoldingPickupMutation();
+  const [retryingPickupFor, setRetryingPickupFor] = useState<string | null>(null);
 
   const columns: AdminDataTableColumn<AdminReservationRow>[] = [
     {
@@ -138,11 +162,54 @@ export function ReservationsTable() {
     {
       key: "challan",
       header: "Challan",
-      render: (row) => (
-        <div onClick={(e) => e.stopPropagation()}>
-          <DownloadDeliveryChallanButton holdingId={row.holdingId} leg="inbound" label="PDF" />
-        </div>
-      ),
+      render: (row) => {
+        // Rows at or above the ₹50k threshold are the ones that NEED
+        // an e-way bill on the DC. Below that we don't surface the
+        // retry button — the "NA" on the PDF is correct and permanent.
+        const needsEwb = row.displayPricePaise >= 50_000_00;
+        const inFlight = retryingEwbFor === row.holdingId && retryEwb.isPending;
+        return (
+          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+            <DownloadDeliveryChallanButton holdingId={row.holdingId} leg="inbound" label="PDF" />
+            {needsEwb && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={inFlight}
+                onClick={async () => {
+                  setRetryingEwbFor(row.holdingId);
+                  try {
+                    const result = await retryEwb.mutateAsync({ holdingId: row.holdingId });
+                    if (result.alreadyStamped) {
+                      toast.info(`DC already has EWB ${result.ewbNo}`);
+                    } else if (result.ewbNo) {
+                      toast.success(
+                        result.shiprocketUpdated
+                          ? `EWB ${result.ewbNo} generated and pushed to Shiprocket`
+                          : `EWB ${result.ewbNo} generated (Shiprocket label update failed — check audit log)`,
+                      );
+                    } else {
+                      toast.error("EWB generation returned no number — check audit log for the attempt");
+                    }
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "EWB retry failed");
+                  } finally {
+                    setRetryingEwbFor(null);
+                  }
+                }}
+                title="Retry e-way bill generation for this holding's delivery challan"
+              >
+                {inFlight ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <FileWarning className="size-3.5" aria-hidden />
+                )}
+                EWB
+              </Button>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "window",
@@ -159,6 +226,63 @@ export function ReservationsTable() {
       ),
       sortable: true,
       sortValue: (row) => row.daysLeft,
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      render: (row) => {
+        if (row.status !== "reserved") {
+          return <span className="text-xs text-muted-foreground">—</span>;
+        }
+        // Retry Pickup is only useful while the inbound leg is still
+        // in the pickup stage (no handoff yet). Once the courier has
+        // the parcel, Shiprocket won't accept a re-dispatch.
+        const canRetryPickup = row.canRetryInboundPickup && (row.inboundShiprocketStage ?? "pickup") === "pickup";
+        const pickupInFlight = retryingPickupFor === row.holdingId && retryPickup.isPending;
+        return (
+          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+            {canRetryPickup && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={pickupInFlight}
+                onClick={async () => {
+                  setRetryingPickupFor(row.holdingId);
+                  try {
+                    const result = await retryPickup.mutateAsync({ holdingId: row.holdingId });
+                    toast.success(
+                      result.pickupScheduledDate
+                        ? `Pickup rescheduled for ${result.pickupScheduledDate}`
+                        : "Pickup re-requested — Shiprocket didn't name a date; check their dashboard shortly",
+                    );
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "Re-pickup failed");
+                  } finally {
+                    setRetryingPickupFor(null);
+                  }
+                }}
+                title="Ask Shiprocket to dispatch a courier for pickup again. Use after a PICKUP EXCEPTION — e.g. agent came too early, artist wasn't ready."
+              >
+                {pickupInFlight ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Truck className="size-3.5" aria-hidden />
+                )}
+                Retry pickup
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setReturnTarget(row)}
+              title="Unwind reservation without booking a return shipment. Use after you've refunded Razorpay and cancelled the Shiprocket order."
+            >
+              <Undo2 className="size-3.5" aria-hidden />
+              Force return
+            </Button>
+          </div>
+        );
+      },
     },
   ];
 
@@ -219,6 +343,60 @@ export function ReservationsTable() {
         emptyTitle="No active reservations"
         emptyDescription="When an aggregator reserves a piece and the Razorpay payment captures, it shows up here with the full money flow."
         emptyIcon={Package}
+      />
+
+      <RejectReasonDialog
+        open={returnTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setReturnTarget(null);
+        }}
+        title={
+          returnTarget
+            ? `Force return — ${returnTarget.artworkTitle}`
+            : "Force return reservation"
+        }
+        description={
+          returnTarget ? (
+            <div className="space-y-2 text-sm">
+              <p>
+                Reverses the ledger (refunds{" "}
+                <span className="font-mono font-semibold text-foreground">
+                  {formatINR(returnTarget.escrowedPaise / 100)}
+                </span>{" "}
+                to <span className="font-medium">{returnTarget.aggregatorName}</span>
+                &rsquo;s wallet), flips this holding to <em>returned</em>, puts the
+                piece back on the marketplace.
+              </p>
+              <p className="text-muted-foreground">
+                Does NOT book a Shiprocket return leg — use this when the piece
+                never physically moved. Cancel the Shiprocket order and refund
+                Razorpay separately before running this.
+              </p>
+            </div>
+          ) : null
+        }
+        label="Why are you force-returning this reservation?"
+        placeholder="Shiprocket pickup failed, Razorpay refunded manually, aggregator agreed to unwind…"
+        confirmLabel="Force return"
+        helpText="Recorded on the audit log. The aggregator gets a standard return email."
+        presets={[
+          "Shiprocket pickup failed, Razorpay refunded manually",
+          "Aggregator asked to unwind, piece never dispatched",
+          "Pricing dispute — reservation cancelled by mutual agreement",
+        ]}
+        isPending={forceReturn.isPending}
+        onSubmit={async (reason) => {
+          if (!returnTarget) return;
+          try {
+            await forceReturn.mutateAsync({ holdingId: returnTarget.holdingId, reason });
+            toast.success(`Reservation unwound — ${formatINR(returnTarget.escrowedPaise / 100)} returned to ${returnTarget.aggregatorName}`);
+            setReturnTarget(null);
+          } catch (error) {
+            toast.error(
+              error instanceof Error ? error.message : "Couldn't force-return this reservation",
+            );
+          }
+        }}
       />
     </div>
   );

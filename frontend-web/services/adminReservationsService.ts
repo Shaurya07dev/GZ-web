@@ -29,6 +29,11 @@ export interface AdminReservationRow {
   assignedAt: string;
   expiresAt: string;
   daysLeft: number;
+  /** Whether admin's "Retry Pickup" button is actionable for this
+   *  row — true once the inbound shipment's Shiprocket shipmentId is
+   *  stored on the holding. */
+  canRetryInboundPickup: boolean;
+  inboundShiprocketStage: string | null;
 }
 
 export const adminReservationsService = {
@@ -39,4 +44,22 @@ export const adminReservationsService = {
     http.get<{ rows: AdminReservationRow[] }>("/v1/admin/reservations", {
       params: { status: status === "active" ? undefined : status },
     }),
+
+  // Unwinds a reservation without touching Shiprocket — for when the
+  // piece never physically moved (pickup failed, Razorpay refunded off
+  // platform, admin needs the ledger + marketplace cleaned up).
+  forceReturn: (holdingId: string, reason: string): Promise<{ holdingId: string; refundedPaise: number }> =>
+    http.post<{ holdingId: string; refundedPaise: number }>(
+      `/v1/admin/reservations/${encodeURIComponent(holdingId)}/force-return`,
+      { reason },
+    ),
+
+  // Ask Shiprocket to re-dispatch a pickup for a PICKUP EXCEPTION
+  // holding. Requires the holding to have a stored inbound/return
+  // Shiprocket shipmentId; see AdminReservationRow.canRetryInboundPickup.
+  retryPickup: (holdingId: string, leg: "inbound" | "return" = "inbound"): Promise<{ holdingId: string; leg: "inbound" | "return"; pickupScheduledDate: string | null }> =>
+    http.post<{ holdingId: string; leg: "inbound" | "return"; pickupScheduledDate: string | null }>(
+      `/v1/admin/reservations/${encodeURIComponent(holdingId)}/retry-pickup`,
+      { leg },
+    ),
 };

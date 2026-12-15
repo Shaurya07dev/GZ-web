@@ -49,15 +49,33 @@ export function WalletOverview() {
   const { data: profile } = useAggregatorProfile();
   const updateProfileMutation = useUpdateAggregatorProfileMutation();
 
-  // Only reserved holdings carry held money. Sold-pending-settlement
-  // has its hold released on the sale posting; returned holdings have
-  // their hold released on the return posting. If the ledger and the
-  // holdings list disagree the ledger wins — use it for the HEADER
-  // number, and use the holdings for the per-row breakdown.
+  // Only reserved holdings carry held money. Sold-pending-settlement has
+  // its hold released on the sale posting; returned holdings have their
+  // hold released on the return posting.
+  //
+  // Two sources tell us what's locked: the ledger balance on
+  // `aggregator_held`, and the sum of (advance + delivery) across every
+  // reserved holding. Under correct postings they are identical — but if
+  // the ledger has drifted (legacy backfills, re-posted returns with a
+  // different delivery deposit, Audit 1.6 class of bugs), the holdings
+  // list is the PHYSICAL source of truth: it answers "what, in rupees,
+  // is actually tied to a specific piece sitting in escrow right now."
+  // The ledger can only tell us "what the account sum says," which can
+  // go wrong. So the summary card reads from holdings, not from the
+  // wallet. The per-piece breakdown below shows the same number itemised.
+  //
+  // Previously (14 Dec 2026) the card read the wallet.lockedBalance
+  // which came out NEGATIVE on an aggregator whose return posting
+  // credited more than the hold had debited, resulting in a
+  // "Held in escrow: -₹1,400.28" display. Reading from holdings fixes
+  // the symptom (user never sees a negative) without hiding the data
+  // issue (the ledger reconciliation task still needs to run).
   const activeHoldings = (holdings ?? []).filter((h) => h.status === "reserved");
-  const balance = wallet?.balance ?? 0;
-  const locked = wallet?.lockedBalance ?? 0;
-  const owed = balance - locked;
+  const heldFromHoldings = activeHoldings.reduce(
+    (sum, h) => sum + h.advanceAmount + (h.deliveryDeposit ?? 0),
+    0,
+  );
+  const owed = wallet?.balance ?? 0;
 
   const summaryCards = [
     {
@@ -71,7 +89,7 @@ export function WalletOverview() {
     {
       key: "held",
       label: "Held in escrow against reservations",
-      value: locked,
+      value: heldFromHoldings,
       hint: "Advance + delivery you paid per piece. Released back to this balance when a piece sells or returned to GalleryZone if the delivery leg was consumed.",
       icon: Lock,
       tone: "neutral" as const,

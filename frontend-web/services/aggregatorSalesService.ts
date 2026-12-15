@@ -222,13 +222,24 @@ export const aggregatorSalesService = {
     return { id, ...input };
   },
 
-  // Money the aggregator added, less what is set aside for pieces they hold.
-  // The API sends the spendable part and the held part separately; the page
-  // wants a total and a locked part (free = balance − locked), so it is put back
-  // together here.
+  // Returns the two aggregator-side ledger numbers the earnings page shows:
+  //   balance  — spendable credit in `aggregator_payable` (what admin owes
+  //              this aggregator after sales close). Already positive under
+  //              correct postings; we expose the raw backend value.
+  //   locked   — what's set aside for active reservations (from
+  //              `aggregator_held`). Under correct double-entry postings
+  //              this is positive; we defensively clamp to 0 so a ledger
+  //              inconsistency never surfaces as a nonsensical negative
+  //              "held" number on the aggregator's dashboard. The HEADER
+  //              card in wallet-overview.tsx also prefers the authoritative
+  //              sum from active holdings; this field is a fallback.
   listWallet: async (): Promise<{ balance: number; pendingBalance: number; lockedBalance: number }> => {
     const w = await http.get<{ balancePaise: number; heldPaise: number }>("/v1/aggregator/wallet");
-    return { balance: paiseToRupees(w.balancePaise + w.heldPaise), pendingBalance: 0, lockedBalance: paiseToRupees(w.heldPaise) };
+    return {
+      balance: paiseToRupees(Math.max(0, w.balancePaise)),
+      pendingBalance: 0,
+      lockedBalance: paiseToRupees(Math.max(0, w.heldPaise)),
+    };
   },
 
   listWalletTransactions: async (): Promise<WalletTransaction[]> => {
