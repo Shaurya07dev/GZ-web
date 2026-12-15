@@ -1,6 +1,6 @@
 "use client";
 
-import { Users } from "lucide-react";
+import { AlertTriangle, Users } from "lucide-react";
 import {
   AdminDataTable,
   type AdminDataTableColumn,
@@ -63,24 +63,40 @@ export function UserTable({ role }: { role: Exclude<UserRole, "admin"> }) {
   const identityColumn: AdminDataTableColumn<AdminUser> = {
     key: "name",
     header: role === "aggregator" ? "Company" : "Name",
-    render: (row) => (
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <p className="truncate text-sm font-medium text-foreground">
-            {role === "aggregator" ? (row.companyName ?? row.name) : row.name}
-          </p>
-          {role === "artist" && row.externalArtist && (
-            <span
-              title="External-platform (TR) artist"
-              className="shrink-0 rounded-sm border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.08em] text-gold-bright uppercase leading-none"
-            >
-              TR
-            </span>
-          )}
+    render: (row) => {
+      // Shiprocket pickup registered but no admin verification yet.
+      // Surface here (not just on the detail page) so the admin can
+      // triage them from the list without opening each one.
+      const pickupNeedsVerification =
+        Boolean(row.shiprocketPickupRegisteredAt) && !row.shiprocketPickupVerifiedAt;
+      return (
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="truncate text-sm font-medium text-foreground">
+              {role === "aggregator" ? (row.companyName ?? row.name) : row.name}
+            </p>
+            {role === "artist" && row.externalArtist && (
+              <span
+                title="External-platform (TR) artist"
+                className="shrink-0 rounded-sm border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.08em] text-gold-bright uppercase leading-none"
+              >
+                TR
+              </span>
+            )}
+            {pickupNeedsVerification && (
+              <span
+                title="Shiprocket pickup address registered but NOT verified. Will cause PICKUP EXCEPTION on next shipment — verify on Shiprocket dashboard, then mark verified here."
+                className="shrink-0 inline-flex items-center gap-0.5 rounded-sm border border-amber-400/40 bg-amber-500/10 px-1 py-0.5 text-[10px] font-semibold tracking-[0.04em] text-amber-400 leading-none"
+              >
+                <AlertTriangle className="size-3" aria-hidden />
+                PICKUP
+              </span>
+            )}
+          </div>
+          <p className="truncate text-xs text-muted-foreground">{row.email}</p>
         </div>
-        <p className="truncate text-xs text-muted-foreground">{row.email}</p>
-      </div>
-    ),
+      );
+    },
     sortable: true,
     sortValue: (row) =>
       role === "aggregator" ? (row.companyName ?? row.name) : row.name,

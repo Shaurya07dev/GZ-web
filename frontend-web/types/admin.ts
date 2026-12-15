@@ -57,6 +57,13 @@ export interface AdminUser {
   /** GalleryZone's own 0–10 rating of the artist. Null until an admin has
    *  rated them. Never shown to buyers. */
   galleryzoneRating?: number | null;
+  /** When Shiprocket first accepted addpickup for this user — stamped
+   *  at book time. */
+  shiprocketPickupRegisteredAt?: string | null;
+  /** When an admin confirmed the Shiprocket OTP verification. Null means
+   *  the address is registered but UNVERIFIED — will PICKUP EXCEPTION
+   *  on the first shipment attempt. Admin ⚠ badge shows while null. */
+  shiprocketPickupVerifiedAt?: string | null;
   /** §194-O income-tax TDS flag — once an artist's financial-year sales
    *  cross ₹5 lakh, India requires we withhold 1% at source. Admin flips
    *  this by hand after seeing the suggestion; the setting drives all

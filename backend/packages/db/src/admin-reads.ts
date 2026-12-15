@@ -127,6 +127,13 @@ export interface AdminUserView {
   externalArtist: boolean;
   /** GalleryZone's own 0-10 rating of the artist, set by an admin. Null until set. */
   galleryzoneRating: number | null;
+  /** When Shiprocket first accepted addpickup for this user's warehouse.
+   *  Null means we've never registered. */
+  shiprocketPickupRegisteredAt: string | null;
+  /** When an admin confirmed the Shiprocket OTP verification for this
+   *  user's pickup address. Null means registered-but-unverified, which
+   *  WILL cause PICKUP EXCEPTION at courier time. */
+  shiprocketPickupVerifiedAt: string | null;
 }
 
 async function toAdminUser(db: Firestore, id: string, u: UserDoc): Promise<AdminUserView> {
@@ -156,6 +163,8 @@ async function toAdminUser(db: Firestore, id: string, u: UserDoc): Promise<Admin
     earningsAbove5L: profile?.earningsAbove5L ?? false,
     externalArtist: u.externalArtist ?? false,
     galleryzoneRating: profile?.galleryzoneRating ?? null,
+    shiprocketPickupRegisteredAt: profile?.shiprocketPickupRegisteredAt?.toDate().toISOString() ?? null,
+    shiprocketPickupVerifiedAt: profile?.shiprocketPickupVerifiedAt?.toDate().toISOString() ?? null,
   };
 }
 

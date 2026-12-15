@@ -370,6 +370,9 @@ export const adminService = {
   setUserEarningsAbove5L: (id: string, value: boolean): Promise<{ id: string; earningsAbove5L: boolean }> =>
     adminApi.setUserEarningsAbove5L(id, value),
 
+  setUserPickupVerified: (id: string, verified: boolean): Promise<{ id: string; verified: boolean; verifiedAt: string | null }> =>
+    adminApi.setUserPickupVerified(id, verified),
+
   getArtistPortfolio: async (userId: string): Promise<{ user: AdminUser; profile: ArtistProfile | undefined; artworks: Artwork[] } | undefined> => {
     const user = await adminApi.getUser(userId);
     if (!user || user.role !== "artist") return undefined;

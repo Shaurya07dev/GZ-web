@@ -124,3 +124,23 @@ export function useSetUserEarningsAbove5LMutation() {
   });
 }
 
+/**
+ * Mark/unmark this user's Shiprocket pickup address verified. The
+ * actual OTP step happens on Shiprocket's dashboard (no public API);
+ * this toggle records the admin's confirmation so our UI stops
+ * flagging the address as unverified.
+ */
+export function useSetUserPickupVerifiedMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, verified }: { userId: string; verified: boolean }) =>
+      adminService.setUserPickupVerified(userId, verified),
+    onSuccess: (_data, { userId }) => {
+      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-user", userId] });
+      queryClient.invalidateQueries({ queryKey: ["admin-artist-portfolio", userId] });
+      queryClient.invalidateQueries({ queryKey: ["admin-aggregator-portfolio", userId] });
+    },
+  });
+}
+

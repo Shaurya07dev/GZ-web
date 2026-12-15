@@ -113,11 +113,20 @@ async function ensurePickupNickname(
     state: profile.pickupState ?? "",
     pincode: profile.pickupPincode,
   });
-  // Persist so next time we skip the API call.
+  // Persist so next time we skip the API call. Also stamp
+  // shiprocketPickupRegisteredAt so admin can see which addresses are
+  // registered but not yet OTP-verified on Shiprocket's dashboard —
+  // the unverified ones cause PICKUP EXCEPTION at courier time.
   await db
     .collection(`users/${userId}/profile`)
     .doc("data")
-    .set({ shiprocketPickupNickname: nickname }, { merge: true });
+    .set(
+      {
+        shiprocketPickupNickname: nickname,
+        shiprocketPickupRegisteredAt: Timestamp.now(),
+      },
+      { merge: true },
+    );
   return nickname;
 }
 

@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Inject, Logger, Param, Patch, Post, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Inject, Logger, Param, Patch, Post, Query, Req } from "@nestjs/common";
 import { z } from "zod";
 import { NotFoundException } from "@nestjs/common";
-import { FirestoreRateConfigStore, addSurveyRespondents, listSurveyRespondents, suggestEarningsAbove5L, adminKpis, listCategories, createCategory, updateCategory, deleteCategory, getUserForAdmin, listModerationQueueWithReviews, adminPage, pageUsersForAdmin, pageWithdrawalsForAdmin, setUserExternalArtist, setUserGalleryzoneRating, setUserStatus, userRoleValues, userStatusValues, type Db, type UserRole } from "@galleryzone/db";
+import { Timestamp } from "firebase-admin/firestore";
+import { Collections, FirestoreRateConfigStore, addSurveyRespondents, listSurveyRespondents, suggestEarningsAbove5L, adminKpis, listCategories, createCategory, updateCategory, deleteCategory, getUserForAdmin, listModerationQueueWithReviews, adminPage, pageUsersForAdmin, pageWithdrawalsForAdmin, setUserExternalArtist, setUserGalleryzoneRating, setUserStatus, userRoleValues, userStatusValues, type Db, type UserRole } from "@galleryzone/db";
+import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { loadActiveRates } from "@galleryzone/config";
 import { Roles } from "./auth/roles.decorator.ts";
 import { Emails } from "./mail/emails.ts";
@@ -19,6 +21,16 @@ type ExternalArtistBody = z.infer<typeof externalArtistSchema>;
 
 const gzRatingSchema = z.object({ galleryzoneRating: z.number().min(0).max(10).nullable() }).strict();
 type GzRatingBody = z.infer<typeof gzRatingSchema>;
+
+const pickupVerifiedSchema = z
+  .object({
+    // Pass true after confirming on Shiprocket's dashboard that the
+    // address is verified (OTP flow). Pass false to clear the stamp
+    // (e.g. address changed and needs re-verification).
+    verified: z.boolean(),
+  })
+  .strict();
+type PickupVerifiedBody = z.infer<typeof pickupVerifiedSchema>;
 
 // 500 is one Firestore batch; send a longer list in several calls.
 const surveyEmailsSchema = z.object({ emails: z.array(z.string().trim().email()).min(1).max(500) }).strict();
@@ -161,5 +173,41 @@ export class AdminController {
   async setGzRating(@Param("id") id: string, @Body(new ZodValidationPipe(gzRatingSchema)) body: GzRatingBody) {
     await setUserGalleryzoneRating(this.db, id, body.galleryzoneRating);
     return { id, galleryzoneRating: body.galleryzoneRating };
+  }
+
+  // Shiprocket pickup verification is a dashboard-only OTP flow (no
+  // public API). Admin verifies on Shiprocket's side, then marks it
+  // here so our own UI stops flagging the address as "pickup pending
+  // verification". Toggling to `false` clears the stamp — use after
+  // the address changed and needs re-verification.
+  @Roles("admin")
+  @Patch("users/:id/pickup-verified")
+  async setPickupVerified(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(pickupVerifiedSchema)) body: PickupVerifiedBody,
+  ): Promise<{ id: string; verified: boolean; verifiedAt: string | null }> {
+    const profileRef = this.db.collection(`users/${id}/profile`).doc("data");
+    const profileSnap = await profileRef.get();
+    if (!profileSnap.exists) {
+      throw new BadRequestException({
+        type: "about:blank",
+        title: `User ${id} has no profile yet`,
+        status: 400,
+        code: "no_profile",
+      });
+    }
+    const now = body.verified ? Timestamp.now() : null;
+    await profileRef.set({ shiprocketPickupVerifiedAt: now }, { merge: true });
+    await this.db.collection(Collections.auditLog).add({
+      adminId: req.authUser.uid,
+      action: body.verified ? "user.pickup_marked_verified" : "user.pickup_verification_cleared",
+      entityType: "user",
+      entityId: id,
+      entityLabel: null,
+      detail: null,
+      createdAt: new Date(),
+    });
+    return { id, verified: body.verified, verifiedAt: now?.toDate().toISOString() ?? null };
   }
 }

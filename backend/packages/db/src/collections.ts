@@ -349,6 +349,29 @@ export interface ProfileDoc {
    * Added 16 Nov 2026 after a live order went out routed to HQ.
    */
   shiprocketPickupNickname?: string | null;
+  /**
+   * When Shiprocket first accepted the addpickup registration for this
+   * nickname. Set by registerUserPickupLocation() right after a
+   * successful or already-existed response. Absent means we haven't
+   * attempted registration yet — not the same as "unverified"; see
+   * shiprocketPickupVerifiedAt. Added 15 Dec 2026 to surface stuck
+   * pickups to admin before shipment time (soft-launch day 1 painpoint:
+   * artist's pickup address was still UNVERIFIED on Shiprocket when
+   * the first shipment tried, courier rejected, PICKUP EXCEPTION).
+   */
+  shiprocketPickupRegisteredAt?: FirebaseFirestore.Timestamp | null;
+  /**
+   * When an admin confirmed (via the Shiprocket dashboard's OTP flow)
+   * that this pickup address is verified. Null until verified —
+   * registered-but-unverified addresses will cause PICKUP EXCEPTION
+   * when a courier attempts pickup. Shiprocket's OTP flow is
+   * dashboard-only (no public API), so an admin triggers verification
+   * on their side and then marks it here via
+   * POST /v1/admin/users/:id/pickup-verified. Audit surface:
+   * /admin/people shows a ⚠ badge next to any registered-but-
+   * unverified artist/aggregator.
+   */
+  shiprocketPickupVerifiedAt?: FirebaseFirestore.Timestamp | null;
   earningsAbove5L: boolean;
   socialProofVideoUrl: string | null;
   companyName: string | null;

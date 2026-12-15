@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { AdminPageHeader } from "@/features/admin/admin-page-header";
 import { UserDetailHeader } from "@/features/admin/people/user-detail-header";
+import { PickupVerificationCard } from "@/features/admin/people/pickup-verification-card";
 import { AdminStatusBadge } from "@/features/admin/admin-status-badge";
 import { useAdminAggregatorPortfolio } from "@/hooks/useAdminUsers";
 import { AlertCircle, CheckCircle2, ExternalLink } from "lucide-react";
@@ -81,6 +82,8 @@ function AdminAggregatorDetailBody({ aggregatorId }: { aggregatorId: string }) {
           />
         </ul>
       </section>
+
+      <PickupVerificationCard user={user} />
 
       {/* grid-cols-1 below sm isn't decorative — see app/admin/page.tsx's
           identical comment: an implicit grid track sizes to its widest

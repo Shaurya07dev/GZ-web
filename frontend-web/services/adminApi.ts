@@ -53,6 +53,14 @@ interface AdminUserDto {
   payoutReviewNote?: string | null;
   externalArtist: boolean;
   galleryzoneRating: number | null;
+  /** When Shiprocket first accepted addpickup for this user — stamped
+   *  at book time. Null means we haven't registered a pickup for them
+   *  yet. */
+  shiprocketPickupRegisteredAt?: string | null;
+  /** When an admin confirmed Shiprocket's OTP verification (dashboard-
+   *  only flow). Null while registered-but-unverified = will cause
+   *  PICKUP EXCEPTION on the next shipment attempt. */
+  shiprocketPickupVerifiedAt?: string | null;
   /** From ProfileDoc on the artist. Optional because older user docs
    *  were written before the field existed. */
   earningsAbove5L?: boolean;
@@ -134,6 +142,8 @@ function toAdminUser(u: AdminUserDto): AdminUser {
     payoutReviewNote: u.payoutReviewNote ?? null,
     externalArtist: u.externalArtist,
     galleryzoneRating: u.galleryzoneRating,
+    shiprocketPickupRegisteredAt: u.shiprocketPickupRegisteredAt ?? null,
+    shiprocketPickupVerifiedAt: u.shiprocketPickupVerifiedAt ?? null,
     earningsAbove5L: u.earningsAbove5L,
     earningsAbove5LSuggested: u.earningsAbove5LSuggested ?? null,
     review: u.review ?? null,
@@ -305,6 +315,13 @@ export const adminApi = {
   async setUserGalleryzoneRating(id: string, galleryzoneRating: number | null): Promise<{ id: string; galleryzoneRating: number | null }> {
     await http.patch(`/v1/admin/users/${encodeURIComponent(id)}/gz-rating`, { galleryzoneRating });
     return { id, galleryzoneRating };
+  },
+
+  async setUserPickupVerified(id: string, verified: boolean): Promise<{ id: string; verified: boolean; verifiedAt: string | null }> {
+    return http.patch<{ id: string; verified: boolean; verifiedAt: string | null }>(
+      `/v1/admin/users/${encodeURIComponent(id)}/pickup-verified`,
+      { verified },
+    );
   },
 
   async listKycQueue(view: QueueView = "waiting"): Promise<AdminUser[]> {

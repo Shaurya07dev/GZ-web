@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { AdminPageHeader } from "@/features/admin/admin-page-header";
 import { UserDetailHeader } from "@/features/admin/people/user-detail-header";
+import { PickupVerificationCard } from "@/features/admin/people/pickup-verification-card";
 import { AdminStatusBadge } from "@/features/admin/admin-status-badge";
 import { InstagramGlyph } from "@/components/social-icons";
 import { Button } from "@/components/ui/button";
@@ -60,6 +61,8 @@ function AdminArtistDetailBody({ artistId }: { artistId: string }) {
       />
 
       <UserDetailHeader user={user} />
+
+      <PickupVerificationCard user={user} />
 
       {/* grid-cols-1 below lg isn't decorative — see app/admin/page.tsx's
           identical comment: an implicit grid track sizes to its widest
