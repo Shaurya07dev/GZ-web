@@ -37,6 +37,7 @@ import {
   PenTool,
   AlertTriangle,
   Clock,
+  Gem,
 } from "lucide-react";
 import { SidebarHeader } from "@/components/shared/sidebar-brand";
 import { cn } from "@/lib/utils";
@@ -207,6 +208,14 @@ const NAV_GROUPS: AdminNavGroup[] = [
       { label: "Settlements", href: "/admin/settlements", icon: Scale, tourId: "admin-settlements" },
       { label: "E-Way Bills", href: "/admin/eway-bills", icon: Truck },
       { label: "Coupons", href: "/admin/coupons", icon: Tags },
+    ],
+  },
+  {
+    heading: "Oeuvre (.art)",
+    items: [
+      { label: "Users", href: "/admin/oeuvre/users", icon: Users },
+      { label: "Artworks", href: "/admin/oeuvre/artworks", icon: Gem },
+      { label: "Transfers", href: "/admin/oeuvre/transfers", icon: ScrollText },
     ],
   },
   {

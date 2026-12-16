@@ -1,0 +1,69 @@
+// Admin Oeuvre API client — backs the /admin/oeuvre/* pages.
+// Backed by backend/apps/api/src/admin-oeuvre.controller.ts.
+
+import { http } from "@/lib/api";
+
+export interface AdminOeuvreUser {
+  userId: string;
+  displayName: string;
+  email: string;
+  primaryRole: string;
+  roles: string[];
+  artworkCount: number;
+  nfcLinkedCount: number;
+  pendingOutgoingTransfers: number;
+  createdAt: string;
+}
+
+export interface AdminOeuvreArtwork {
+  id: string;
+  ownerId: string;
+  ownerDisplayName: string;
+  ownerEmail: string;
+  title: string;
+  artForm: string;
+  medium: string;
+  dimensions: string;
+  photoPaths: string[];
+  passportId: string;
+  hasNfc: boolean;
+  createdAt: string;
+  updatedAt: string;
+  nfc: {
+    tagUid: string | null;
+    linkedAt: string | null;
+    lockedAt: string | null;
+  } | null;
+}
+
+export interface AdminOeuvreTransfer {
+  id: string;
+  artworkId: string;
+  artworkTitle: string;
+  fromUserId: string;
+  fromDisplayName: string;
+  fromEmail: string;
+  toUserId: string | null;
+  toDisplayName: string | null;
+  toEmail: string | null;
+  toContact: { email: string | null; phone: string | null };
+  status: "pending" | "accepted" | "rejected" | "expired" | "cancelled";
+  initiatedAt: string;
+  decidedAt: string | null;
+  reason: string | null;
+  expiresAt: string;
+}
+
+export const adminOeuvreService = {
+  listUsers: (): Promise<{ users: AdminOeuvreUser[] }> =>
+    http.get("/v1/admin/oeuvre/users"),
+
+  listArtworks: (): Promise<{ artworks: AdminOeuvreArtwork[] }> =>
+    http.get("/v1/admin/oeuvre/artworks"),
+
+  listTransfers: (): Promise<{ transfers: AdminOeuvreTransfer[] }> =>
+    http.get("/v1/admin/oeuvre/transfers"),
+
+  unlinkNfc: (artworkId: string, reason: string): Promise<{ ok: true }> =>
+    http.post(`/v1/admin/oeuvre/artworks/${encodeURIComponent(artworkId)}/unlink-nfc`, { reason }),
+};

@@ -748,6 +748,143 @@ export async function expireOverdueOeuvreTransfers(
   return snap.size;
 }
 
+// --- Admin reads --------------------------------------------------------
+
+/** Admin view on an Oeuvre user — resolves the owner's display name
+ *  on the user doc. */
+export interface AdminOeuvreUserView {
+  userId: string;
+  displayName: string;
+  email: string;
+  primaryRole: string;
+  roles: string[];
+  artworkCount: number;
+  nfcLinkedCount: number;
+  pendingOutgoingTransfers: number;
+  createdAt: string;
+}
+
+/** Everyone who's opted into Oeuvre, newest first.
+ *  Admin surface — not exposed to users. */
+export async function listOeuvreUsersForAdmin(db: Firestore): Promise<AdminOeuvreUserView[]> {
+  // Firestore doesn't support array-contains on `roles` AND an orderBy
+  // without a composite index; the user population is tiny for a soft
+  // launch so filtering in memory is fine.
+  const userSnap = await db
+    .collection(Collections.users)
+    .where("roles", "array-contains", "oeuvre")
+    .get();
+  const rows = await Promise.all(
+    userSnap.docs.map(async (d) => {
+      const u = d.data() as UserDoc;
+      const [artSnap, pendingSnap] = await Promise.all([
+        db.collection(Collections.oeuvreArtworks).where("ownerId", "==", d.id).get(),
+        db
+          .collection(Collections.oeuvreTransfers)
+          .where("fromUserId", "==", d.id)
+          .where("status", "==", "pending")
+          .get(),
+      ]);
+      const artworks = artSnap.docs.map((a) => a.data() as OeuvreArtworkDoc);
+      return {
+        userId: d.id,
+        displayName: u.name,
+        email: u.email,
+        primaryRole: u.role,
+        roles: u.roles ?? [u.role],
+        artworkCount: artworks.length,
+        nfcLinkedCount: artworks.filter((a) => a.hasNfc).length,
+        pendingOutgoingTransfers: pendingSnap.size,
+        createdAt: u.createdAt?.toDate().toISOString() ?? new Date(0).toISOString(),
+      } satisfies AdminOeuvreUserView;
+    }),
+  );
+  rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return rows;
+}
+
+/** Admin's cross-cutting view on a single artwork. Adds the owner's
+ *  display name + email so admin doesn't have to click through. */
+export interface AdminOeuvreArtworkView extends OeuvreArtworkView {
+  ownerDisplayName: string;
+  ownerEmail: string;
+  nfc: {
+    tagUid: string | null;
+    linkedAt: string | null;
+    lockedAt: string | null;
+  } | null;
+}
+
+/** Every Oeuvre artwork ever registered, newest first. 500-row cap
+ *  — way beyond expected launch volume; add pagination later if the
+ *  product takes off. */
+export async function listOeuvreArtworksForAdmin(db: Firestore): Promise<AdminOeuvreArtworkView[]> {
+  const snap = await db
+    .collection(Collections.oeuvreArtworks)
+    .limit(500)
+    .get();
+  const rows = await Promise.all(
+    snap.docs.map(async (d) => {
+      const doc = d.data() as OeuvreArtworkDoc;
+      const [ownerSnap, nfcSnap] = await Promise.all([
+        db.collection(Collections.users).doc(doc.ownerId).get(),
+        db.collection(Collections.oeuvreNfc).doc(d.id).get(),
+      ]);
+      const owner = ownerSnap.data() as UserDoc | undefined;
+      const nfc = nfcSnap.data() as OeuvreNfcDoc | undefined;
+      return {
+        ...serializeArtwork(d.id, doc),
+        ownerDisplayName: owner?.name ?? "(user removed)",
+        ownerEmail: owner?.email ?? "",
+        nfc: nfc
+          ? {
+              tagUid: nfc.tagUid,
+              linkedAt: tsToIso(nfc.linkedAt),
+              lockedAt: tsToIso(nfc.lockedAt),
+            }
+          : null,
+      };
+    }),
+  );
+  rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return rows;
+}
+
+/** Admin transfer view — resolves both parties' display names. */
+export interface AdminOeuvreTransferView extends OeuvreTransferView {
+  fromDisplayName: string;
+  fromEmail: string;
+  toDisplayName: string | null;
+  toEmail: string | null;
+}
+
+export async function listOeuvreTransfersForAdmin(db: Firestore): Promise<AdminOeuvreTransferView[]> {
+  const snap = await db.collection(Collections.oeuvreTransfers).limit(500).get();
+  const rows = await Promise.all(
+    snap.docs.map(async (d) => {
+      const t = d.data() as OeuvreTransferDoc;
+      const [fromSnap, toSnap, artSnap] = await Promise.all([
+        db.collection(Collections.users).doc(t.fromUserId).get(),
+        t.toUserId ? db.collection(Collections.users).doc(t.toUserId).get() : Promise.resolve(null),
+        db.collection(Collections.oeuvreArtworks).doc(t.artworkId).get(),
+      ]);
+      const from = fromSnap.data() as UserDoc | undefined;
+      const to = toSnap?.data() as UserDoc | undefined;
+      const art = artSnap.data() as OeuvreArtworkDoc | undefined;
+      const base = serializeTransfer(d.id, t, art?.title ?? "(artwork removed)");
+      return {
+        ...base,
+        fromDisplayName: from?.name ?? "(removed)",
+        fromEmail: from?.email ?? "",
+        toDisplayName: to?.name ?? null,
+        toEmail: to?.email ?? null,
+      };
+    }),
+  );
+  rows.sort((a, b) => b.initiatedAt.localeCompare(a.initiatedAt));
+  return rows;
+}
+
 // Re-exports the controller leans on.
 export { oeuvreArtFormValues, oeuvreTransferStatusValues };
 export type { OeuvreArtForm, OeuvreTransferStatus };

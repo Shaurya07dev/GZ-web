@@ -292,4 +292,10 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v2/oeuvre/transfers/:id/cancel", authRole: "customer", summary: "Sender cancels a still-pending transfer", replaces: "n/a — new" },
   { method: "GET", path: "/v1/verify/oeuvre/:passportId", authRole: "public", summary: "Public passport page — NFC/QR scan target", replaces: "n/a — new" },
   { method: "GET", path: "/v1/images/oeuvre/:uid/:file", authRole: "public", summary: "Serve an Oeuvre photo from the private bucket (unguessable key)", replaces: "n/a — new" },
+
+  // --- Oeuvre admin surface -------------------------------------------------
+  { method: "GET", path: "/v1/admin/oeuvre/users", authRole: "admin", summary: "Every user with the oeuvre role (+ stats)", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/oeuvre/artworks", authRole: "admin", summary: "Every registered Oeuvre artwork, newest first", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/oeuvre/transfers", authRole: "admin", summary: "Full transfer audit log, newest first", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/unlink-nfc", authRole: "admin", summary: "Admin force-unlinks an NFC tag (reason required; audit-logged)", replaces: "n/a — new" },
 ] as const;

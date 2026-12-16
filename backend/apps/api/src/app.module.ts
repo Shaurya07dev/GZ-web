@@ -24,6 +24,7 @@ import { WithdrawalsController, AdminWithdrawalsController } from "./withdrawals
 import { ArtistWalletController, AggregatorWalletController } from "./wallets.controller.ts";
 import { AdminController } from "./admin.controller.ts";
 import { OeuvreController } from "./oeuvre.controller.ts";
+import { AdminOeuvreController } from "./admin-oeuvre.controller.ts";
 import { PublicArtistsController, PublicStatsController } from "./public-profiles.controller.ts";
 import { AdminArtworksController } from "./admin-artworks.controller.ts";
 import { AdminExportController } from "./admin-export.controller.ts";
@@ -124,6 +125,7 @@ import { DbModule } from "./db.module.ts";
     AggregatorWalletController,
     AdminController,
     OeuvreController,
+    AdminOeuvreController,
     PublicArtistsController,
     PublicStatsController,
     AdminArtworksController,
