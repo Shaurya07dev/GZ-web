@@ -40,7 +40,35 @@ export default function NewArtworkPage() {
       qc.invalidateQueries({ queryKey: ["oeuvre-artworks"] });
       router.push(`/oeuvre/${encodeURIComponent(artworkId)}`);
     },
-    onError: (err: Error) => setError(err.message),
+    onError: async (err: Error) => {
+      // Auto-heal: if the create failed because oeuvre isn't enabled on
+      // this account, try to enable + retry once silently so the user
+      // doesn't have to guess what the error means. Matches the
+      // dashboard's auto-enable pattern.
+      if (err.message.toLowerCase().includes("enable oeuvre")) {
+        try {
+          await oeuvreService.enable();
+          // Re-run the mutation with the same inputs by reading from
+          // state. This fires the mutation function again fresh.
+          createMutation.mutate({
+            title: title.trim(),
+            description: description.trim(),
+            artForm,
+            medium: medium.trim(),
+            dimensions: dimensions.trim(),
+          });
+          return;
+        } catch (enableErr) {
+          setError(
+            enableErr instanceof Error
+              ? `Couldn't enable Oeuvre on your account: ${enableErr.message}`
+              : "Couldn't enable Oeuvre on your account",
+          );
+          return;
+        }
+      }
+      setError(err.message);
+    },
   });
 
   if (!ready) return null;

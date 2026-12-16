@@ -2,25 +2,77 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SiteHeader } from "../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
+import { ApiError } from "@/lib/api";
 import { oeuvreService, oeuvrePhotoUrl, type OeuvreArtwork, type OeuvreTransfer } from "@/lib/oeuvre-service";
 
 export default function OeuvreDashboardPage() {
   const { ready } = useRequireAuth();
+  const qc = useQueryClient();
+  // Auto-heal: if the user's `enable()` call failed silently at sign-up
+  // (admin-role rejection pre-253941c, or a swallowed network error),
+  // their Firestore roles[] array still doesn't have "oeuvre" and every
+  // /v2/oeuvre/* call 400s. Fire enable() once on dashboard mount —
+  // it's idempotent, so already-enabled users just get a fast no-op
+  // response. 16 Dec 2026.
+  const enableMutation = useMutation({
+    mutationFn: () => oeuvreService.enable(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oeuvre-artworks"] });
+      qc.invalidateQueries({ queryKey: ["oeuvre-transfers"] });
+    },
+  });
+  const didAutoEnable = useRef(false);
+  useEffect(() => {
+    if (ready && !didAutoEnable.current) {
+      didAutoEnable.current = true;
+      enableMutation.mutate();
+    }
+  }, [ready, enableMutation]);
+
   const artworksQuery = useQuery({
     queryKey: ["oeuvre-artworks"],
     queryFn: () => oeuvreService.listArtworks(),
     enabled: ready,
+    // Don't retry on 4xx — showing an auth-related error loudly is
+    // better than silent retries that never succeed.
+    retry: false,
   });
   const transfersQuery = useQuery({
     queryKey: ["oeuvre-transfers"],
     queryFn: () => oeuvreService.listTransfers(),
     enabled: ready,
+    retry: false,
   });
 
   if (!ready) return null;
+
+  // Oeuvre-not-enabled fallback: both queries will error with the same
+  // code. If auto-enable also failed (e.g. missing user doc), show an
+  // explicit button so the user isn't stuck looking at a red error.
+  const oeuvreNotEnabled = isOeuvreNotEnabledError(
+    (artworksQuery.error as unknown) ?? (transfersQuery.error as unknown),
+  );
+  if (oeuvreNotEnabled) {
+    return (
+      <>
+        <SiteHeader />
+        <main className="container-narrow" style={{ paddingTop: 48 }}>
+          <h1 className="oeuvre-wordmark">Welcome to Oeuvre</h1>
+          <p className="muted" style={{ margin: "0 0 28px" }}>
+            One click adds self-custody to your account. It&rsquo;s free and
+            doesn&rsquo;t change anything else about your GalleryZone login.
+          </p>
+          <div className="card">
+            <ExplicitEnableButton />
+          </div>
+        </main>
+      </>
+    );
+  }
 
   const artworks = artworksQuery.data?.artworks ?? [];
   const transfers = transfersQuery.data?.transfers ?? [];
@@ -256,4 +308,48 @@ function formatRelative(iso: string): string {
  *  that avoids a second /me round-trip. */
 function isSentByMe(t: OeuvreTransfer, myArtworks: OeuvreArtwork[]): boolean {
   return myArtworks.some((a) => a.id === t.artworkId && a.ownerId === t.fromUserId);
+}
+
+function isOeuvreNotEnabledError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.code === "oeuvre_not_enabled" || error.status === 400;
+  }
+  // Older axios shape with the raw response body
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string" &&
+    (error as { message: string }).message.toLowerCase().includes("enable oeuvre")
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function ExplicitEnableButton() {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const mutation = useMutation({
+    mutationFn: () => oeuvreService.enable(),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["oeuvre-artworks"] });
+      qc.invalidateQueries({ queryKey: ["oeuvre-transfers"] });
+      setError(null);
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+  return (
+    <>
+      <button
+        className="btn btn-primary"
+        onClick={() => mutation.mutate()}
+        disabled={mutation.isPending}
+        style={{ width: "100%" }}
+      >
+        {mutation.isPending ? "Enabling…" : "Enable Oeuvre on this account"}
+      </button>
+      {error && <p className="error">{error}</p>}
+    </>
+  );
 }
