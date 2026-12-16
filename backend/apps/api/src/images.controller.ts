@@ -228,6 +228,21 @@ export class ImagesController {
   }
 
   /**
+   * Oeuvre self-custody photos. Keys live under `oeuvre/{userId}/` with a
+   * 24-char hex random nonce in the filename, so the URL is unguessable
+   * (same rationale as packing photos below). Scan-to-view NFC passport
+   * pages render these, so they must be served without auth. Audit-safe
+   * because the key is created by the owner and only emitted back to
+   * their own session or embedded in the public passport.
+   */
+  @Public()
+  @Get("images/oeuvre/:uid/:file")
+  async serveOeuvrePhoto(@Param("uid") uid: string, @Param("file") file: string, @Res() res: Response) {
+    if (!/^[A-Za-z0-9]+\.(jpg|jpeg|png|webp)$/.test(file) || !/^[A-Za-z0-9_-]+$/.test(uid)) throw notFound();
+    await this.stream(res, `oeuvre/${uid}/${file}`);
+  }
+
+  /**
    * Photos of a packed parcel. The parcel is photographed before its label
    * exists, and the name is 128 random bits, so only someone given the link
    * (the artist, an admin) can open it.

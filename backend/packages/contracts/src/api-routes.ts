@@ -291,4 +291,5 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v2/oeuvre/transfers/:id/reject", authRole: "customer", summary: "Reject an incoming transfer with a reason", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/transfers/:id/cancel", authRole: "customer", summary: "Sender cancels a still-pending transfer", replaces: "n/a — new" },
   { method: "GET", path: "/v1/verify/oeuvre/:passportId", authRole: "public", summary: "Public passport page — NFC/QR scan target", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/images/oeuvre/:uid/:file", authRole: "public", summary: "Serve an Oeuvre photo from the private bucket (unguessable key)", replaces: "n/a — new" },
 ] as const;
