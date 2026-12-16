@@ -1,8 +1,11 @@
-# The whole product in one repo: the Next.js site (frontend-web/), its NestJS
-# API (backend/) and the Flutter app (mobile/). Everything else at the root is
-# workspace scratch and stays untracked unless listed here.
+# The whole product in one repo: the Next.js marketplace site
+# (frontend-web/, galleryzone.in), the Oeuvre self-custody site
+# (frontend-art/, galleryzone.art), its NestJS API (backend/) and the
+# Flutter app (mobile/). Everything else at the root is workspace
+# scratch and stays untracked unless listed here.
 /*
 !/frontend-web/
+!/frontend-art/
 !/backend/
 !/mobile/
 !/docs/
