@@ -30,49 +30,49 @@ export default function ForgotPasswordPage() {
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 48 }}>
-        <h1 className="oeuvre-wordmark">Forgot password</h1>
-        <p className="muted" style={{ margin: "0 0 32px" }}>
-          Enter your email. We&rsquo;ll send a reset link if an account exists.
-        </p>
+      <main className="container-narrow">
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Account</p>
+          <h1 className="wordmark">Reset your password</h1>
+          <p className="muted" style={{ marginTop: 6 }}>
+            We&rsquo;ll send a reset link if an account exists at that email.
+          </p>
+        </div>
 
         <div className="card">
           {sent ? (
             <>
-              <p style={{ margin: 0 }}>
-                Check your inbox at <strong>{email}</strong>.
+              <h3 style={{ marginTop: 0 }}>Check your inbox</h3>
+              <p className="muted">
+                A reset link is on its way to <strong style={{ color: "var(--fg)" }}>{email}</strong>.
+                It&rsquo;s valid for one hour. Not seeing it? Check your spam folder.
               </p>
-              <p className="muted" style={{ fontSize: 14, marginTop: 10 }}>
-                The link is valid for 1 hour. Don&rsquo;t see it? Check spam, or
-                try again in a few minutes.
-              </p>
-              <div className="spacer-16" />
-              <Link href="/sign-in" className="btn" style={{ width: "100%" }}>
+              <div className="sp-24" />
+              <Link href="/sign-in" className="btn btn-block">
                 Back to sign in
               </Link>
             </>
           ) : (
             <form onSubmit={submit}>
-              <label className="label" htmlFor="email">
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                autoComplete="email"
-                required
-                className="input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={pending}
-              />
+              <div className="field">
+                <label className="label" htmlFor="email">Email</label>
+                <input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  className="input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={pending}
+                />
+              </div>
               {error && <p className="error">{error}</p>}
-              <div className="spacer-24" />
               <button
                 type="submit"
-                className="btn btn-primary"
+                className="btn btn-primary btn-block"
                 disabled={pending}
-                style={{ width: "100%" }}
+                style={{ marginTop: "var(--sp-4)" }}
               >
                 {pending ? "Sending…" : "Send reset link"}
               </button>
@@ -80,7 +80,7 @@ export default function ForgotPasswordPage() {
           )}
         </div>
 
-        <p style={{ textAlign: "center", marginTop: 20, fontSize: 14 }}>
+        <p style={{ textAlign: "center", marginTop: "var(--sp-5)", fontSize: "0.9rem" }}>
           <Link href="/sign-in">Back to sign in</Link>
         </p>
       </main>

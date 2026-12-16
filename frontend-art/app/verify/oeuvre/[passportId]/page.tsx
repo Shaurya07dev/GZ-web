@@ -10,9 +10,9 @@ import {
   type OeuvrePassport,
 } from "@/lib/oeuvre-service";
 
-// Public page — no auth required. This is what someone sees when they
-// scan the NFC tag on a piece of art. Shows the artwork, the CURRENT
-// owner's display name, and the chain of past owners.
+// Public page — no auth required. Scanning an NFC tag or opening a
+// shared passport link lands here. Designed as a showpiece: this is
+// what a collector, a buyer, or the next generation will see.
 export default function PublicPassportPage(props: { params: Promise<{ passportId: string }> }) {
   const { passportId } = use(props.params);
   const query = useQuery({
@@ -23,16 +23,16 @@ export default function PublicPassportPage(props: { params: Promise<{ passportId
   return (
     <>
       <SiteHeader />
-      <main className="container-wide" style={{ paddingTop: 36 }}>
+      <main className="container-wide">
         {query.isPending ? (
           <p className="muted">Loading passport…</p>
         ) : query.isError || !query.data ? (
-          <div className="card" style={{ textAlign: "center", padding: 56 }}>
-            <h2 style={{ margin: 0 }}>Passport not found</h2>
-            <p className="muted" style={{ marginTop: 10 }}>
-              This NFC tag doesn&rsquo;t match any registered Oeuvre piece.
+          <div className="empty">
+            <h3 className="wordmark">Passport not found</h3>
+            <p>
+              This NFC tag doesn&rsquo;t resolve to a registered Oeuvre piece.
               It may have been unlinked by the owner, or the chip was never
-              paired.
+              paired with an artwork.
             </p>
           </div>
         ) : (
@@ -45,34 +45,37 @@ export default function PublicPassportPage(props: { params: Promise<{ passportId
 
 function PassportView({ passport }: { passport: OeuvrePassport }) {
   const art = passport.artwork;
+  const chainNewestFirst = [...passport.chain].reverse();
+  const totalOwners = passport.chain.length;
+
   return (
-    <div style={{ maxWidth: 900, margin: "0 auto" }}>
-      <p
-        style={{
-          fontSize: 10,
-          letterSpacing: "0.3em",
-          color: "var(--gold)",
-          textTransform: "uppercase",
-          marginBottom: 6,
-        }}
-      >
-        Oeuvre passport
-      </p>
-      <h1 className="oeuvre-wordmark" style={{ margin: "0 0 6px" }}>
-        {art?.title ?? "(artwork removed)"}
-      </h1>
-      <p className="muted" style={{ margin: "0 0 32px" }}>
-        Current owner:{" "}
-        <strong style={{ color: "var(--fg)" }}>{passport.currentOwnerDisplayName}</strong>
-      </p>
+    <article style={{ maxWidth: 920, margin: "0 auto" }}>
+      <header style={{ textAlign: "center", marginBottom: "var(--sp-10)" }}>
+        <p className="eyebrow">Oeuvre passport</p>
+        <h1 className="wordmark" style={{ marginTop: 12, marginBottom: 8 }}>
+          {art?.title ?? "(artwork removed)"}
+        </h1>
+        {art && (
+          <p className="dim" style={{ fontSize: "1rem", margin: 0 }}>
+            {capitalize(art.artForm.replace("_", " "))}
+            {art.medium && ` · ${art.medium}`}
+            {art.dimensions && ` · ${art.dimensions}`}
+          </p>
+        )}
+        <div className="sp-24" />
+        <span className="badge badge-gold">
+          Current owner · {passport.currentOwnerDisplayName}
+        </span>
+      </header>
 
       {art && art.photoPaths.length > 0 && (
-        <div
+        <section
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-            gap: 12,
-            marginBottom: 32,
+            gridTemplateColumns:
+              art.photoPaths.length === 1 ? "1fr" : "repeat(auto-fit, minmax(300px, 1fr))",
+            gap: "var(--sp-3)",
+            marginBottom: "var(--sp-10)",
           }}
         >
           {art.photoPaths.map((p, i) => (
@@ -80,98 +83,129 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
               key={p}
               style={{
                 position: "relative",
-                aspectRatio: "4 / 3",
-                background: "#1a1613",
-                borderRadius: 10,
+                aspectRatio: art.photoPaths.length === 1 ? "16 / 10" : "4 / 3",
+                background: "var(--bg-elev-2)",
+                borderRadius: "var(--radius-lg)",
                 overflow: "hidden",
+                border: "1px solid var(--border)",
               }}
             >
               <Image
                 src={oeuvrePhotoUrl(p)}
                 alt={`${art.title} — photo ${i + 1}`}
                 fill
-                sizes="(max-width: 600px) 90vw, 400px"
+                sizes="(max-width: 700px) 90vw, 440px"
                 style={{ objectFit: "cover" }}
                 unoptimized
               />
             </div>
           ))}
-        </div>
-      )}
-
-      {art && (
-        <section className="card" style={{ marginBottom: 24 }}>
-          <h3 style={{ margin: "0 0 10px" }}>Details</h3>
-          <dl style={{ margin: 0, display: "grid", gap: 10 }}>
-            <Row label="Art form" value={formatArtForm(art.artForm)} />
-            {art.medium && <Row label="Medium" value={art.medium} />}
-            {art.dimensions && <Row label="Dimensions" value={art.dimensions} />}
-          </dl>
         </section>
       )}
 
-      <section className="card">
-        <h3 style={{ margin: "0 0 10px" }}>Chain of ownership</h3>
-        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
-          Every past owner, newest first.
-        </p>
-        <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
-          {[...passport.chain].reverse().map((row, i) => (
-            <li
-              key={`${row.userId}-${row.sinceAt}`}
-              style={{
-                borderLeft: "2px solid var(--gold)",
-                paddingLeft: 14,
-              }}
-            >
-              <p style={{ margin: 0 }}>
-                {row.displayName}
-                {i === 0 && (
-                  <span
-                    style={{
-                      marginLeft: 8,
-                      fontSize: 10,
-                      letterSpacing: "0.1em",
-                      textTransform: "uppercase",
-                      color: "var(--gold-bright)",
-                    }}
-                  >
-                    · Current
-                  </span>
-                )}
-              </p>
-              <p className="muted" style={{ fontSize: 12, margin: "2px 0 0" }}>
-                {formatDate(row.sinceAt)}
-                {row.untilAt ? ` → ${formatDate(row.untilAt)}` : " → present"}
-              </p>
-            </li>
-          ))}
-        </ol>
+      <section
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
+          gap: "var(--sp-5)",
+        }}
+      >
+        <div className="card">
+          <p className="eyebrow">Chain of ownership</p>
+          <h3 className="wordmark" style={{ margin: "6px 0 var(--sp-4)" }}>
+            {totalOwners === 1 ? "First and only owner" : `${totalOwners} owners, newest first`}
+          </h3>
+          <ol
+            style={{
+              margin: 0,
+              padding: 0,
+              listStyle: "none",
+              display: "flex",
+              flexDirection: "column",
+              gap: "var(--sp-4)",
+            }}
+          >
+            {chainNewestFirst.map((row, i) => (
+              <li
+                key={`${row.userId}-${row.sinceAt}`}
+                style={{
+                  position: "relative",
+                  paddingLeft: "var(--sp-5)",
+                  borderLeft: `2px solid ${i === 0 ? "var(--gold)" : "var(--border-strong)"}`,
+                }}
+              >
+                <p style={{ margin: 0, fontWeight: 500 }}>
+                  {row.displayName}
+                  {i === 0 && (
+                    <span style={{ marginLeft: 8 }}>
+                      <span className="badge badge-gold" style={{ fontSize: "0.65rem" }}>Current</span>
+                    </span>
+                  )}
+                </p>
+                <p className="muted" style={{ fontSize: "0.82rem", marginTop: 4 }}>
+                  {formatDate(row.sinceAt)}
+                  {row.untilAt ? ` → ${formatDate(row.untilAt)}` : " → present"}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </div>
+
+        <div className="card">
+          <p className="eyebrow">Verified by</p>
+          <h3 className="wordmark" style={{ margin: "6px 0 var(--sp-3)" }}>
+            GalleryZone Oeuvre
+          </h3>
+          <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
+            This passport is tied to a physical NFC tag on the artwork. Every
+            transfer of ownership was accepted by the receiving party on this
+            platform. Owners can be viewed but not edited by anyone else.
+          </p>
+          <div className="rule" />
+          <p className="eyebrow" style={{ marginBottom: 6 }}>Passport ID</p>
+          <code
+            style={{
+              display: "block",
+              padding: "8px 12px",
+              background: "var(--bg-elev-2)",
+              borderRadius: "var(--radius-sm)",
+              fontSize: "0.82rem",
+              color: "var(--fg-dim)",
+              wordBreak: "break-all",
+            }}
+          >
+            {passport.passportId}
+          </code>
+        </div>
       </section>
 
-      <p className="muted" style={{ fontSize: 12, marginTop: 24, textAlign: "center" }}>
-        Passport {passport.passportId}
-      </p>
-    </div>
+      <footer
+        style={{
+          textAlign: "center",
+          color: "var(--muted)",
+          fontSize: "0.85rem",
+          margin: "var(--sp-12) 0 var(--sp-6)",
+        }}
+      >
+        Registered on Oeuvre, by{" "}
+        <a href="https://galleryzone.in" target="_blank" rel="noreferrer">
+          GalleryZone
+        </a>
+        .
+      </footer>
+    </article>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-      <dt className="muted" style={{ fontSize: 13 }}>{label}</dt>
-      <dd style={{ margin: 0, fontSize: 13, textAlign: "right" }}>{value}</dd>
-    </div>
-  );
-}
-
-function formatArtForm(a: string): string {
-  const words = a.replace(/_/g, " ").split(" ");
-  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+function capitalize(s: string): string {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-IN", {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",

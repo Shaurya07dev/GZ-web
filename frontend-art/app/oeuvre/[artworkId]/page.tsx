@@ -14,7 +14,7 @@ import {
   type OeuvreArtwork,
 } from "@/lib/oeuvre-service";
 
-const MAX_PHOTO_BYTES = 10 * 1024 * 1024; // 10 MB — matches the backend zod cap
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 
 export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: string }> }) {
@@ -43,7 +43,7 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
     return (
       <>
         <SiteHeader />
-        <main className="container-wide" style={{ paddingTop: 36 }}>
+        <main className="container-wide">
           <p className="muted">Loading…</p>
         </main>
       </>
@@ -53,13 +53,11 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
     return (
       <>
         <SiteHeader />
-        <main className="container-wide" style={{ paddingTop: 36 }}>
+        <main className="container-wide">
           <p className="error">
             {query.error instanceof Error ? query.error.message : "Not found"}
           </p>
-          <Link href="/oeuvre" className="btn">
-            Back to collection
-          </Link>
+          <Link href="/oeuvre" className="btn">Back to collection</Link>
         </main>
       </>
     );
@@ -70,46 +68,39 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
   return (
     <>
       <SiteHeader />
-      <main className="container-wide" style={{ paddingTop: 36 }}>
-        <p className="muted" style={{ marginTop: 0, marginBottom: 8, fontSize: 13 }}>
-          <Link href="/oeuvre">← Back to collection</Link>
-        </p>
+      <main className="container-wide">
+        <Link href="/oeuvre" className="back-link">← Back to collection</Link>
 
-        <header
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            gap: 20,
-            marginBottom: 24,
-          }}
-        >
+        <header className="page-head">
           <div>
-            <h1 className="oeuvre-wordmark" style={{ margin: 0 }}>
-              {artwork.title}
-            </h1>
-            <p className="muted" style={{ margin: "4px 0 0" }}>
+            <p className="eyebrow" style={{ marginBottom: 8 }}>
+              {capitalize(artwork.artForm.replace("_", " "))}
+              {artwork.medium && ` · ${artwork.medium}`}
+            </p>
+            <h1 className="wordmark">{artwork.title}</h1>
+            <p className="muted" style={{ marginTop: 6, fontSize: "0.88rem" }}>
               Passport{" "}
               <code
                 style={{
-                  background: "var(--bg-elev)",
-                  padding: "2px 6px",
-                  borderRadius: 4,
-                  fontSize: 12,
+                  background: "var(--bg-elev-2)",
+                  padding: "2px 8px",
+                  borderRadius: 6,
+                  fontSize: "0.82rem",
+                  color: "var(--fg-dim)",
                 }}
               >
-                {artwork.passportId.slice(0, 10)}…
+                {artwork.passportId.slice(0, 12)}…
               </code>
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <a
               className="btn"
               href={`/verify/oeuvre/${encodeURIComponent(artwork.passportId)}`}
               target="_blank"
               rel="noreferrer"
             >
-              View public passport
+              View public passport ↗
             </a>
           </div>
         </header>
@@ -117,43 +108,52 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "minmax(0, 1.4fr) minmax(0, 1fr)",
-            gap: 24,
+            gridTemplateColumns: "minmax(0, 1.4fr) minmax(280px, 1fr)",
+            gap: "var(--sp-6)",
+            alignItems: "flex-start",
           }}
         >
           <PhotoSection artwork={artwork} />
-          <aside style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <aside className="flex-col gap-4">
             <MetadataCard artwork={artwork} />
             <NfcCard artwork={artwork} />
             <TransferCard artwork={artwork} />
             {!artwork.hasNfc && (
-              <button
-                className="btn"
-                onClick={() => {
-                  if (
-                    confirm(
-                      `Delete "${artwork.title}"? The passport and all photos go with it. This can't be undone.`,
-                    )
-                  ) {
-                    deleteMutation.mutate();
-                  }
-                }}
-                disabled={deleteMutation.isPending}
-                style={{ color: "var(--destructive)", borderColor: "var(--destructive)" }}
-              >
-                {deleteMutation.isPending ? "Deleting…" : "Delete piece"}
-              </button>
-            )}
-            {deleteMutation.isError && (
-              <p className="error">
-                {deleteMutation.error instanceof Error
-                  ? deleteMutation.error.message
-                  : "Delete failed"}
-              </p>
+              <>
+                <button
+                  className="btn btn-destructive btn-block"
+                  onClick={() => {
+                    if (
+                      confirm(
+                        `Delete "${artwork.title}"? The passport and all photos go with it. This can't be undone.`,
+                      )
+                    ) {
+                      deleteMutation.mutate();
+                    }
+                  }}
+                  disabled={deleteMutation.isPending}
+                >
+                  {deleteMutation.isPending ? "Deleting…" : "Delete piece"}
+                </button>
+                {deleteMutation.isError && (
+                  <p className="error">
+                    {deleteMutation.error instanceof Error
+                      ? deleteMutation.error.message
+                      : "Delete failed"}
+                  </p>
+                )}
+              </>
             )}
           </aside>
         </div>
       </main>
+      <style jsx>{`
+        @media (max-width: 860px) {
+          main > div[style*="grid-template-columns"] {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
     </>
   );
 }
@@ -169,7 +169,7 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
   async function handleFile(file: File) {
     setError(null);
     if (!ALLOWED_TYPES.includes(file.type as (typeof ALLOWED_TYPES)[number])) {
-      setError("Use a JPG, PNG or WEBP image.");
+      setError("Use a JPG, PNG, or WEBP image.");
       return;
     }
     if (file.size > MAX_PHOTO_BYTES) {
@@ -186,11 +186,7 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
         contentType: file.type as (typeof ALLOWED_TYPES)[number],
         contentLength: file.size,
       });
-      const put = await fetch(uploadUrl, {
-        method: "PUT",
-        headers,
-        body: file,
-      });
+      const put = await fetch(uploadUrl, { method: "PUT", headers, body: file });
       if (!put.ok) throw new Error(`Upload failed (${put.status})`);
       await oeuvreService.confirmPhoto(artwork.id, key);
       await qc.invalidateQueries({ queryKey: ["oeuvre-artwork", artwork.id] });
@@ -201,56 +197,87 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
     }
   }
 
-  const photoLocked = artwork.hasNfc; // for now, keep add-photos allowed even post-NFC; hide if you want to lock
-
   return (
-    <section>
+    <section className="flex-col gap-4">
       {artwork.photoPaths.length === 0 ? (
         <div
-          className="card"
-          style={{
-            aspectRatio: "4 / 3",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "var(--muted)",
-          }}
+          className="empty"
+          style={{ aspectRatio: "4 / 3", display: "flex", flexDirection: "column", justifyContent: "center" }}
         >
-          No photos yet
+          <h3 className="wordmark" style={{ margin: 0 }}>Add photos</h3>
+          <p>Up to eight. The first one becomes the cover on your passport.</p>
+          <button
+            className="btn btn-primary"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+          >
+            {uploading ? "Uploading…" : "Choose a photo"}
+          </button>
         </div>
       ) : (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
-            gap: 8,
-          }}
-        >
-          {artwork.photoPaths.map((p, i) => (
-            <div
-              key={p}
-              style={{
-                position: "relative",
-                aspectRatio: "1 / 1",
-                background: "#1a1613",
-                borderRadius: 8,
-                overflow: "hidden",
-              }}
-            >
-              <Image
-                src={oeuvrePhotoUrl(p)}
-                alt={`${artwork.title} — photo ${i + 1}`}
-                fill
-                sizes="180px"
-                style={{ objectFit: "cover" }}
-                unoptimized
-              />
-            </div>
-          ))}
-        </div>
+        <>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+              gap: "var(--sp-2)",
+            }}
+          >
+            {artwork.photoPaths.map((p, i) => (
+              <div
+                key={p}
+                style={{
+                  position: "relative",
+                  aspectRatio: "1 / 1",
+                  background: "var(--bg-elev-2)",
+                  borderRadius: "var(--radius-md)",
+                  overflow: "hidden",
+                  border: "1px solid var(--border)",
+                }}
+              >
+                <Image
+                  src={oeuvrePhotoUrl(p)}
+                  alt={`${artwork.title} — photo ${i + 1}`}
+                  fill
+                  sizes="180px"
+                  style={{ objectFit: "cover" }}
+                  unoptimized
+                />
+                {i === 0 && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: 8,
+                      left: 8,
+                      padding: "2px 8px",
+                      background: "rgba(0,0,0,0.65)",
+                      color: "var(--gold-bright)",
+                      fontSize: "0.68rem",
+                      letterSpacing: "0.12em",
+                      textTransform: "uppercase",
+                      borderRadius: 4,
+                    }}
+                  >
+                    Cover
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+          <button
+            className="btn"
+            disabled={uploading || artwork.photoPaths.length >= 8}
+            onClick={() => inputRef.current?.click()}
+            style={{ alignSelf: "flex-start" }}
+          >
+            {uploading
+              ? "Uploading…"
+              : artwork.photoPaths.length >= 8
+              ? "Maximum 8 photos reached"
+              : "Add another photo"}
+          </button>
+        </>
       )}
-
-      <div className="spacer-16" />
 
       <input
         ref={inputRef}
@@ -263,24 +290,7 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
           e.target.value = "";
         }}
       />
-
-      <button
-        className="btn"
-        disabled={uploading || artwork.photoPaths.length >= 8}
-        onClick={() => inputRef.current?.click()}
-      >
-        {uploading
-          ? "Uploading…"
-          : artwork.photoPaths.length >= 8
-          ? "Maximum 8 photos"
-          : "Add a photo"}
-      </button>
       {error && <p className="error">{error}</p>}
-      {photoLocked && (
-        <p className="muted" style={{ fontSize: 12, marginTop: 10 }}>
-          Photos remain editable after NFC link; metadata does not.
-        </p>
-      )}
     </section>
   );
 }
@@ -289,10 +299,10 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
 
 function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
   return (
-    <div className="card">
-      <h3 style={{ margin: "0 0 10px" }}>Details</h3>
-      <dl style={{ margin: 0, display: "grid", gap: 10 }}>
-        <Row label="Art form" value={formatArtForm(artwork.artForm)} />
+    <div className="card card-tight">
+      <h3 style={{ marginTop: 0 }}>Details</h3>
+      <dl style={{ margin: 0, display: "grid", gap: "var(--sp-3)" }}>
+        <Row label="Art form" value={capitalize(artwork.artForm.replace("_", " "))} />
         {artwork.medium && <Row label="Medium" value={artwork.medium} />}
         {artwork.dimensions && <Row label="Dimensions" value={artwork.dimensions} />}
         {artwork.weightKg && <Row label="Weight" value={`${artwork.weightKg} kg`} />}
@@ -300,19 +310,17 @@ function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
       </dl>
       {artwork.description && (
         <>
-          <div className="spacer-16" />
-          <h4 className="muted" style={{ margin: "0 0 6px", fontSize: 12, letterSpacing: "0.1em", textTransform: "uppercase" }}>
-            About this piece
-          </h4>
-          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14 }}>
+          <div className="rule" />
+          <p className="eyebrow" style={{ marginBottom: 8 }}>About this piece</p>
+          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: "0.92rem", color: "var(--fg-dim)" }}>
             {artwork.description}
           </p>
         </>
       )}
       {artwork.hasNfc && (
-        <p className="muted" style={{ fontSize: 12, marginTop: 14 }}>
-          Edits locked — the NFC tag is linked. Contact support to unlink if the
-          piece&rsquo;s details need to change.
+        <p className="hint" style={{ marginTop: "var(--sp-4)" }}>
+          Metadata is locked — the NFC tag is linked. Contact support to unlink
+          if details need to change.
         </p>
       )}
     </div>
@@ -322,8 +330,8 @@ function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-      <dt className="muted" style={{ fontSize: 13 }}>{label}</dt>
-      <dd style={{ margin: 0, fontSize: 13, textAlign: "right" }}>{value}</dd>
+      <dt className="muted text-sm">{label}</dt>
+      <dd style={{ margin: 0, fontSize: "0.88rem", textAlign: "right" }}>{value}</dd>
     </div>
   );
 }
@@ -332,24 +340,25 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
   return (
-    <div className="card">
-      <h3 style={{ margin: "0 0 10px" }}>NFC tag</h3>
+    <div className="card card-tight">
+      <h3 style={{ marginTop: 0 }}>NFC tag</h3>
       {artwork.hasNfc ? (
         <>
-          <p style={{ margin: 0, color: "var(--gold-bright)" }}>Linked ✓</p>
-          <p className="muted" style={{ fontSize: 13, marginTop: 6 }}>
+          <span className="badge badge-success">Linked</span>
+          <p className="muted" style={{ fontSize: "0.9rem", marginTop: "var(--sp-3)" }}>
             Scanning the tag resolves to this piece&rsquo;s public passport.
           </p>
         </>
       ) : (
         <>
-          <p className="muted" style={{ margin: "0 0 10px", fontSize: 14 }}>
-            Pair an NTAG 215 chip to this piece so a scan resolves to its
-            passport. Needs Android Chrome for the one-tap write.
+          <p className="muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
+            Pair an NTAG 215 chip so a scan resolves to this piece&rsquo;s
+            passport. Android Chrome needed for the one-tap write.
           </p>
+          <div className="sp-16" />
           <Link
             href={`/oeuvre/${encodeURIComponent(artwork.id)}/link-nfc`}
-            className="btn"
+            className="btn btn-block"
           >
             Link a tag
           </Link>
@@ -363,15 +372,16 @@ function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
 
 function TransferCard({ artwork }: { artwork: OeuvreArtwork }) {
   return (
-    <div className="card">
-      <h3 style={{ margin: "0 0 10px" }}>Transfer ownership</h3>
-      <p className="muted" style={{ margin: "0 0 10px", fontSize: 14 }}>
-        Sell, lend or gift the piece. The new owner accepts in their own Oeuvre
-        account; the chain of custody updates on the public passport.
+    <div className="card card-tight">
+      <h3 style={{ marginTop: 0 }}>Transfer ownership</h3>
+      <p className="muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
+        Sell, lend, or gift the piece. The new owner accepts in their Oeuvre
+        account; the chain updates on the public passport.
       </p>
+      <div className="sp-16" />
       <Link
         href={`/oeuvre/${encodeURIComponent(artwork.id)}/transfer`}
-        className="btn"
+        className="btn btn-block"
       >
         Initiate transfer
       </Link>
@@ -381,13 +391,15 @@ function TransferCard({ artwork }: { artwork: OeuvreArtwork }) {
 
 // --- helpers ------------------------------------------------------------
 
-function formatArtForm(a: string): string {
-  const words = a.replace(/_/g, " ").split(" ");
-  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+function capitalize(s: string): string {
+  if (!s) return s;
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-IN", {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", {
     day: "numeric",
     month: "short",
     year: "numeric",

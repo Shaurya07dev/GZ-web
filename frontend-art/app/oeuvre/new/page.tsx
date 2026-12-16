@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -41,15 +42,9 @@ export default function NewArtworkPage() {
       router.push(`/oeuvre/${encodeURIComponent(artworkId)}`);
     },
     onError: async (err: Error) => {
-      // Auto-heal: if the create failed because oeuvre isn't enabled on
-      // this account, try to enable + retry once silently so the user
-      // doesn't have to guess what the error means. Matches the
-      // dashboard's auto-enable pattern.
       if (err.message.toLowerCase().includes("enable oeuvre")) {
         try {
           await oeuvreService.enable();
-          // Re-run the mutation with the same inputs by reading from
-          // state. This fires the mutation function again fresh.
           createMutation.mutate({
             title: title.trim(),
             description: description.trim(),
@@ -92,109 +87,107 @@ export default function NewArtworkPage() {
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 36 }}>
-        <p className="muted" style={{ marginTop: 0, marginBottom: 8, fontSize: 13 }}>
-          <a href="/oeuvre">← Back to collection</a>
-        </p>
-        <h1 className="oeuvre-wordmark">Add a piece</h1>
-        <p className="muted" style={{ margin: "0 0 32px" }}>
-          The passport is stamped the moment you save. Photos and the NFC tag
-          can come after.
-        </p>
+      <main className="container-narrow">
+        <Link href="/oeuvre" className="back-link">← Back to collection</Link>
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Register a new piece</p>
+          <h1 className="wordmark">Add to your collection</h1>
+          <p className="muted" style={{ marginTop: 6 }}>
+            The passport is stamped the moment you save. Photos and the NFC
+            tag can come right after.
+          </p>
+        </div>
 
         <form onSubmit={submit} className="card">
-          <label className="label" htmlFor="title">
-            Title
-          </label>
-          <input
-            id="title"
-            type="text"
-            required
-            maxLength={160}
-            className="input"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            disabled={createMutation.isPending}
-            placeholder="e.g. Lotus at dawn"
-          />
+          <div className="field">
+            <label className="label" htmlFor="title">Title</label>
+            <input
+              id="title"
+              type="text"
+              required
+              maxLength={160}
+              className="input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              disabled={createMutation.isPending}
+              placeholder="e.g. Lotus at dawn"
+            />
+          </div>
 
-          <div className="spacer-16" />
-          <label className="label" htmlFor="artForm">
-            Art form
-          </label>
-          <select
-            id="artForm"
-            className="input"
-            value={artForm}
-            onChange={(e) => setArtForm(e.target.value as OeuvreArtForm)}
-            disabled={createMutation.isPending}
-          >
-            {oeuvreArtForms.map((f) => (
-              <option key={f} value={f}>
-                {ART_FORM_LABELS[f]}
-              </option>
-            ))}
-          </select>
+          <div className="field">
+            <label className="label" htmlFor="artForm">Art form</label>
+            <select
+              id="artForm"
+              className="select"
+              value={artForm}
+              onChange={(e) => setArtForm(e.target.value as OeuvreArtForm)}
+              disabled={createMutation.isPending}
+            >
+              {oeuvreArtForms.map((f) => (
+                <option key={f} value={f}>
+                  {ART_FORM_LABELS[f]}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <div className="spacer-16" />
-          <label className="label" htmlFor="medium">
-            Medium (optional)
-          </label>
-          <input
-            id="medium"
-            type="text"
-            maxLength={160}
-            className="input"
-            value={medium}
-            onChange={(e) => setMedium(e.target.value)}
-            disabled={createMutation.isPending}
-            placeholder="e.g. Oil on canvas"
-          />
+          <div className="field">
+            <label className="label" htmlFor="medium">Medium</label>
+            <input
+              id="medium"
+              type="text"
+              maxLength={160}
+              className="input"
+              value={medium}
+              onChange={(e) => setMedium(e.target.value)}
+              disabled={createMutation.isPending}
+              placeholder="e.g. Oil on canvas"
+            />
+            <p className="hint">Optional. Appears on the public passport.</p>
+          </div>
 
-          <div className="spacer-16" />
-          <label className="label" htmlFor="dimensions">
-            Dimensions (optional)
-          </label>
-          <input
-            id="dimensions"
-            type="text"
-            maxLength={120}
-            className="input"
-            value={dimensions}
-            onChange={(e) => setDimensions(e.target.value)}
-            disabled={createMutation.isPending}
-            placeholder='e.g. 24" × 36"'
-          />
+          <div className="field">
+            <label className="label" htmlFor="dimensions">Dimensions</label>
+            <input
+              id="dimensions"
+              type="text"
+              maxLength={120}
+              className="input"
+              value={dimensions}
+              onChange={(e) => setDimensions(e.target.value)}
+              disabled={createMutation.isPending}
+              placeholder='e.g. 24" × 36"'
+            />
+            <p className="hint">Optional. Written exactly as you want it shown.</p>
+          </div>
 
-          <div className="spacer-16" />
-          <label className="label" htmlFor="description">
-            Description (optional)
-          </label>
-          <textarea
-            id="description"
-            maxLength={2000}
-            className="input"
-            rows={4}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            disabled={createMutation.isPending}
-            placeholder="Anything you want on the public passport — year painted, where you bought it, what it means to you."
-          />
+          <div className="field">
+            <label className="label" htmlFor="description">Notes</label>
+            <textarea
+              id="description"
+              maxLength={2000}
+              className="textarea"
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              disabled={createMutation.isPending}
+              placeholder="Year painted, where you acquired it, what it means to you — everything shows on the passport."
+            />
+            <p className="hint">Optional. Add whatever context matters to you.</p>
+          </div>
 
           {error && <p className="error">{error}</p>}
 
-          <div className="spacer-24" />
           <button
             type="submit"
-            className="btn btn-primary"
+            className="btn btn-primary btn-block btn-lg"
             disabled={createMutation.isPending}
-            style={{ width: "100%" }}
+            style={{ marginTop: "var(--sp-5)" }}
           >
             {createMutation.isPending ? "Saving…" : "Save & continue"}
           </button>
-          <p className="muted" style={{ fontSize: 12, textAlign: "center", margin: "12px 0 0" }}>
-            Free during the soft launch. Paid registration (₹100 + GST, $5 abroad) comes
-            in a later update.
+          <p className="hint" style={{ textAlign: "center", marginTop: 12 }}>
+            Free during the soft launch. Paid registration (₹100 + GST, $5 abroad) comes in a later update.
           </p>
         </form>
       </main>

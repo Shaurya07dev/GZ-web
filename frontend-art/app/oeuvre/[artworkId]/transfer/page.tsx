@@ -57,34 +57,38 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 36 }}>
-        <p className="muted" style={{ marginTop: 0, marginBottom: 8, fontSize: 13 }}>
-          <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`}>← Back to piece</Link>
-        </p>
-        <h1 className="oeuvre-wordmark">Transfer ownership</h1>
-        {artwork.data && (
-          <p className="muted" style={{ margin: "0 0 28px" }}>
-            Transferring <strong style={{ color: "var(--fg)" }}>{artwork.data.title}</strong>
-          </p>
-        )}
+      <main className="container-narrow">
+        <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="back-link">
+          ← Back to piece
+        </Link>
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Transfer ownership</p>
+          <h1 className="wordmark">Pass it on</h1>
+          {artwork.data && (
+            <p className="muted" style={{ marginTop: 6 }}>
+              Transferring <strong style={{ color: "var(--fg)" }}>{artwork.data.title}</strong>
+            </p>
+          )}
+        </div>
 
         <div className="card">
-          <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>
-            The recipient will get an email or SMS with instructions to accept.
-            If they don&rsquo;t have an Oeuvre account yet, they&rsquo;ll be
-            invited to create one. Transfers expire after 30 days.
+          <p className="muted" style={{ marginTop: 0, fontSize: "0.92rem" }}>
+            The recipient gets an email or SMS with a link to accept. If they
+            don&rsquo;t have an Oeuvre account yet, they&rsquo;re invited to
+            create one — the transfer waits up to 30 days.
           </p>
 
-          <form onSubmit={submit}>
+          <form onSubmit={submit} style={{ marginTop: "var(--sp-5)" }}>
             <div
+              role="tablist"
               style={{
                 display: "flex",
-                gap: 8,
-                background: "var(--bg)",
+                gap: 4,
+                background: "var(--bg-elev-2)",
                 border: "1px solid var(--border)",
-                borderRadius: 8,
+                borderRadius: "var(--radius-md)",
                 padding: 4,
-                marginBottom: 12,
+                marginBottom: "var(--sp-4)",
               }}
             >
               <ChannelOption
@@ -99,26 +103,32 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
               />
             </div>
 
-            <label className="label" htmlFor="recipient">
-              {channel === "email" ? "Recipient email" : "Recipient phone (with country code)"}
-            </label>
-            <input
-              id="recipient"
-              type={channel === "email" ? "email" : "tel"}
-              required
-              className="input"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              disabled={mutation.isPending}
-              placeholder={channel === "email" ? "collector@example.com" : "+919876543210"}
-            />
+            <div className="field">
+              <label className="label" htmlFor="recipient">
+                {channel === "email" ? "Recipient email" : "Recipient phone"}
+              </label>
+              <input
+                id="recipient"
+                type={channel === "email" ? "email" : "tel"}
+                required
+                className="input"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                disabled={mutation.isPending}
+                placeholder={channel === "email" ? "collector@example.com" : "+919876543210"}
+              />
+              {channel === "phone" && (
+                <p className="hint">Include the country code, e.g. +91 for India.</p>
+              )}
+            </div>
+
             {error && <p className="error">{error}</p>}
-            <div className="spacer-24" />
+
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-primary btn-block btn-lg"
               disabled={mutation.isPending}
-              style={{ width: "100%" }}
+              style={{ marginTop: "var(--sp-4)" }}
             >
               {mutation.isPending ? "Sending…" : "Initiate transfer"}
             </button>
@@ -133,16 +143,19 @@ function ChannelOption({ active, onClick, label }: { active: boolean; onClick: (
   return (
     <button
       type="button"
+      role="tab"
+      aria-selected={active}
       onClick={onClick}
       style={{
         flex: 1,
         background: active ? "var(--gold)" : "transparent",
-        color: active ? "#1a1512" : "var(--fg)",
+        color: active ? "#1a1309" : "var(--fg-dim)",
         border: "none",
         padding: "8px 12px",
-        borderRadius: 6,
-        fontSize: 13,
+        borderRadius: "var(--radius-sm)",
+        fontSize: "0.88rem",
         fontWeight: 500,
+        transition: "all 160ms var(--easing)",
       }}
     >
       {label}

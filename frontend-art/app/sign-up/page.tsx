@@ -57,20 +57,17 @@ export default function SignUpPage() {
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 48 }}>
-        <h1 className="oeuvre-wordmark">Create an account</h1>
-        <p className="muted" style={{ margin: "0 0 32px" }}>
-          Oeuvre is free. Already on galleryzone.in? Your account works here too
-          — just sign in.
-        </p>
+      <main className="container-narrow">
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Start your archive</p>
+          <h1 className="wordmark">Create an account</h1>
+          <p className="muted" style={{ marginTop: 6 }}>
+            Free. One account works on both galleryzone.in and here.
+          </p>
+        </div>
 
         <div className="card">
-          <button
-            className="btn"
-            onClick={google}
-            disabled={pending}
-            style={{ width: "100%" }}
-          >
+          <button className="btn btn-block" onClick={google} disabled={pending}>
             Continue with Google
           </button>
 
@@ -79,9 +76,11 @@ export default function SignUpPage() {
               display: "flex",
               alignItems: "center",
               gap: 12,
-              margin: "20px 0",
+              margin: "var(--sp-5) 0",
               color: "var(--muted)",
-              fontSize: 12,
+              fontSize: "0.78rem",
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
             }}
           >
             <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
@@ -90,67 +89,66 @@ export default function SignUpPage() {
           </div>
 
           <form onSubmit={submit}>
-            <label className="label" htmlFor="displayName">
-              Display name
-            </label>
-            <input
-              id="displayName"
-              type="text"
-              autoComplete="name"
-              required
-              className="input"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              disabled={pending}
-              placeholder="e.g. Shivangi Rao"
-            />
-            <p className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-              Shown on your pieces&rsquo; public passports. You can edit it later.
-            </p>
-            <div className="spacer-16" />
-            <label className="label" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              className="input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={pending}
-            />
-            <div className="spacer-16" />
-            <label className="label" htmlFor="password">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="new-password"
-              required
-              minLength={8}
-              className="input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={pending}
-              placeholder="At least 8 characters"
-            />
+            <div className="field">
+              <label className="label" htmlFor="displayName">Display name</label>
+              <input
+                id="displayName"
+                type="text"
+                autoComplete="name"
+                required
+                className="input"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                disabled={pending}
+                placeholder="e.g. Shivangi Rao"
+              />
+              <p className="hint">Shown on your pieces&rsquo; public passports. You can edit it later.</p>
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor="email">Email</label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                className="input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={pending}
+              />
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor="password">Password</label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                className="input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={pending}
+                placeholder="At least 8 characters"
+              />
+            </div>
+
             {error && <p className="error">{error}</p>}
-            <div className="spacer-24" />
+
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-primary btn-block"
               disabled={pending}
-              style={{ width: "100%" }}
+              style={{ marginTop: "var(--sp-4)" }}
             >
               {pending ? "Creating account…" : "Create account"}
             </button>
           </form>
         </div>
 
-        <p className="muted" style={{ textAlign: "center", marginTop: 20, fontSize: 14 }}>
+        <p className="muted" style={{ textAlign: "center", marginTop: "var(--sp-5)", fontSize: "0.9rem" }}>
           Already have one? <Link href="/sign-in">Sign in</Link>
         </p>
       </main>

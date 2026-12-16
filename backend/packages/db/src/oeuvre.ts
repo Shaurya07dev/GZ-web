@@ -25,23 +25,122 @@ export class OeuvreError extends DbError {}
 
 export const TRANSFER_EXPIRY_DAYS = 30;
 
-export interface OeuvreArtworkView extends OeuvreArtworkDoc {
+/** All View types are the client-safe shape: every Firestore Timestamp
+ *  is serialised to an ISO string before the controller returns it.
+ *  Direct JSON serialisation of a Firestore Timestamp object emits
+ *  `{_seconds, _nanoseconds}` which a browser can't parse as a date —
+ *  surfacing as "Invalid Date" on the passport page and elsewhere. */
+export interface OeuvreArtworkView {
   id: string;
-}
-
-export interface OeuvreTransferView extends OeuvreTransferDoc {
-  id: string;
-  /** Resolved current title of the artwork — denormalised at read
-   *  time (not stored on the transfer doc) so a title change later
-   *  doesn't need a transfer rewrite. */
-  artworkTitle: string;
-}
-
-export interface OeuvrePassportView extends OeuvrePassportDoc {
+  ownerId: string;
+  title: string;
+  description: string;
+  artForm: OeuvreArtForm;
+  medium: string;
+  dimensions: string;
+  weightKg: number | null;
+  photoPaths: string[];
   passportId: string;
-  /** The artwork, when still active (not deleted). Null if the owner
-   *  deleted the piece — the passport then reads as "retired". */
+  hasNfc: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OeuvreTransferView {
+  id: string;
+  artworkId: string;
+  /** Denormalised at read time so a later title edit doesn't need a
+   *  transfer rewrite. */
+  artworkTitle: string;
+  fromUserId: string;
+  toContact: { email: string | null; phone: string | null };
+  toUserId: string | null;
+  status: OeuvreTransferStatus;
+  initiatedAt: string;
+  decidedAt: string | null;
+  reason: string | null;
+  expiresAt: string;
+}
+
+export interface OeuvrePassportChainEntry {
+  userId: string;
+  displayName: string;
+  sinceAt: string;
+  untilAt: string | null;
+}
+
+export interface OeuvrePassportView {
+  passportId: string;
+  artworkId: string;
+  currentOwnerId: string;
+  currentOwnerDisplayName: string;
+  chain: OeuvrePassportChainEntry[];
   artwork: Pick<OeuvreArtworkDoc, "title" | "artForm" | "medium" | "dimensions" | "photoPaths"> | null;
+}
+
+// --- Serialisers --------------------------------------------------------
+
+function tsToIso(ts: FirebaseFirestore.Timestamp | null | undefined): string | null {
+  if (!ts) return null;
+  return ts.toDate().toISOString();
+}
+
+function serializeArtwork(id: string, doc: OeuvreArtworkDoc): OeuvreArtworkView {
+  return {
+    id,
+    ownerId: doc.ownerId,
+    title: doc.title,
+    description: doc.description,
+    artForm: doc.artForm,
+    medium: doc.medium,
+    dimensions: doc.dimensions,
+    weightKg: doc.weightKg,
+    photoPaths: doc.photoPaths,
+    passportId: doc.passportId,
+    hasNfc: doc.hasNfc,
+    createdAt: tsToIso(doc.createdAt) ?? new Date(0).toISOString(),
+    updatedAt: tsToIso(doc.updatedAt) ?? new Date(0).toISOString(),
+  };
+}
+
+function serializeTransfer(id: string, doc: OeuvreTransferDoc, artworkTitle: string): OeuvreTransferView {
+  return {
+    id,
+    artworkId: doc.artworkId,
+    artworkTitle,
+    fromUserId: doc.fromUserId,
+    toContact: doc.toContact,
+    toUserId: doc.toUserId,
+    status: doc.status,
+    initiatedAt: tsToIso(doc.initiatedAt) ?? new Date(0).toISOString(),
+    decidedAt: tsToIso(doc.decidedAt),
+    reason: doc.reason,
+    expiresAt: tsToIso(doc.expiresAt) ?? new Date(0).toISOString(),
+  };
+}
+
+function serializePassport(passportId: string, doc: OeuvrePassportDoc, art: OeuvreArtworkDoc | undefined): OeuvrePassportView {
+  return {
+    passportId,
+    artworkId: doc.artworkId,
+    currentOwnerId: doc.currentOwnerId,
+    currentOwnerDisplayName: doc.currentOwnerDisplayName,
+    chain: doc.chain.map((row) => ({
+      userId: row.userId,
+      displayName: row.displayName,
+      sinceAt: tsToIso(row.sinceAt) ?? new Date(0).toISOString(),
+      untilAt: tsToIso(row.untilAt),
+    })),
+    artwork: art
+      ? {
+          title: art.title,
+          artForm: art.artForm,
+          medium: art.medium,
+          dimensions: art.dimensions,
+          photoPaths: art.photoPaths,
+        }
+      : null,
+  };
 }
 
 /** Input for createArtwork. All provenance / COA fields are derived
@@ -139,7 +238,7 @@ export async function assertOwnsOeuvreArtwork(
   if (doc.ownerId !== userId) {
     throw new OeuvreError("This artwork isn't yours");
   }
-  return { id: artworkId, ...doc };
+  return serializeArtwork(artworkId, doc);
 }
 
 /** Owner's own collection — just their own pieces, newest first. */
@@ -151,11 +250,8 @@ export async function listMyOeuvreArtworks(
     .collection(Collections.oeuvreArtworks)
     .where("ownerId", "==", ownerId)
     .get();
-  const rows: OeuvreArtworkView[] = snap.docs.map((d) => ({
-    id: d.id,
-    ...(d.data() as OeuvreArtworkDoc),
-  }));
-  rows.sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  const rows = snap.docs.map((d) => serializeArtwork(d.id, d.data() as OeuvreArtworkDoc));
+  rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return rows;
 }
 
@@ -169,7 +265,7 @@ export async function getMyOeuvreArtwork(
   if (!snap.exists) return null;
   const doc = snap.data() as OeuvreArtworkDoc;
   if (doc.ownerId !== ownerId) return null;
-  return { id: artworkId, ...doc };
+  return serializeArtwork(artworkId, doc);
 }
 
 /** Patch an artwork's metadata. Refused once the NFC tag is linked —
@@ -415,19 +511,7 @@ export async function readOeuvrePassport(
   const doc = snap.data() as OeuvrePassportDoc;
   const artSnap = await db.collection(Collections.oeuvreArtworks).doc(doc.artworkId).get();
   const art = artSnap.data() as OeuvreArtworkDoc | undefined;
-  return {
-    passportId,
-    ...doc,
-    artwork: art
-      ? {
-          title: art.title,
-          artForm: art.artForm,
-          medium: art.medium,
-          dimensions: art.dimensions,
-          photoPaths: art.photoPaths,
-        }
-      : null,
-  };
+  return serializePassport(passportId, doc, art);
 }
 
 // --- Transfers ----------------------------------------------------------
@@ -516,12 +600,12 @@ export async function listMyOeuvreTransfers(
     const t = d.data() as OeuvreTransferDoc;
     const artSnap = await db.collection(Collections.oeuvreArtworks).doc(t.artworkId).get();
     const art = artSnap.data() as OeuvreArtworkDoc | undefined;
-    return { id: d.id, ...t, artworkTitle: art?.title ?? "(artwork removed)" };
+    return serializeTransfer(d.id, t, art?.title ?? "(artwork removed)");
   };
   for (const d of outgoing.docs) combined.set(d.id, await resolve(d));
   for (const d of incoming.docs) if (!combined.has(d.id)) combined.set(d.id, await resolve(d));
   const rows = [...combined.values()];
-  rows.sort((a, b) => b.initiatedAt.toMillis() - a.initiatedAt.toMillis());
+  rows.sort((a, b) => b.initiatedAt.localeCompare(a.initiatedAt));
   return rows;
 }
 

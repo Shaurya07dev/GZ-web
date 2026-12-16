@@ -8,13 +8,6 @@ import { SiteHeader } from "../../../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
 import { oeuvreService } from "@/lib/oeuvre-service";
 
-// WebNFC is Android Chrome / Edge only. iOS Safari and desktop browsers
-// don't expose NDEFReader. On those devices, the aggregator / collector
-// has to use the mobile app's NFC flow (Phase 4). Here we gate on the
-// capability and surface a clear message otherwise.
-//
-// Reference: https://developer.mozilla.org/en-US/docs/Web/API/Web_NFC_API
-
 type NdefReaderWindow = Window & {
   NDEFReader?: new () => {
     scan: () => Promise<void>;
@@ -80,51 +73,62 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 36 }}>
-        <p className="muted" style={{ marginTop: 0, marginBottom: 8, fontSize: 13 }}>
-          <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`}>← Back to piece</Link>
-        </p>
-        <h1 className="oeuvre-wordmark">Link NFC tag</h1>
-        {artwork.data && (
-          <p className="muted" style={{ margin: "0 0 28px" }}>
-            Pairing a tag with <strong style={{ color: "var(--fg)" }}>{artwork.data.title}</strong>
-          </p>
-        )}
+      <main className="container-narrow">
+        <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="back-link">
+          ← Back to piece
+        </Link>
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Link an NFC tag</p>
+          <h1 className="wordmark">Pair the chip</h1>
+          {artwork.data && (
+            <p className="muted" style={{ marginTop: 6 }}>
+              Pairing with <strong style={{ color: "var(--fg)" }}>{artwork.data.title}</strong>
+            </p>
+          )}
+        </div>
 
         <div className="card">
           {supported === null ? (
             <p className="muted">Checking NFC support…</p>
           ) : supported === false ? (
             <>
-              <p style={{ margin: 0 }}>
-                This browser can&rsquo;t read NFC tags.
+              <h3 style={{ marginTop: 0 }}>This browser can&rsquo;t read NFC tags</h3>
+              <p className="muted">
+                NFC pairing needs Android Chrome or Edge. On iPhone or
+                desktop, open this page in the GalleryZone mobile app — the
+                flow is the same, just in native code.
               </p>
-              <p className="muted" style={{ fontSize: 14, marginTop: 10 }}>
-                NFC pairing needs Android Chrome or Edge. On iPhone or desktop,
-                use the GalleryZone mobile app instead — it has the same flow.
-              </p>
-              <div className="spacer-16" />
-              <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="btn">
+              <div className="sp-16" />
+              <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="btn btn-block">
                 Back to piece
               </Link>
             </>
           ) : (
             <>
-              <p className="muted" style={{ fontSize: 14, marginTop: 0 }}>
-                1. Hold your NTAG 215 chip against the back of this phone.<br />
-                2. The browser will ask for permission the first time.<br />
-                3. The piece is locked to this tag the moment you tap Lock.
-              </p>
-              <div className="spacer-16" />
+              <ol
+                style={{
+                  margin: 0,
+                  paddingLeft: "var(--sp-5)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "var(--sp-2)",
+                  color: "var(--fg-dim)",
+                  fontSize: "0.92rem",
+                }}
+              >
+                <li>Hold your NTAG 215 chip against the back of this phone.</li>
+                <li>The browser will ask for NFC permission the first time.</li>
+                <li>Once the tag writes, the piece becomes locked to that specific chip.</li>
+              </ol>
+              <div className="sp-24" />
               <button
-                className="btn btn-primary"
+                className="btn btn-primary btn-block btn-lg"
                 onClick={scanAndLink}
                 disabled={link.isPending}
-                style={{ width: "100%" }}
               >
                 {link.isPending ? "Linking…" : "Start NFC scan"}
               </button>
-              {status && <p className="muted" style={{ fontSize: 13, marginTop: 10 }}>{status}</p>}
+              {status && <p className="muted" style={{ fontSize: "0.88rem", marginTop: "var(--sp-3)" }}>{status}</p>}
               {error && <p className="error">{error}</p>}
             </>
           )}

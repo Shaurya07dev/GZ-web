@@ -55,7 +55,7 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
     return (
       <>
         <SiteHeader />
-        <main className="container-narrow" style={{ paddingTop: 36 }}>
+        <main className="container-narrow">
           <p className="muted">Loading…</p>
         </main>
       </>
@@ -66,11 +66,12 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
     return (
       <>
         <SiteHeader />
-        <main className="container-narrow" style={{ paddingTop: 36 }}>
-          <p>This transfer isn&rsquo;t on your account.</p>
-          <Link href="/oeuvre" className="btn">
-            Back to collection
-          </Link>
+        <main className="container-narrow">
+          <div className="empty">
+            <h3 className="wordmark">Transfer not found</h3>
+            <p>This transfer isn&rsquo;t on your account, or the link is stale.</p>
+            <Link href="/oeuvre" className="btn btn-primary">Back to collection</Link>
+          </div>
         </main>
       </>
     );
@@ -82,58 +83,46 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 36 }}>
-        <p className="muted" style={{ marginTop: 0, marginBottom: 8, fontSize: 13 }}>
-          <Link href="/oeuvre">← Back to collection</Link>
-        </p>
-        <h1 className="oeuvre-wordmark">Transfer</h1>
-        <p className="muted" style={{ margin: "0 0 28px" }}>
-          {transfer.artworkTitle}
-        </p>
+      <main className="container-narrow">
+        <Link href="/oeuvre" className="back-link">← Back to collection</Link>
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Transfer</p>
+          <h1 className="wordmark">{transfer.artworkTitle}</h1>
+        </div>
 
         <div className="card">
           <StatusBadge status={status} />
-          <div className="spacer-16" />
-          <dl style={{ margin: 0, display: "grid", gap: 10 }}>
-            <Row label="Status" value={capitalize(status)} />
-            <Row label="Initiated" value={formatDate(transfer.initiatedAt)} />
-            {status === "pending" && (
-              <Row label="Expires" value={formatDate(transfer.expiresAt)} />
-            )}
-            {transfer.decidedAt && (
-              <Row label="Decided" value={formatDate(transfer.decidedAt)} />
-            )}
-            {transfer.reason && (
-              <Row label="Reason" value={transfer.reason} />
-            )}
-            {transfer.toContact.email && (
-              <Row label="Recipient" value={transfer.toContact.email} />
-            )}
-            {transfer.toContact.phone && !transfer.toContact.email && (
+
+          <dl style={{ margin: "var(--sp-4) 0 0", display: "grid", gap: "var(--sp-3)" }}>
+            <Row label="Initiated" value={formatDateTime(transfer.initiatedAt)} />
+            {status === "pending" && <Row label="Expires" value={formatDateTime(transfer.expiresAt)} />}
+            {transfer.decidedAt && <Row label="Decided" value={formatDateTime(transfer.decidedAt)} />}
+            {transfer.reason && <Row label="Reason" value={transfer.reason} />}
+            {transfer.toContact.email && <Row label="Recipient" value={transfer.toContact.email} />}
+            {!transfer.toContact.email && transfer.toContact.phone && (
               <Row label="Recipient" value={transfer.toContact.phone} />
             )}
           </dl>
 
           {status === "pending" && isIncoming && (
             <>
-              <div className="spacer-24" />
+              <div className="rule" />
               {showReject ? (
                 <>
-                  <label className="label" htmlFor="reason">
-                    Reject reason
-                  </label>
-                  <textarea
-                    id="reason"
-                    className="input"
-                    rows={3}
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    placeholder="Shown to the sender."
-                    required
-                    minLength={3}
-                  />
-                  <div className="spacer-16" />
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div className="field">
+                    <label className="label" htmlFor="reason">Why are you rejecting?</label>
+                    <textarea
+                      id="reason"
+                      className="textarea"
+                      rows={3}
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="Shown to the sender."
+                      required
+                      minLength={3}
+                    />
+                  </div>
+                  <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <button
                       className="btn"
                       onClick={() => setShowReject(false)}
@@ -143,8 +132,8 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
                       Back
                     </button>
                     <button
-                      className="btn"
-                      style={{ flex: 1, color: "var(--destructive)", borderColor: "var(--destructive)" }}
+                      className="btn btn-destructive"
+                      style={{ flex: 1 }}
                       disabled={reject.isPending || rejectReason.trim().length < 3}
                       onClick={() => reject.mutate()}
                     >
@@ -153,7 +142,7 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
                   </div>
                 </>
               ) : (
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <button
                     className="btn"
                     style={{ flex: 1 }}
@@ -184,14 +173,13 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
 
           {status === "pending" && !isIncoming && (
             <>
-              <div className="spacer-24" />
+              <div className="rule" />
               <button
-                className="btn"
+                className="btn btn-destructive btn-block"
                 onClick={() => cancel.mutate()}
                 disabled={cancel.isPending}
-                style={{ color: "var(--destructive)", borderColor: "var(--destructive)" }}
               >
-                {cancel.isPending ? "Cancelling…" : "Cancel transfer"}
+                {cancel.isPending ? "Cancelling…" : "Cancel this transfer"}
               </button>
             </>
           )}
@@ -202,45 +190,26 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
 }
 
 function StatusBadge({ status }: { status: string }) {
-  const color =
+  const className =
     status === "accepted"
-      ? "var(--success)"
+      ? "badge badge-success"
       : status === "pending"
-      ? "var(--gold-bright)"
-      : status === "rejected" || status === "expired" || status === "cancelled"
-      ? "var(--destructive)"
-      : "var(--muted)";
-  return (
-    <span
-      style={{
-        display: "inline-block",
-        padding: "4px 10px",
-        borderRadius: 999,
-        border: `1px solid ${color}`,
-        color,
-        fontSize: 11,
-        letterSpacing: "0.1em",
-        textTransform: "uppercase",
-      }}
-    >
-      {status}
-    </span>
-  );
+      ? "badge badge-gold"
+      : "badge badge-destructive";
+  return <span className={className}>{status}</span>;
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-      <dt className="muted" style={{ fontSize: 13 }}>{label}</dt>
-      <dd style={{ margin: 0, fontSize: 13, textAlign: "right" }}>{value}</dd>
+      <dt className="muted text-sm">{label}</dt>
+      <dd style={{ margin: 0, fontSize: "0.88rem", textAlign: "right" }}>{value}</dd>
     </div>
   );
 }
 
-function capitalize(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }

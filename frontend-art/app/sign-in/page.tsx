@@ -16,7 +16,6 @@ export default function SignInPage() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Already signed in? Skip the form and send them straight to the dashboard.
   useEffect(() => {
     if (!loading && user) router.replace("/oeuvre");
   }, [user, loading, router]);
@@ -49,19 +48,17 @@ export default function SignInPage() {
   return (
     <>
       <SiteHeader />
-      <main className="container-narrow" style={{ paddingTop: 48 }}>
-        <h1 className="oeuvre-wordmark">Sign in</h1>
-        <p className="muted" style={{ margin: "0 0 32px" }}>
-          Welcome back. Use your galleryzone.in account or your Oeuvre email.
-        </p>
+      <main className="container-narrow">
+        <div style={{ marginBottom: "var(--sp-6)" }}>
+          <p className="eyebrow" style={{ marginBottom: 8 }}>Welcome back</p>
+          <h1 className="wordmark">Sign in</h1>
+          <p className="muted" style={{ marginTop: 6 }}>
+            Your GalleryZone account works here too.
+          </p>
+        </div>
 
         <div className="card">
-          <button
-            className="btn"
-            onClick={google}
-            disabled={pending}
-            style={{ width: "100%" }}
-          >
+          <button className="btn btn-block" onClick={google} disabled={pending}>
             Continue with Google
           </button>
 
@@ -70,9 +67,11 @@ export default function SignInPage() {
               display: "flex",
               alignItems: "center",
               gap: 12,
-              margin: "20px 0",
+              margin: "var(--sp-5) 0",
               color: "var(--muted)",
-              fontSize: 12,
+              fontSize: "0.78rem",
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
             }}
           >
             <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
@@ -81,41 +80,42 @@ export default function SignInPage() {
           </div>
 
           <form onSubmit={submit}>
-            <label className="label" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              className="input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={pending}
-            />
-            <div className="spacer-16" />
-            <label className="label" htmlFor="password">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              minLength={8}
-              className="input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={pending}
-            />
+            <div className="field">
+              <label className="label" htmlFor="email">Email</label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                className="input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={pending}
+              />
+            </div>
+
+            <div className="field">
+              <label className="label" htmlFor="password">Password</label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                minLength={8}
+                className="input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={pending}
+              />
+            </div>
+
             {error && <p className="error">{error}</p>}
-            <div className="spacer-24" />
+
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-primary btn-block"
               disabled={pending}
-              style={{ width: "100%" }}
+              style={{ marginTop: "var(--sp-4)" }}
             >
               {pending ? "Signing in…" : "Sign in"}
             </button>
@@ -126,8 +126,9 @@ export default function SignInPage() {
           style={{
             display: "flex",
             justifyContent: "space-between",
-            marginTop: 20,
-            fontSize: 14,
+            alignItems: "center",
+            marginTop: "var(--sp-5)",
+            fontSize: "0.9rem",
           }}
         >
           <Link href="/forgot-password">Forgot password?</Link>
