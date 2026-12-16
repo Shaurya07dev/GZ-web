@@ -1,62 +1,189 @@
-// Oeuvre (self-custody collector platform, galleryzone.art) — Phase 1
-// foundation. See docs/OEUVRE_PLAN.md for the full product spec.
-//
-// This file owns the minimum surface needed to flip a marketplace
-// account into also-oeuvre: appending "oeuvre" to the user's roles
-// array. Phase 2 lands the artworks / transfers / NFC / COA endpoints
-// here too, under the same /v2/oeuvre/* tree.
+// Oeuvre (self-custody collector platform, galleryzone.art) — Phase 2.
+// See docs/OEUVRE_PLAN.md for the product spec; phase-1 foundation
+// (role enum, doc shapes, enable endpoint) is in c994d83.
 //
 // Routes:
-//   POST /v2/oeuvre/enable  — any signed-in — add "oeuvre" to roles[]
+//   POST   /v2/oeuvre/enable                               any signed-in — add oeuvre to roles[]
+//   GET    /v2/oeuvre/me                                   oeuvre — profile + quick stats
+//   GET    /v2/oeuvre/artworks                             oeuvre — my collection
+//   POST   /v2/oeuvre/artworks                             oeuvre — create artwork
+//   GET    /v2/oeuvre/artworks/:id                         oeuvre (owner) — detail
+//   PATCH  /v2/oeuvre/artworks/:id                         oeuvre (owner) — edit (refused once NFC linked)
+//   DELETE /v2/oeuvre/artworks/:id                         oeuvre (owner) — only when NFC unlinked
+//   POST   /v2/oeuvre/artworks/:id/photos/upload-url       oeuvre (owner) — presigned PUT
+//   POST   /v2/oeuvre/artworks/:id/photos/confirm          oeuvre (owner) — append path after PUT
+//   POST   /v2/oeuvre/artworks/:id/nfc/link                oeuvre (owner) — write tag UID
+//   POST   /v2/oeuvre/artworks/:id/nfc/lock                oeuvre (owner) — final lock
+//   POST   /v2/oeuvre/transfers                            oeuvre (owner) — initiate
+//   GET    /v2/oeuvre/transfers                            oeuvre — mine (both directions)
+//   POST   /v2/oeuvre/transfers/:id/accept                 oeuvre (recipient) — accept
+//   POST   /v2/oeuvre/transfers/:id/reject                 oeuvre (recipient) — reject
+//   POST   /v2/oeuvre/transfers/:id/cancel                 oeuvre (sender) — cancel
+//   GET    /v1/verify/oeuvre/:passportId                   public — the scan-to-view passport
 
-import { Controller, HttpCode, Inject, Post, Req } from "@nestjs/common";
-import { Collections, type Db, type UserDoc, type UserRole } from "@galleryzone/db";
-import { Roles } from "./auth/roles.decorator.ts";
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, Logger, NotFoundException, Param, Patch, Post, Req } from "@nestjs/common";
+import { z } from "zod";
+import {
+  Collections,
+  OeuvreError,
+  acceptOeuvreTransfer,
+  appendOeuvrePhoto,
+  cancelOeuvreTransfer,
+  createOeuvreArtwork,
+  deleteOeuvreArtwork,
+  getMyOeuvreArtwork,
+  initiateOeuvreTransfer,
+  linkOeuvreNfc,
+  listMyOeuvreArtworks,
+  listMyOeuvreTransfers,
+  lockOeuvreNfc,
+  oeuvreArtFormValues,
+  readOeuvrePassport,
+  rejectOeuvreTransfer,
+  updateOeuvreArtwork,
+  type Db,
+  type UserDoc,
+  type UserRole,
+} from "@galleryzone/db";
+import { Public, Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
+import { Storage } from "./storage.ts";
+import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
-@Controller("v2/oeuvre")
+// --- Schemas ------------------------------------------------------------
+
+const createArtworkSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160),
+    description: z.string().trim().max(2000).default(""),
+    artForm: z.enum(oeuvreArtFormValues),
+    medium: z.string().trim().max(160).default(""),
+    dimensions: z.string().trim().max(120).default(""),
+    weightKg: z.number().positive().max(500).nullable().optional(),
+  })
+  .strict();
+type CreateArtworkBody = z.infer<typeof createArtworkSchema>;
+
+const updateArtworkSchema = z
+  .object({
+    title: z.string().trim().min(1).max(160).optional(),
+    description: z.string().trim().max(2000).optional(),
+    artForm: z.enum(oeuvreArtFormValues).optional(),
+    medium: z.string().trim().max(160).optional(),
+    dimensions: z.string().trim().max(120).optional(),
+    weightKg: z.number().positive().max(500).nullable().optional(),
+  })
+  .strict();
+type UpdateArtworkBody = z.infer<typeof updateArtworkSchema>;
+
+const uploadUrlSchema = z
+  .object({
+    contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+    contentLength: z.number().int().positive().max(10 * 1024 * 1024),
+  })
+  .strict();
+type UploadUrlBody = z.infer<typeof uploadUrlSchema>;
+
+const confirmPhotoSchema = z
+  .object({
+    key: z.string().min(1).max(300).regex(/^oeuvre\/[^/]+\/[^/]+\.(jpg|jpeg|png|webp)$/),
+  })
+  .strict();
+type ConfirmPhotoBody = z.infer<typeof confirmPhotoSchema>;
+
+const nfcLinkSchema = z.object({ tagUid: z.string().trim().min(8).max(64) }).strict();
+type NfcLinkBody = z.infer<typeof nfcLinkSchema>;
+
+const transferInitiateSchema = z
+  .object({
+    artworkId: z.string().min(1),
+    toEmail: z.string().trim().email().nullable().optional(),
+    toPhone: z.string().trim().regex(/^\+?[0-9]{10,15}$/).nullable().optional(),
+  })
+  .strict()
+  .refine((v) => !!v.toEmail || !!v.toPhone, {
+    message: "Provide the recipient's email or phone",
+    path: ["toEmail"],
+  });
+type TransferInitiateBody = z.infer<typeof transferInitiateSchema>;
+
+const transferRejectSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
+type TransferRejectBody = z.infer<typeof transferRejectSchema>;
+
+// --- Helpers ------------------------------------------------------------
+
+/** Confirms this user has oeuvre in their role list (primary role OR
+ *  roles[] after /v2/oeuvre/enable). Uses the raw users doc because
+ *  RolesGuard trusts `role` alone and can't see the roles[] array. */
+async function requireOeuvreRole(db: Db, uid: string): Promise<UserDoc> {
+  const snap = await db.collection(Collections.users).doc(uid).get();
+  if (!snap.exists) {
+    throw new BadRequestException({ type: "about:blank", title: "User profile missing", status: 400, code: "no_profile" });
+  }
+  const user = snap.data() as UserDoc;
+  const roles = user.roles ?? [user.role];
+  if (!roles.includes("oeuvre")) {
+    throw new BadRequestException({
+      type: "about:blank",
+      title: "You need to enable Oeuvre on this account first",
+      status: 400,
+      code: "oeuvre_not_enabled",
+    });
+  }
+  return user;
+}
+
+function rethrow(error: unknown): never {
+  if (error instanceof OeuvreError) {
+    if (error.message.startsWith("No ")) {
+      throw new NotFoundException({ type: "about:blank", title: error.message, status: 404, code: "not_found" });
+    }
+    throw new ConflictException({ type: "about:blank", title: error.message, status: 409, code: "oeuvre_conflict" });
+  }
+  throw error;
+}
+
+/** GCS key under a per-user folder. Random suffix so each PUT lands
+ *  in its own spot. Audit-friendly: a KYC-style private object. */
+function photoKey(userId: string, contentType: string): string {
+  const ext = contentType === "image/jpeg" ? "jpg" : contentType === "image/png" ? "png" : "webp";
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(12)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `oeuvre/${userId}/${nonce}.${ext}`;
+}
+
+// --- Controller ---------------------------------------------------------
+
+@Controller()
 export class OeuvreController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  private readonly logger = new Logger(OeuvreController.name);
 
-  // Opt an existing account into Oeuvre self-custody. Idempotent: calling
-  // twice is a no-op on the second call. The user keeps their primary
-  // role (customer/artist/aggregator); "oeuvre" is appended to the
-  // optional `roles[]` array which drives the mode-switcher in the app
-  // header on multi-role accounts. A fresh signup on galleryzone.art
-  // (handled by auth/register, not here) creates the user with primary
-  // role = "oeuvre" and doesn't go through this endpoint.
-  //
-  // Any authenticated role may call this — we don't let unauthenticated
-  // users opt in because the user needs an account first, and we don't
-  // gate it on primary role because every existing role is a valid
-  // candidate for also doing self-custody.
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly storage: Storage,
+  ) {}
+
+  // --- Opt-in ----------------------------------------------------------
+
   @Roles("customer", "artist", "aggregator")
   @HttpCode(200)
-  @Post("enable")
+  @Post("v2/oeuvre/enable")
   async enable(@Req() req: AuthenticatedRequest): Promise<{ roles: UserRole[]; alreadyEnabled: boolean }> {
     const ref = this.db.collection(Collections.users).doc(req.authUser.uid);
     return this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const user = snap.data() as UserDoc | undefined;
-      if (!user) {
-        // Callers should always come through after RolesGuard has loaded
-        // the user doc, so this is a genuinely unexpected state — throw
-        // the raw conflict so the error surfaces rather than silently
-        // writing a partial doc.
-        throw new Error(`enable: user ${req.authUser.uid} has no Firestore profile`);
-      }
+      if (!user) throw new Error(`enable: user ${req.authUser.uid} has no Firestore profile`);
       const existing = user.roles ?? [user.role];
       if (existing.includes("oeuvre")) {
         return { roles: existing, alreadyEnabled: true };
       }
       const roles: UserRole[] = [...existing, "oeuvre"];
       tx.update(ref, { roles });
-      // Audit log the opt-in so admin can see adoption + reverse it if
-      // the user asks. Written in the same transaction so an aborted
-      // write never leaves a dangling audit row.
       tx.create(this.db.collection(Collections.auditLog).doc(), {
-        adminId: req.authUser.uid, // self-serve action; the user IS the actor
+        adminId: req.authUser.uid,
         action: "oeuvre.enabled",
         entityType: "user",
         entityId: req.authUser.uid,
@@ -66,5 +193,271 @@ export class OeuvreController {
       });
       return { roles, alreadyEnabled: false };
     });
+  }
+
+  // --- Profile / dashboard --------------------------------------------
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Get("v2/oeuvre/me")
+  async me(@Req() req: AuthenticatedRequest): Promise<{
+    uid: string;
+    displayName: string;
+    email: string;
+    roles: UserRole[];
+    stats: { artworkCount: number; pendingTransfers: number };
+  }> {
+    const user = await requireOeuvreRole(this.db, req.authUser.uid);
+    const [artworks, transfers] = await Promise.all([
+      listMyOeuvreArtworks(this.db, req.authUser.uid),
+      listMyOeuvreTransfers(this.db, req.authUser.uid),
+    ]);
+    return {
+      uid: req.authUser.uid,
+      displayName: user.name,
+      email: user.email,
+      roles: user.roles ?? [user.role],
+      stats: {
+        artworkCount: artworks.length,
+        pendingTransfers: transfers.filter((t) => t.status === "pending").length,
+      },
+    };
+  }
+
+  // --- Artworks CRUD --------------------------------------------------
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Get("v2/oeuvre/artworks")
+  async listArtworks(@Req() req: AuthenticatedRequest) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    return { artworks: await listMyOeuvreArtworks(this.db, req.authUser.uid) };
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @HttpCode(201)
+  @Post("v2/oeuvre/artworks")
+  async createArtwork(
+    @Req() req: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(createArtworkSchema)) body: CreateArtworkBody,
+  ): Promise<{ artworkId: string; passportId: string }> {
+    // NOTE on pricing — per product decision 16 Dec 2026, artwork
+    // registration carries a fee (₹100 + 18% GST India / $5 RoW). The
+    // payment flow lives in payments.controller.ts as a separate
+    // Razorpay intent + verify pair, keyed on the passportId stamped
+    // here. For Phase 2 the fee enforcement will be added in a
+    // follow-up commit once the frontend is ready to collect it;
+    // for now creation is free so the end-to-end flow is testable.
+    const user = await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      return await createOeuvreArtwork(this.db, {
+        ownerId: req.authUser.uid,
+        ownerDisplayName: user.name,
+        title: body.title,
+        description: body.description,
+        artForm: body.artForm,
+        medium: body.medium,
+        dimensions: body.dimensions,
+        weightKg: body.weightKg ?? null,
+      });
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Get("v2/oeuvre/artworks/:id")
+  async getArtwork(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const artwork = await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
+    if (!artwork) {
+      throw new NotFoundException({ type: "about:blank", title: `No artwork ${id}`, status: 404, code: "not_found" });
+    }
+    return artwork;
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Patch("v2/oeuvre/artworks/:id")
+  async updateArtwork(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(updateArtworkSchema)) body: UpdateArtworkBody,
+  ) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await updateOeuvreArtwork(this.db, id, req.authUser.uid, body);
+      return await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @HttpCode(204)
+  @Delete("v2/oeuvre/artworks/:id")
+  async deleteArtwork(@Req() req: AuthenticatedRequest, @Param("id") id: string): Promise<void> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await deleteOeuvreArtwork(this.db, id, req.authUser.uid);
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  // --- Photos ---------------------------------------------------------
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Post("v2/oeuvre/artworks/:id/photos/upload-url")
+  async photoUploadUrl(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(uploadUrlSchema)) body: UploadUrlBody,
+  ): Promise<{ key: string; uploadUrl: string; expiresInSeconds: number; method: "PUT"; headers: Record<string, string> }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const artwork = await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
+    if (!artwork) throw new NotFoundException({ type: "about:blank", title: `No artwork ${id}`, status: 404, code: "not_found" });
+    const key = photoKey(req.authUser.uid, body.contentType);
+    const uploadUrl = await this.storage.presignUpload(key, body.contentType, body.contentLength);
+    return {
+      key,
+      uploadUrl,
+      expiresInSeconds: 600,
+      method: "PUT",
+      headers: { "Content-Type": body.contentType },
+    };
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Post("v2/oeuvre/artworks/:id/photos/confirm")
+  async confirmPhoto(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(confirmPhotoSchema)) body: ConfirmPhotoBody,
+  ) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    // Key starts with `oeuvre/{userId}/...` — refuse keys outside
+    // this user's own folder to stop a crafted body claiming someone
+    // else's photo.
+    if (!body.key.startsWith(`oeuvre/${req.authUser.uid}/`)) {
+      throw new BadRequestException({ type: "about:blank", title: "Key doesn't belong to this user", status: 400, code: "invalid_key" });
+    }
+    try {
+      await appendOeuvrePhoto(this.db, id, req.authUser.uid, body.key);
+      return await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  // --- NFC ------------------------------------------------------------
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Post("v2/oeuvre/artworks/:id/nfc/link")
+  async linkNfc(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(nfcLinkSchema)) body: NfcLinkBody,
+  ) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await linkOeuvreNfc(this.db, id, req.authUser.uid, body.tagUid);
+      return await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Post("v2/oeuvre/artworks/:id/nfc/lock")
+  async lockNfc(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await lockOeuvreNfc(this.db, id, req.authUser.uid);
+      return await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  // --- Transfers ------------------------------------------------------
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Get("v2/oeuvre/transfers")
+  async listTransfers(@Req() req: AuthenticatedRequest) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    return { transfers: await listMyOeuvreTransfers(this.db, req.authUser.uid) };
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @HttpCode(201)
+  @Post("v2/oeuvre/transfers")
+  async initiateTransfer(
+    @Req() req: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(transferInitiateSchema)) body: TransferInitiateBody,
+  ) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      return await initiateOeuvreTransfer(this.db, {
+        artworkId: body.artworkId,
+        fromUserId: req.authUser.uid,
+        toEmail: body.toEmail ?? null,
+        toPhone: body.toPhone ?? null,
+      });
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @HttpCode(200)
+  @Post("v2/oeuvre/transfers/:id/accept")
+  async acceptTransfer(@Req() req: AuthenticatedRequest, @Param("id") id: string): Promise<{ ok: true }> {
+    const user = await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await acceptOeuvreTransfer(this.db, id, req.authUser.uid, user.name);
+      return { ok: true };
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @HttpCode(200)
+  @Post("v2/oeuvre/transfers/:id/reject")
+  async rejectTransfer(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(transferRejectSchema)) body: TransferRejectBody,
+  ): Promise<{ ok: true }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await rejectOeuvreTransfer(this.db, id, req.authUser.uid, body.reason);
+      return { ok: true };
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @HttpCode(200)
+  @Post("v2/oeuvre/transfers/:id/cancel")
+  async cancelTransfer(@Req() req: AuthenticatedRequest, @Param("id") id: string): Promise<{ ok: true }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await cancelOeuvreTransfer(this.db, id, req.authUser.uid);
+      return { ok: true };
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  // --- Public passport (NFC/QR scan target) ---------------------------
+
+  @Public()
+  @Get("v1/verify/oeuvre/:passportId")
+  async publicPassport(@Param("passportId") passportId: string) {
+    const passport = await readOeuvrePassport(this.db, passportId);
+    if (!passport) {
+      throw new NotFoundException({ type: "about:blank", title: "Passport not found", status: 404, code: "not_found" });
+    }
+    return passport;
   }
 }

@@ -1,0 +1,669 @@
+// Oeuvre (self-custody collector platform, galleryzone.art) — DB layer.
+// See docs/OEUVRE_PLAN.md for the product spec and apps/api/src/
+// oeuvre.controller.ts for the HTTP surface.
+//
+// Shapes live in collections.ts (OeuvreArtworkDoc, OeuvrePassportDoc,
+// OeuvreNfcDoc, OeuvreTransferDoc). This file wraps the common reads
+// and writes the controller needs.
+
+import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore";
+import {
+  Collections,
+  oeuvreArtFormValues,
+  oeuvreTransferStatusValues,
+  type OeuvreArtForm,
+  type OeuvreArtworkDoc,
+  type OeuvreNfcDoc,
+  type OeuvrePassportDoc,
+  type OeuvreTransferDoc,
+  type OeuvreTransferStatus,
+  type UserDoc,
+} from "./collections.ts";
+import { DbError } from "./errors.ts";
+
+export class OeuvreError extends DbError {}
+
+export const TRANSFER_EXPIRY_DAYS = 30;
+
+export interface OeuvreArtworkView extends OeuvreArtworkDoc {
+  id: string;
+}
+
+export interface OeuvreTransferView extends OeuvreTransferDoc {
+  id: string;
+  /** Resolved current title of the artwork — denormalised at read
+   *  time (not stored on the transfer doc) so a title change later
+   *  doesn't need a transfer rewrite. */
+  artworkTitle: string;
+}
+
+export interface OeuvrePassportView extends OeuvrePassportDoc {
+  passportId: string;
+  /** The artwork, when still active (not deleted). Null if the owner
+   *  deleted the piece — the passport then reads as "retired". */
+  artwork: Pick<OeuvreArtworkDoc, "title" | "artForm" | "medium" | "dimensions" | "photoPaths"> | null;
+}
+
+/** Input for createArtwork. All provenance / COA fields are derived
+ *  server-side; the caller supplies only what the user typed. */
+export interface CreateOeuvreArtworkInput {
+  ownerId: string;
+  ownerDisplayName: string;
+  title: string;
+  description: string;
+  artForm: OeuvreArtForm;
+  medium: string;
+  dimensions: string;
+  weightKg?: number | null;
+}
+
+/**
+ * Create an artwork + its matching public passport in one transaction.
+ * The passport id is stamped on both docs; neither can exist without
+ * the other, and NFC/QR scans resolve by passport id.
+ *
+ * Fails cleanly on validation errors — the controller surfaces the
+ * message. Server-side normalisation here matches the controller's
+ * zod schema; both exist as belt-and-braces (a direct DB call would
+ * bypass the controller).
+ */
+export async function createOeuvreArtwork(
+  db: Firestore,
+  input: CreateOeuvreArtworkInput,
+): Promise<{ artworkId: string; passportId: string }> {
+  if (!input.title.trim()) throw new OeuvreError("Title is required");
+  if (!input.ownerId) throw new OeuvreError("ownerId is required");
+  if (!(oeuvreArtFormValues as readonly string[]).includes(input.artForm)) {
+    throw new OeuvreError(`Invalid artForm "${input.artForm}"`);
+  }
+
+  const artworkRef = db.collection(Collections.oeuvreArtworks).doc();
+  const passportRef = db.collection(Collections.oeuvrePassports).doc();
+  const nfcRef = db.collection(Collections.oeuvreNfc).doc(artworkRef.id);
+
+  await db.runTransaction(async (tx) => {
+    const now = Timestamp.now();
+    const artworkDoc: OeuvreArtworkDoc = {
+      ownerId: input.ownerId,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      artForm: input.artForm,
+      medium: input.medium.trim(),
+      dimensions: input.dimensions.trim(),
+      weightKg: input.weightKg ?? null,
+      photoPaths: [],
+      passportId: passportRef.id,
+      hasNfc: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const passportDoc: OeuvrePassportDoc = {
+      artworkId: artworkRef.id,
+      currentOwnerId: input.ownerId,
+      currentOwnerDisplayName: input.ownerDisplayName,
+      chain: [
+        {
+          userId: input.ownerId,
+          displayName: input.ownerDisplayName,
+          sinceAt: now,
+          untilAt: null,
+        },
+      ],
+    };
+    const nfcDoc: OeuvreNfcDoc = {
+      tagUid: null,
+      linkedAt: null,
+      lockedAt: null,
+      reminder48hAt: null,
+      reminder5dAt: null,
+      reminder7dAt: null,
+    };
+    tx.create(artworkRef, artworkDoc);
+    tx.create(passportRef, passportDoc);
+    tx.create(nfcRef, nfcDoc);
+  });
+
+  return { artworkId: artworkRef.id, passportId: passportRef.id };
+}
+
+/** Does the current caller own this artwork? Used by every mutation
+ *  endpoint before it writes. */
+export async function assertOwnsOeuvreArtwork(
+  db: Firestore,
+  artworkId: string,
+  userId: string,
+): Promise<OeuvreArtworkView> {
+  const snap = await db.collection(Collections.oeuvreArtworks).doc(artworkId).get();
+  if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+  const doc = snap.data() as OeuvreArtworkDoc;
+  if (doc.ownerId !== userId) {
+    throw new OeuvreError("This artwork isn't yours");
+  }
+  return { id: artworkId, ...doc };
+}
+
+/** Owner's own collection — just their own pieces, newest first. */
+export async function listMyOeuvreArtworks(
+  db: Firestore,
+  ownerId: string,
+): Promise<OeuvreArtworkView[]> {
+  const snap = await db
+    .collection(Collections.oeuvreArtworks)
+    .where("ownerId", "==", ownerId)
+    .get();
+  const rows: OeuvreArtworkView[] = snap.docs.map((d) => ({
+    id: d.id,
+    ...(d.data() as OeuvreArtworkDoc),
+  }));
+  rows.sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  return rows;
+}
+
+/** Get one artwork — owner-only read for the detail page. */
+export async function getMyOeuvreArtwork(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+): Promise<OeuvreArtworkView | null> {
+  const snap = await db.collection(Collections.oeuvreArtworks).doc(artworkId).get();
+  if (!snap.exists) return null;
+  const doc = snap.data() as OeuvreArtworkDoc;
+  if (doc.ownerId !== ownerId) return null;
+  return { id: artworkId, ...doc };
+}
+
+/** Patch an artwork's metadata. Refused once the NFC tag is linked —
+ *  the chain-of-custody promise depends on title/medium/dimensions
+ *  not drifting after the physical tag is attached. */
+export interface UpdateOeuvreArtworkPatch {
+  title?: string | undefined;
+  description?: string | undefined;
+  artForm?: OeuvreArtForm | undefined;
+  medium?: string | undefined;
+  dimensions?: string | undefined;
+  weightKg?: number | null | undefined;
+}
+export async function updateOeuvreArtwork(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+  patch: UpdateOeuvreArtworkPatch,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if (doc.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    if (doc.hasNfc) {
+      throw new OeuvreError(
+        "This artwork's NFC tag is already linked — metadata is locked. Admin can unlink the tag to re-open edits.",
+      );
+    }
+    const normalised: Partial<OeuvreArtworkDoc> = {};
+    if (patch.title !== undefined) normalised.title = patch.title.trim();
+    if (patch.description !== undefined) normalised.description = patch.description.trim();
+    if (patch.artForm !== undefined) {
+      if (!(oeuvreArtFormValues as readonly string[]).includes(patch.artForm)) {
+        throw new OeuvreError(`Invalid artForm "${patch.artForm}"`);
+      }
+      normalised.artForm = patch.artForm;
+    }
+    if (patch.medium !== undefined) normalised.medium = patch.medium.trim();
+    if (patch.dimensions !== undefined) normalised.dimensions = patch.dimensions.trim();
+    if (patch.weightKg !== undefined) normalised.weightKg = patch.weightKg;
+    tx.update(ref, { ...normalised, updatedAt: Timestamp.now() });
+  });
+}
+
+/** Delete an artwork. Only when NFC is unlinked (deleting a linked
+ *  piece would orphan a physical tag). Deletes the passport + NFC
+ *  docs too — nothing reads a passport for a deleted artwork. */
+export async function deleteOeuvreArtwork(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if (doc.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    if (doc.hasNfc) {
+      throw new OeuvreError(
+        "NFC tag is linked — delete refused. Admin must unlink the tag first.",
+      );
+    }
+    tx.delete(ref);
+    tx.delete(db.collection(Collections.oeuvrePassports).doc(doc.passportId));
+    tx.delete(db.collection(Collections.oeuvreNfc).doc(artworkId));
+  });
+}
+
+/** Append a photo path after the browser has PUT the file to GCS. */
+export async function appendOeuvrePhoto(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+  gcsPath: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if (doc.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    if (doc.photoPaths.length >= 8) {
+      throw new OeuvreError("Maximum 8 photos per artwork");
+    }
+    if (doc.photoPaths.includes(gcsPath)) return;
+    tx.update(ref, {
+      photoPaths: [...doc.photoPaths, gcsPath],
+      updatedAt: Timestamp.now(),
+    });
+  });
+}
+
+/**
+ * Link an NFC tag UID to an artwork. Fails if:
+ * - The caller doesn't own the artwork
+ * - The tag UID is already linked to another oeuvre piece OR a
+ *   marketplace artwork (first linker wins — product decision)
+ * - The artwork already has a different tag linked
+ *
+ * Idempotent: re-linking the same UID is a no-op.
+ */
+export async function linkOeuvreNfc(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+  tagUid: string,
+): Promise<void> {
+  const normalisedUid = tagUid.trim().toUpperCase();
+  if (!/^[0-9A-F]{8,}$/i.test(normalisedUid)) {
+    throw new OeuvreError("Invalid NFC tag UID");
+  }
+
+  // Cross-product uniqueness: refuse to link a UID already registered
+  // against a marketplace artwork. Marketplace artworkNfc.tagUid is
+  // the source of truth; checked outside the tx (consistency is
+  // eventual — if a race matters, product chooses "first write wins"
+  // and the second attempt here would then fail inside the tx too).
+  const marketplaceCollision = await db
+    .collection(Collections.artworkNfc)
+    .where("tagUid", "==", normalisedUid)
+    .limit(1)
+    .get();
+  if (!marketplaceCollision.empty) {
+    throw new OeuvreError(
+      "This NFC tag is already linked to a marketplace artwork. Each tag can only back one artwork.",
+    );
+  }
+
+  const nfcRef = db.collection(Collections.oeuvreNfc).doc(artworkId);
+  const artRef = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    // Oeuvre-side collision — another oeuvre piece with this tag.
+    const dup = await tx.get(
+      db.collection(Collections.oeuvreNfc).where("tagUid", "==", normalisedUid).limit(1),
+    );
+    const other = dup.docs.find((d) => d.id !== artworkId);
+    if (other) {
+      throw new OeuvreError(
+        "This NFC tag is already linked to another Oeuvre piece. Unlink it first.",
+      );
+    }
+
+    const [nfcSnap, artSnap] = await Promise.all([tx.get(nfcRef), tx.get(artRef)]);
+    if (!artSnap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const art = artSnap.data() as OeuvreArtworkDoc;
+    if (art.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    const nfc = (nfcSnap.data() as OeuvreNfcDoc | undefined) ?? {
+      tagUid: null,
+      linkedAt: null,
+      lockedAt: null,
+      reminder48hAt: null,
+      reminder5dAt: null,
+      reminder7dAt: null,
+    };
+    if (nfc.tagUid && nfc.tagUid !== normalisedUid) {
+      throw new OeuvreError(
+        "This artwork already has a different tag linked. Admin must unlink the current tag first.",
+      );
+    }
+    if (nfc.tagUid === normalisedUid) return;
+    tx.set(nfcRef, {
+      ...nfc,
+      tagUid: normalisedUid,
+      linkedAt: Timestamp.now(),
+    });
+    tx.update(artRef, { hasNfc: true, updatedAt: Timestamp.now() });
+  });
+}
+
+/** Final lock — after this, the chip cannot be re-written. Idempotent. */
+export async function lockOeuvreNfc(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+): Promise<void> {
+  const nfcRef = db.collection(Collections.oeuvreNfc).doc(artworkId);
+  const artRef = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const [nfcSnap, artSnap] = await Promise.all([tx.get(nfcRef), tx.get(artRef)]);
+    if (!artSnap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const art = artSnap.data() as OeuvreArtworkDoc;
+    if (art.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    const nfc = nfcSnap.data() as OeuvreNfcDoc | undefined;
+    if (!nfc?.tagUid) {
+      throw new OeuvreError("No tag linked — nothing to lock");
+    }
+    if (nfc.lockedAt) return;
+    tx.update(nfcRef, { lockedAt: Timestamp.now() });
+  });
+}
+
+/** Admin-only path to unlink a tag (for defective chips, lost/stolen
+ *  reports, mis-link corrections). Flipping hasNfc also re-opens the
+ *  metadata-edit lock. Does not clear lockedAt — a locked tag is
+ *  physically locked regardless of what the server says. */
+export async function adminUnlinkOeuvreNfc(
+  db: Firestore,
+  artworkId: string,
+  adminUid: string,
+  reason: string,
+): Promise<void> {
+  const nfcRef = db.collection(Collections.oeuvreNfc).doc(artworkId);
+  const artRef = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const [nfcSnap, artSnap] = await Promise.all([tx.get(nfcRef), tx.get(artRef)]);
+    if (!artSnap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const nfc = nfcSnap.data() as OeuvreNfcDoc | undefined;
+    if (!nfc?.tagUid) return;
+    tx.set(
+      nfcRef,
+      {
+        tagUid: null,
+        linkedAt: null,
+        reminder48hAt: null,
+        reminder5dAt: null,
+        reminder7dAt: null,
+      },
+      { merge: true },
+    );
+    tx.update(artRef, { hasNfc: false, updatedAt: Timestamp.now() });
+    tx.create(db.collection(Collections.auditLog).doc(), {
+      adminId: adminUid,
+      action: "oeuvre.nfc_unlinked",
+      entityType: "oeuvre_artwork",
+      entityId: artworkId,
+      entityLabel: null,
+      detail: { reason },
+      createdAt: new Date(),
+    });
+  });
+}
+
+/** Public passport read — what the NFC scan page calls. */
+export async function readOeuvrePassport(
+  db: Firestore,
+  passportId: string,
+): Promise<OeuvrePassportView | null> {
+  const snap = await db.collection(Collections.oeuvrePassports).doc(passportId).get();
+  if (!snap.exists) return null;
+  const doc = snap.data() as OeuvrePassportDoc;
+  const artSnap = await db.collection(Collections.oeuvreArtworks).doc(doc.artworkId).get();
+  const art = artSnap.data() as OeuvreArtworkDoc | undefined;
+  return {
+    passportId,
+    ...doc,
+    artwork: art
+      ? {
+          title: art.title,
+          artForm: art.artForm,
+          medium: art.medium,
+          dimensions: art.dimensions,
+          photoPaths: art.photoPaths,
+        }
+      : null,
+  };
+}
+
+// --- Transfers ----------------------------------------------------------
+
+export interface InitiateOeuvreTransferInput {
+  artworkId: string;
+  fromUserId: string;
+  toEmail: string | null;
+  toPhone: string | null;
+}
+export async function initiateOeuvreTransfer(
+  db: Firestore,
+  input: InitiateOeuvreTransferInput,
+): Promise<{ transferId: string; toUserId: string | null }> {
+  if (!input.toEmail && !input.toPhone) {
+    throw new OeuvreError("Provide the recipient's email or phone");
+  }
+  const artRef = db.collection(Collections.oeuvreArtworks).doc(input.artworkId);
+  const artSnap = await artRef.get();
+  if (!artSnap.exists) throw new OeuvreError(`No artwork ${input.artworkId}`);
+  const art = artSnap.data() as OeuvreArtworkDoc;
+  if (art.ownerId !== input.fromUserId) {
+    throw new OeuvreError("You don't own this artwork");
+  }
+
+  // Refuse if there's already a pending transfer — one at a time.
+  const pendingSnap = await db
+    .collection(Collections.oeuvreTransfers)
+    .where("artworkId", "==", input.artworkId)
+    .where("status", "==", "pending")
+    .limit(1)
+    .get();
+  if (!pendingSnap.empty) {
+    throw new OeuvreError("A transfer is already pending for this piece");
+  }
+
+  // Try to match the recipient to an existing user. If they don't
+  // have an account yet the transfer stays pending with toUserId=null
+  // until they sign up.
+  let toUserId: string | null = null;
+  const usersCol = db.collection(Collections.users);
+  if (input.toEmail) {
+    const match = await usersCol.where("email", "==", input.toEmail.toLowerCase()).limit(1).get();
+    if (!match.empty) toUserId = match.docs[0]!.id;
+  }
+  if (!toUserId && input.toPhone) {
+    const match = await usersCol.where("phone", "==", input.toPhone).limit(1).get();
+    if (!match.empty) toUserId = match.docs[0]!.id;
+  }
+
+  if (toUserId === input.fromUserId) {
+    throw new OeuvreError("Can't transfer a piece to yourself");
+  }
+
+  const now = Timestamp.now();
+  const expiresAt = Timestamp.fromMillis(now.toMillis() + TRANSFER_EXPIRY_DAYS * 86_400_000);
+  const ref = db.collection(Collections.oeuvreTransfers).doc();
+  const doc: OeuvreTransferDoc = {
+    artworkId: input.artworkId,
+    fromUserId: input.fromUserId,
+    toContact: {
+      email: input.toEmail ? input.toEmail.toLowerCase() : null,
+      phone: input.toPhone,
+    },
+    toUserId,
+    status: "pending",
+    initiatedAt: now,
+    decidedAt: null,
+    reason: null,
+    expiresAt,
+  };
+  await ref.set(doc);
+  return { transferId: ref.id, toUserId };
+}
+
+export async function listMyOeuvreTransfers(
+  db: Firestore,
+  userId: string,
+): Promise<OeuvreTransferView[]> {
+  const [outgoing, incoming] = await Promise.all([
+    db.collection(Collections.oeuvreTransfers).where("fromUserId", "==", userId).get(),
+    db.collection(Collections.oeuvreTransfers).where("toUserId", "==", userId).get(),
+  ]);
+  const combined = new Map<string, OeuvreTransferView>();
+  const resolve = async (d: FirebaseFirestore.QueryDocumentSnapshot): Promise<OeuvreTransferView> => {
+    const t = d.data() as OeuvreTransferDoc;
+    const artSnap = await db.collection(Collections.oeuvreArtworks).doc(t.artworkId).get();
+    const art = artSnap.data() as OeuvreArtworkDoc | undefined;
+    return { id: d.id, ...t, artworkTitle: art?.title ?? "(artwork removed)" };
+  };
+  for (const d of outgoing.docs) combined.set(d.id, await resolve(d));
+  for (const d of incoming.docs) if (!combined.has(d.id)) combined.set(d.id, await resolve(d));
+  const rows = [...combined.values()];
+  rows.sort((a, b) => b.initiatedAt.toMillis() - a.initiatedAt.toMillis());
+  return rows;
+}
+
+/**
+ * Accept an incoming transfer. Shifts artwork.ownerId + rewrites the
+ * passport.currentOwner* fields in one transaction so the public
+ * passport scan always shows a consistent owner.
+ */
+export async function acceptOeuvreTransfer(
+  db: Firestore,
+  transferId: string,
+  recipientId: string,
+  recipientDisplayName: string,
+): Promise<void> {
+  const transferRef = db.collection(Collections.oeuvreTransfers).doc(transferId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(transferRef);
+    if (!snap.exists) throw new OeuvreError(`No transfer ${transferId}`);
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.status !== "pending") {
+      throw new OeuvreError(`Transfer is ${t.status}, can't accept`);
+    }
+    // Recipient must be the matched user — OR this transfer was
+    // initiated for an invited contact that has now signed up as this
+    // user. Match-on-accept covers the invite flow.
+    if (t.toUserId && t.toUserId !== recipientId) {
+      throw new OeuvreError("This transfer isn't for you");
+    }
+    if (t.expiresAt.toMillis() < Date.now()) {
+      tx.update(transferRef, {
+        status: "expired",
+        decidedAt: Timestamp.now(),
+      });
+      throw new OeuvreError("This transfer has expired");
+    }
+
+    const artRef = db.collection(Collections.oeuvreArtworks).doc(t.artworkId);
+    const artSnap = await tx.get(artRef);
+    if (!artSnap.exists) throw new OeuvreError(`No artwork ${t.artworkId}`);
+    const art = artSnap.data() as OeuvreArtworkDoc;
+    if (art.ownerId !== t.fromUserId) {
+      // The sender no longer owns the piece — maybe a previous
+      // accept already fired. Mark this transfer stale.
+      tx.update(transferRef, {
+        status: "cancelled",
+        decidedAt: Timestamp.now(),
+        reason: "Sender no longer owns the piece",
+      });
+      throw new OeuvreError("The sender no longer owns this piece");
+    }
+
+    const passportRef = db.collection(Collections.oeuvrePassports).doc(art.passportId);
+    const passportSnap = await tx.get(passportRef);
+    if (!passportSnap.exists) throw new OeuvreError(`No passport ${art.passportId}`);
+    const passport = passportSnap.data() as OeuvrePassportDoc;
+
+    const now = Timestamp.now();
+    // Close out the current owner's chain entry, append the new owner.
+    const nextChain = passport.chain.map((row, i) =>
+      i === passport.chain.length - 1 && row.untilAt === null ? { ...row, untilAt: now } : row,
+    );
+    nextChain.push({
+      userId: recipientId,
+      displayName: recipientDisplayName,
+      sinceAt: now,
+      untilAt: null,
+    });
+
+    tx.update(artRef, { ownerId: recipientId, updatedAt: now });
+    tx.update(passportRef, {
+      currentOwnerId: recipientId,
+      currentOwnerDisplayName: recipientDisplayName,
+      chain: nextChain,
+    });
+    tx.update(transferRef, {
+      toUserId: recipientId,
+      status: "accepted",
+      decidedAt: now,
+    });
+  });
+}
+
+export async function rejectOeuvreTransfer(
+  db: Firestore,
+  transferId: string,
+  recipientId: string,
+  reason: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreTransfers).doc(transferId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No transfer ${transferId}`);
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.status !== "pending") throw new OeuvreError(`Transfer is ${t.status}`);
+    if (t.toUserId && t.toUserId !== recipientId) {
+      throw new OeuvreError("This transfer isn't for you");
+    }
+    tx.update(ref, {
+      status: "rejected",
+      decidedAt: Timestamp.now(),
+      reason: reason.trim(),
+    });
+  });
+}
+
+export async function cancelOeuvreTransfer(
+  db: Firestore,
+  transferId: string,
+  senderId: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreTransfers).doc(transferId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No transfer ${transferId}`);
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.fromUserId !== senderId) throw new OeuvreError("This transfer isn't yours");
+    if (t.status !== "pending") throw new OeuvreError(`Transfer is ${t.status}`);
+    tx.update(ref, { status: "cancelled", decidedAt: Timestamp.now() });
+  });
+}
+
+/** Expiry sweep — flips still-pending transfers past expiresAt to
+ *  "expired". Called from the holding-expiry sweep so we get a timer
+ *  without a second cron. */
+export async function expireOverdueOeuvreTransfers(
+  db: Firestore,
+  now: Date = new Date(),
+): Promise<number> {
+  const nowTs = Timestamp.fromDate(now);
+  const snap = await db
+    .collection(Collections.oeuvreTransfers)
+    .where("status", "==", "pending")
+    .where("expiresAt", "<=", nowTs)
+    .get();
+  const batch = db.batch();
+  for (const d of snap.docs) {
+    batch.update(d.ref, { status: "expired", decidedAt: nowTs });
+  }
+  if (!snap.empty) await batch.commit();
+  return snap.size;
+}
+
+// Re-exports the controller leans on.
+export { oeuvreArtFormValues, oeuvreTransferStatusValues };
+export type { OeuvreArtForm, OeuvreTransferStatus };

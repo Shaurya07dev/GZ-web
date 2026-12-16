@@ -14,7 +14,7 @@
 // expressible in this table alone.
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-export type AuthRole = "public" | "customer" | "artist" | "aggregator" | "admin" | "platform_admin";
+export type AuthRole = "public" | "customer" | "artist" | "aggregator" | "admin" | "platform_admin" | "oeuvre";
 
 export interface RouteSpec {
   method: HttpMethod;
@@ -270,4 +270,25 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/admin/affiliate-products", authRole: "admin", summary: "Add an affiliate product (keyed by ASIN, so never twice)", replaces: "n/a — new" },
   { method: "PATCH", path: "/v1/admin/affiliate-products/:id", authRole: "admin", summary: "Edit, hide or show an affiliate product", replaces: "n/a — new" },
   { method: "DELETE", path: "/v1/admin/affiliate-products/:id", authRole: "admin", summary: "Remove an affiliate product", replaces: "n/a — new" },
+
+  // --- Oeuvre (galleryzone.art, self-custody collector platform) -----------
+  // Phase 1 (enable endpoint) landed 15 Dec 2026, Phase 2 (artwork CRUD +
+  // transfers + NFC + passport) landed 16 Dec 2026.
+  { method: "POST", path: "/v2/oeuvre/enable", authRole: "customer", summary: "Opt an existing account into Oeuvre self-custody", replaces: "n/a — new" },
+  { method: "GET", path: "/v2/oeuvre/me", authRole: "customer", summary: "Oeuvre profile + quick stats", replaces: "n/a — new" },
+  { method: "GET", path: "/v2/oeuvre/artworks", authRole: "customer", summary: "My Oeuvre collection, newest first", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks", authRole: "customer", summary: "Register a new artwork in my collection", replaces: "n/a — new" },
+  { method: "GET", path: "/v2/oeuvre/artworks/:id", authRole: "customer", summary: "One of my Oeuvre artworks", replaces: "n/a — new" },
+  { method: "PATCH", path: "/v2/oeuvre/artworks/:id", authRole: "customer", summary: "Edit metadata (refused once the NFC tag is linked)", replaces: "n/a — new" },
+  { method: "DELETE", path: "/v2/oeuvre/artworks/:id", authRole: "customer", summary: "Delete an unlinked artwork (and its passport)", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/photos/upload-url", authRole: "customer", summary: "Presigned PUT for a photo upload", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/photos/confirm", authRole: "customer", summary: "Append a photo path after the browser PUT succeeds", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/link", authRole: "customer", summary: "Link an NFC tag UID to this piece", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/lock", authRole: "customer", summary: "Final NFC lock — tag can no longer be re-written", replaces: "n/a — new" },
+  { method: "GET", path: "/v2/oeuvre/transfers", authRole: "customer", summary: "Transfers in both directions on my account", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/transfers", authRole: "customer", summary: "Initiate an ownership transfer", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/transfers/:id/accept", authRole: "customer", summary: "Accept an incoming transfer — ownership shifts atomically", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/transfers/:id/reject", authRole: "customer", summary: "Reject an incoming transfer with a reason", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/transfers/:id/cancel", authRole: "customer", summary: "Sender cancels a still-pending transfer", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/verify/oeuvre/:passportId", authRole: "public", summary: "Public passport page — NFC/QR scan target", replaces: "n/a — new" },
 ] as const;

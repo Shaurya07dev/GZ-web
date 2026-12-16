@@ -13,7 +13,7 @@
 // Turn the whole thing off with HOLDING_EXPIRY_SWEEP=false.
 
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from "@nestjs/common";
-import { bumpRefundAttempt, completeShipmentBooking, expireDueHoldings, flagDueDay20Reminders, markIntentRefunded, pickDueRefunds, pickDueShipmentBookings, withLease, type Db } from "@galleryzone/db";
+import { bumpRefundAttempt, completeShipmentBooking, expireDueHoldings, expireOverdueOeuvreTransfers, flagDueDay20Reminders, markIntentRefunded, pickDueRefunds, pickDueShipmentBookings, withLease, type Db } from "@galleryzone/db";
 import { DB } from "./db.module.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { Emails } from "./mail/emails.ts";
@@ -176,12 +176,24 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
 
     const { expired, failed } = await expireDueHoldings(this.db);
     for (const f of failed) this.logger.error(`could not end holding ${f.holdingId}: ${f.error}`);
-    if (!expired.length) return;
-    this.logger.log(`ended ${expired.length} placement(s) whose window ran out`);
-    // The pieces are back on the marketplace and open to the next aggregator.
-    this.cache.clear();
-    for (const e of expired) {
-      void this.emails.holdingPeriodEnded(e).catch(this.emails.swallow("holding period ended mail"));
+    if (expired.length) {
+      this.logger.log(`ended ${expired.length} placement(s) whose window ran out`);
+      // The pieces are back on the marketplace and open to the next aggregator.
+      this.cache.clear();
+      for (const e of expired) {
+        void this.emails.holdingPeriodEnded(e).catch(this.emails.swallow("holding period ended mail"));
+      }
+    }
+
+    // Oeuvre transfer expiry — pending → expired after 30 days (same
+    // cadence as the aggregator window so we only run one sweep).
+    // Added 16 Dec 2026 as part of Oeuvre Phase 2.
+    const expiredTransfers = await expireOverdueOeuvreTransfers(this.db).catch((error) => {
+      this.logger.error(`oeuvre transfer expiry failed: ${String(error)}`);
+      return 0;
+    });
+    if (expiredTransfers > 0) {
+      this.logger.log(`expired ${expiredTransfers} oeuvre transfer(s) past their 30-day window`);
     }
   }
 }
