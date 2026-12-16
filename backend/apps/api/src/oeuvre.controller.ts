@@ -167,7 +167,7 @@ export class OeuvreController {
 
   // --- Opt-in ----------------------------------------------------------
 
-  @Roles("customer", "artist", "aggregator")
+  @Roles("customer", "artist", "aggregator", "admin")
   @HttpCode(200)
   @Post("v2/oeuvre/enable")
   async enable(@Req() req: AuthenticatedRequest): Promise<{ roles: UserRole[]; alreadyEnabled: boolean }> {
@@ -197,7 +197,7 @@ export class OeuvreController {
 
   // --- Profile / dashboard --------------------------------------------
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Get("v2/oeuvre/me")
   async me(@Req() req: AuthenticatedRequest): Promise<{
     uid: string;
@@ -225,14 +225,14 @@ export class OeuvreController {
 
   // --- Artworks CRUD --------------------------------------------------
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Get("v2/oeuvre/artworks")
   async listArtworks(@Req() req: AuthenticatedRequest) {
     await requireOeuvreRole(this.db, req.authUser.uid);
     return { artworks: await listMyOeuvreArtworks(this.db, req.authUser.uid) };
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @HttpCode(201)
   @Post("v2/oeuvre/artworks")
   async createArtwork(
@@ -263,7 +263,7 @@ export class OeuvreController {
     }
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Get("v2/oeuvre/artworks/:id")
   async getArtwork(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
     await requireOeuvreRole(this.db, req.authUser.uid);
@@ -274,7 +274,7 @@ export class OeuvreController {
     return artwork;
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Patch("v2/oeuvre/artworks/:id")
   async updateArtwork(
     @Req() req: AuthenticatedRequest,
@@ -290,7 +290,7 @@ export class OeuvreController {
     }
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @HttpCode(204)
   @Delete("v2/oeuvre/artworks/:id")
   async deleteArtwork(@Req() req: AuthenticatedRequest, @Param("id") id: string): Promise<void> {
@@ -304,7 +304,7 @@ export class OeuvreController {
 
   // --- Photos ---------------------------------------------------------
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Post("v2/oeuvre/artworks/:id/photos/upload-url")
   async photoUploadUrl(
     @Req() req: AuthenticatedRequest,
@@ -325,7 +325,7 @@ export class OeuvreController {
     };
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Post("v2/oeuvre/artworks/:id/photos/confirm")
   async confirmPhoto(
     @Req() req: AuthenticatedRequest,
@@ -349,7 +349,7 @@ export class OeuvreController {
 
   // --- NFC ------------------------------------------------------------
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Post("v2/oeuvre/artworks/:id/nfc/link")
   async linkNfc(
     @Req() req: AuthenticatedRequest,
@@ -365,7 +365,7 @@ export class OeuvreController {
     }
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Post("v2/oeuvre/artworks/:id/nfc/lock")
   async lockNfc(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
     await requireOeuvreRole(this.db, req.authUser.uid);
@@ -379,14 +379,14 @@ export class OeuvreController {
 
   // --- Transfers ------------------------------------------------------
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @Get("v2/oeuvre/transfers")
   async listTransfers(@Req() req: AuthenticatedRequest) {
     await requireOeuvreRole(this.db, req.authUser.uid);
     return { transfers: await listMyOeuvreTransfers(this.db, req.authUser.uid) };
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @HttpCode(201)
   @Post("v2/oeuvre/transfers")
   async initiateTransfer(
@@ -406,7 +406,7 @@ export class OeuvreController {
     }
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @HttpCode(200)
   @Post("v2/oeuvre/transfers/:id/accept")
   async acceptTransfer(@Req() req: AuthenticatedRequest, @Param("id") id: string): Promise<{ ok: true }> {
@@ -419,7 +419,7 @@ export class OeuvreController {
     }
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @HttpCode(200)
   @Post("v2/oeuvre/transfers/:id/reject")
   async rejectTransfer(
@@ -436,7 +436,7 @@ export class OeuvreController {
     }
   }
 
-  @Roles("customer", "artist", "aggregator", "oeuvre")
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
   @HttpCode(200)
   @Post("v2/oeuvre/transfers/:id/cancel")
   async cancelTransfer(@Req() req: AuthenticatedRequest, @Param("id") id: string): Promise<{ ok: true }> {
