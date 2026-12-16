@@ -10,7 +10,6 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PriceTag } from "@/components/shared/price-tag";
 import { ExpiryCountdown } from "./expiry-countdown";
 import { RecordSaleDialog } from "./record-sale-dialog";
-import { ReturnHoldingDialog } from "./return-holding-dialog";
 import { HOLDING_STATUS_CONFIG } from "./holding-status";
 import { useAggregatorCollection } from "@/hooks/useAggregatorCollection";
 import type { AggregatorHolding } from "@/types/aggregator";
@@ -36,8 +35,6 @@ const STATUS_TABS: Array<{ key: StatusFilter; label: string }> = [
 export function CollectionTable() {
   const { data, isPending, isError } = useAggregatorCollection();
   const [saleDialogHolding, setSaleDialogHolding] =
-    useState<CollectionRow | null>(null);
-  const [returnDialogHolding, setReturnDialogHolding] =
     useState<CollectionRow | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 
@@ -183,14 +180,10 @@ export function CollectionTable() {
                       >
                         Record sale
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="flex-1 text-xs h-8"
-                        onClick={() => setReturnDialogHolding(holding)}
-                      >
-                        Return
-                      </Button>
+                      {/* "Return" removed 16 Dec 2026 — see
+                           holding-detail.tsx for the full rationale (30-day
+                           sweep handles auto-expire; admin keeps the
+                           force-return escape hatch). */}
                     </div>
                   )}
                   {!isReserved && (
@@ -306,10 +299,7 @@ export function CollectionTable() {
                       </td>
                       <td className="px-4 py-3.5">
                         {isReserved ? (
-                          <div className="flex items-center gap-2">
-                            <Button size="sm" onClick={() => setSaleDialogHolding(holding)}>Record sale</Button>
-                            <Button size="sm" variant="outline" onClick={() => setReturnDialogHolding(holding)}>Return</Button>
-                          </div>
+                          <Button size="sm" onClick={() => setSaleDialogHolding(holding)}>Record sale</Button>
                         ) : (
                           <span className="text-xs text-muted-foreground">
                             Sale recorded
@@ -329,12 +319,6 @@ export function CollectionTable() {
         holding={saleDialogHolding}
         open={saleDialogHolding !== null}
         onOpenChange={(open) => !open && setSaleDialogHolding(null)}
-      />
-
-      <ReturnHoldingDialog
-        holding={returnDialogHolding}
-        open={returnDialogHolding !== null}
-        onOpenChange={(open) => !open && setReturnDialogHolding(null)}
       />
     </>
   );

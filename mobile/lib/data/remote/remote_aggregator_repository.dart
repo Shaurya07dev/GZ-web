@@ -328,17 +328,17 @@ class RemoteAggregatorRepository
     );
   }
 
-  /// The advance comes back; the delivery deposit does not — the money-flow
-  /// sheet settles delivery only on a sale.
+  /// DEPRECATED 16 Dec 2026 — the aggregator-callable early-return endpoint
+  /// has been removed. Interface method kept for Dart compile; any caller
+  /// that reaches here gets a loud failure so the removal is impossible to
+  /// miss. Use the admin force-return path instead.
+  @Deprecated('Use admin /admin/reservations/:id/force-return instead')
   @override
-  Future<HoldingRelease> releaseHolding(String holdingId) async {
-    final json = await api.post(
-      '/v1/aggregator/holdings/${Uri.encodeComponent(holdingId)}/return',
-    );
-    final holding = holdingFromApi(asMap(json));
-    return HoldingRelease(
-      refunded: holding.advanceAmount,
-      deliveryLost: holding.deliveryDeposit,
+  Future<HoldingRelease> releaseHolding(String holdingId) {
+    throw UnsupportedError(
+      'Aggregator-side releaseHolding was removed on 16 Dec 2026. '
+      'Returns now flow through the 30-day auto-expire sweep or the admin '
+      'force-return endpoint on /admin/reservations.',
     );
   }
 

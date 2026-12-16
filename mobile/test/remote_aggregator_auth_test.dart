@@ -345,20 +345,11 @@ void main() {
       },
     );
 
-    test(
-      'returning a piece unsold gives back the advance and keeps the delivery',
-      () async {
-        final api = FakeApi()
-          ..json(
-            'POST /v1/aggregator/holdings/h1/return',
-            _holding('h1', status: 'returned'),
-            status: 201,
-          );
-        final release = await repoFor(api).releaseHolding('h1');
-        expect(release.refunded, 6825);
-        expect(release.deliveryLost, 2500);
-      },
-    );
+    // Removed 16 Dec 2026 — the aggregator-callable early-return endpoint
+    // POST /v1/aggregator/holdings/:id/return no longer exists. Returns now
+    // flow through the 30-day auto-expire sweep or admin force-return.
+    // The remote repo's releaseHolding() is kept as a throwing stub for
+    // Dart interface compile; nothing calls it.
 
     test('recording a sale sends the holding id in the body, as the API\'s schema requires', () async {
       final api = FakeApi()

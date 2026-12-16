@@ -66,21 +66,8 @@ export function useDebugSkipAheadMutation() {
   });
 }
 
-// Returning an unsold piece frees it for another aggregator, so Inventory has
-// to be invalidated too — same set as reserving, in reverse.
-export function useReleaseHoldingMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (holdingId: string) =>
-      aggregatorService.releaseHolding(holdingId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["aggregator-collection"] });
-      queryClient.invalidateQueries({ queryKey: ["aggregator-inventory"] });
-      queryClient.invalidateQueries({ queryKey: ["aggregator-dashboard"] });
-      queryClient.invalidateQueries({ queryKey: ["aggregator-wallet"] });
-      queryClient.invalidateQueries({
-        queryKey: ["aggregator-wallet-transactions"],
-      });
-    },
-  });
-}
+// useReleaseHoldingMutation removed 16 Dec 2026 — aggregator-side early
+// returns no longer exist. The 30-day auto-expire sweep handles normal
+// returns on day 31; admin has the force-return escape hatch via
+// /admin/reservations for genuine exceptions. See
+// features/aggregator/holding-detail.tsx for the full rationale.

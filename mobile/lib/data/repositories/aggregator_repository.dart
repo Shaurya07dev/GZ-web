@@ -230,9 +230,14 @@ abstract class AggregatorRepository {
   /// leaves out. Null when it isn't this aggregator's.
   Future<AggregatorHoldingView?> getHolding(String holdingId);
 
-  /// The piece did not sell and goes back to GalleryZone. The advance is
-  /// released; the delivery leg is not — the money-flow sheet settles that
-  /// only on a sale. Frees the artwork for the next aggregator in the cycle.
+  /// DEPRECATED 16 Dec 2026 — the UI no longer surfaces an aggregator-
+  /// callable early-return action, and the backend endpoint
+  /// (POST /v1/aggregator/holdings/:id/return) has been removed. Kept on
+  /// the interface so existing test fixtures continue to compile; the
+  /// remote implementation now throws. The 30-day auto-expire sweep
+  /// handles returns on day 31; admin keeps the force-return escape
+  /// hatch on /admin/reservations for genuine exceptions.
+  @Deprecated('Use admin /admin/reservations/:id/force-return instead')
   Future<HoldingRelease> releaseHolding(String holdingId);
 
   /// Signs the partner agreement. An aggregator cannot take possession of

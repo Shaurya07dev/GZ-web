@@ -24,7 +24,6 @@ import { ExpiryCountdown } from "./expiry-countdown";
 import { CycleStepper } from "./cycle-stepper";
 import { RecordSaleDialog } from "./record-sale-dialog";
 import { RequestExtensionDialog } from "./request-extension-dialog";
-import { ReturnHoldingDialog } from "./return-holding-dialog";
 import { ReportIssueDialog } from "./report-issue-dialog";
 import { SuggestedArtworks } from "./suggested-artworks";
 import { HOLDING_STATUS_CONFIG } from "./holding-status";
@@ -54,7 +53,6 @@ function formatDate(iso: string): string {
 export function HoldingDetail({ holdingId }: { holdingId: string }) {
   const { data: holding, isPending, isError } = useAggregatorHolding(holdingId);
   const [saleDialogOpen, setSaleDialogOpen] = useState(false);
-  const [returnDialogOpen, setReturnDialogOpen] = useState(false);
   const [extensionDialogOpen, setExtensionDialogOpen] = useState(false);
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   // Snapshotted once (react-hooks/purity forbids a bare Date.now() in render
@@ -333,12 +331,16 @@ export function HoldingDetail({ holdingId }: { holdingId: string }) {
             <Button onClick={() => setSaleDialogOpen(true)}>
               Record sale
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => setReturnDialogOpen(true)}
-            >
-              Return
-            </Button>
+            {/* "Return" was removed 16 Dec 2026 — the 30-day auto-expire
+                 sweep (HoldingExpirySweep) already releases the holding on
+                 day 31 without any aggregator action, and admin keeps a
+                 force-return escape hatch on /admin/reservations for
+                 genuinely exceptional cases. Self-serve early returns were
+                 confusing (the piece doesn't physically ship back to the
+                 artist — it sits at this aggregator's gallery until the
+                 next aggregator reserves it) and undermined the 30-day
+                 display commitment, which is the whole point of the
+                 consignment model. */}
             {canAskToKeep && (
               <Button
                 variant="outline"
@@ -381,12 +383,6 @@ export function HoldingDetail({ holdingId }: { holdingId: string }) {
         holding={holding}
         open={saleDialogOpen}
         onOpenChange={setSaleDialogOpen}
-      />
-
-      <ReturnHoldingDialog
-        holding={holding}
-        open={returnDialogOpen}
-        onOpenChange={setReturnDialogOpen}
       />
 
       <RequestExtensionDialog

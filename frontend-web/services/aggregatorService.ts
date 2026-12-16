@@ -267,10 +267,9 @@ export const aggregatorService = {
     return toHolding(h);
   },
 
-  async releaseHolding(holdingId: string): Promise<{ refunded: number; deliveryLost: number }> {
-    const h = await http.post<HoldingDto>(`/v1/aggregator/holdings/${encodeURIComponent(holdingId)}/return`);
-    return { refunded: paiseToRupees(h.advancePaise), deliveryLost: h.deliveryDepositPaise ? paiseToRupees(h.deliveryDepositPaise) : 0 };
-  },
+  // releaseHolding() removed 16 Dec 2026 alongside the UI Return button
+  // — aggregator-side early returns no longer exist. See
+  // features/aggregator/holding-detail.tsx for the rationale.
 
   async listCollection(): Promise<Array<AggregatorHolding & { artwork: ArtworkSummary }>> {
     return (await holdings()).map(withArtwork);

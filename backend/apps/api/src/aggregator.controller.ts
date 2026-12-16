@@ -26,7 +26,6 @@ import {
   recordAggregatorSale,
   requestHoldingExtension,
   reserveHolding,
-  returnHolding,
   type Db,
   type ProfileDoc,
 } from "@galleryzone/db";
@@ -46,7 +45,7 @@ import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
 import { ReadCache } from "./read-cache.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
-import { bookInboundShipment, bookOutboundAggregatorSaleShipment, bookReturnShipment } from "./shiprocket-booking.ts";
+import { bookInboundShipment, bookOutboundAggregatorSaleShipment } from "./shiprocket-booking.ts";
 import { cachedShippingRatePaise } from "./shipping-quote-cache.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 
@@ -230,30 +229,24 @@ export class AggregatorController {
     }
   }
 
-  @Roles("aggregator")
-  @Post("holdings/:id/return")
-  async returnPiece(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
-    try {
-      await returnHolding(this.db, req.authUser.uid, id);
-      this.cache.clear();
-      void this.emails.holdingReturned(id).catch(this.emails.swallow("holding returned mail"));
-      // Book the aggregator → artist return leg through Shiprocket.
-      // Previously the piece was marked "returned" in the DB but nobody
-      // actually picked it up — the aggregator was left to arrange
-      // courier off-platform. 9 Nov 2026.
-      void bookReturnShipment(this.db, id, this.ewayBill).catch(async (error) => {
-        console.error(JSON.stringify({ event: "shiprocket.return.failed", holdingId: id, error: String(error) }));
-        await enqueueShipmentBooking(this.db, {
-          kind: "return",
-          subjectId: id,
-          error: String(error),
-        }).catch(() => {});
-      });
-      return getAggregatorHolding(this.db, req.authUser.uid, id);
-    } catch (error) {
-      rethrow(error);
-    }
-  }
+  // POST /v1/aggregator/holdings/:id/return — removed 16 Dec 2026.
+  //
+  // Aggregator-side self-serve early returns no longer exist. The
+  // 30-day auto-expire sweep (HoldingExpirySweep) already releases
+  // every holding whose window runs out, and admin keeps the
+  // force-return escape hatch on /admin/reservations for the rare
+  // edge cases (damaged piece, aggregator going out of business,
+  // mutual cancellation). The self-serve path was misleading: the
+  // piece doesn't physically ship back to the artist on return (it
+  // sits at the aggregator's gallery until the next aggregator
+  // reserves it), so "return" was the wrong mental model entirely,
+  // AND it undermined the 30-day display commitment that's the
+  // whole point of the consignment arrangement.
+  //
+  // Underlying returnHolding() + bookReturnShipment() are still
+  // used — expireDueHoldings calls returnHolding; admin's
+  // /v1/admin/reservations/:id/force-return also calls it. Only
+  // the aggregator-callable HTTP surface is gone.
 
   @Roles("aggregator")
   @Post("holdings/:id/sale")

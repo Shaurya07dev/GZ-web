@@ -242,28 +242,13 @@ class _HoldingCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: reserved
-                ? Row(
-                    children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 36,
-                          child: FilledButton(
-                            onPressed: () => showRecordSale(context, view),
-                            child: const Text('Record sale'),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: SizedBox(
-                          height: 36,
-                          child: OutlinedButton(
-                            onPressed: () => showReturnHolding(context, view),
-                            child: const Text('Return'),
-                          ),
-                        ),
-                      ),
-                    ],
+                ? SizedBox(
+                    height: 36,
+                    width: double.infinity,
+                    child: FilledButton(
+                      onPressed: () => showRecordSale(context, view),
+                      child: const Text('Record sale'),
+                    ),
                   )
                 : Text('Sale recorded', style: theme.textTheme.labelMedium),
           ),

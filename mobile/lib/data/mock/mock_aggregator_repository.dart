@@ -447,11 +447,12 @@ class MockAggregatorRepository
     });
   }
 
-  // The piece did not sell and goes back to GalleryZone. The money-flow sheet
-  // is explicit that only the advance comes back in this case — the delivery
-  // charge is settled only on a sale, so an unsold return costs the aggregator
-  // that leg. Frees the artwork to be reserved again, by the NEXT aggregator
-  // in the cycle.
+  /// DEPRECATED 16 Dec 2026 — the aggregator-callable early-return endpoint
+  /// has been removed from the real API. Kept on the mock so existing test
+  /// fixtures continue to pass; production callers go through admin
+  /// force-return instead. See aggregator_repository.dart for the full
+  /// deprecation note.
+  @Deprecated('Use admin /admin/reservations/:id/force-return instead')
   @override
   Future<HoldingRelease> releaseHolding(String holdingId) {
     final holdings = _readHoldings();
@@ -469,10 +470,6 @@ class MockAggregatorRepository
       final now = DateTime.now();
       final date = now.toIso8601String().substring(0, 10);
 
-      // The advance and delivery were locked from the aggregator's own wallet,
-      // never taken from it, so nothing is "credited back" here — the hold is
-      // released. The delivery portion is the exception: the sheet settles it
-      // only on a sale, so an unsold return actually spends it.
       final wallet = _readWallet();
       _writeWallet(
         wallet.copyWith(
@@ -503,8 +500,6 @@ class MockAggregatorRepository
           ),
       ]);
 
-      // Kept, not deleted: the next aggregator's price and advance are counted
-      // off how many placements this artwork has already been through.
       _writeHoldings([
         for (final h in holdings)
           if (h.id == holdingId)

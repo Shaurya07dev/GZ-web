@@ -57,29 +57,11 @@ Future<void> showRecordSale(
   );
 }
 
-/// Sends [view]'s piece back to GalleryZone. Port of `return-holding-dialog.tsx`.
-Future<void> showReturnHolding(
-  BuildContext context,
-  AggregatorHoldingView view,
-) async {
-  final container = ProviderScope.containerOf(context);
-  final messenger = ScaffoldMessenger.of(context);
-  final release = await showDialog<HoldingRelease>(
-    context: context,
-    builder: (context) => _ReturnDialog(view: view),
-  );
-  if (release == null) return;
-
-  invalidateAggregatorSaleFlowIn(container);
-  messenger.showSnackBar(
-    SnackBar(
-      content: Text(
-        'Returned to GalleryZone. ${formatInr(release.refunded)} advance released.'
-        '${release.deliveryLost > 0 ? ' ${formatInr(release.deliveryLost)} delivery was charged.' : ''}',
-      ),
-    ),
-  );
-}
+// showReturnHolding() and _ReturnDialog removed 16 Dec 2026 — aggregator-
+// side early returns no longer exist on either web or mobile. The 30-day
+// auto-expire sweep handles returns on day 31; admin keeps the
+// force-return escape hatch on /admin/reservations. See web
+// holding-detail.tsx for the full rationale.
 
 /// Asks GalleryZone to let the aggregator keep a piece past its window. Port of
 /// `request-extension-dialog.tsx`.
@@ -337,112 +319,9 @@ class _ReportHoldingIssueSheetState
 }
 
 // --- Return ---------------------------------------------------------------------------
-
-class _ReturnDialog extends ConsumerStatefulWidget {
-  const _ReturnDialog({required this.view});
-
-  final AggregatorHoldingView view;
-
-  @override
-  ConsumerState<_ReturnDialog> createState() => _ReturnDialogState();
-}
-
-class _ReturnDialogState extends ConsumerState<_ReturnDialog> {
-  bool _pending = false;
-  String? _error;
-
-  Future<void> _confirm() async {
-    setState(() {
-      _pending = true;
-      _error = null;
-    });
-    try {
-      final release = await ref
-          .read(aggregatorRepositoryProvider)
-          .releaseHolding(widget.view.holding.id);
-      if (mounted) Navigator.of(context).pop(release);
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _pending = false;
-          _error = authErrorMessage(error);
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final holding = widget.view.holding;
-    final deliveryLost = holding.deliveryDeposit;
-
-    return PopScope(
-      canPop: !_pending,
-      child: AlertDialog(
-        title: const Text('Return this piece to GalleryZone'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'It stops showing in your inventory and becomes reservable by another aggregator, at '
-                "next month's price.",
-                style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
-              ),
-              const SizedBox(height: 14),
-              PortalCard(child: _PieceRow(view: widget.view)),
-              const SizedBox(height: 10),
-              PortalCard(
-                child: Column(
-                  children: [
-                    _MoneyLine(
-                      label: 'Advance (${holding.advancePercent}%)',
-                      hint: 'Refundable advance released',
-                      value: formatInr(holding.advanceAmount),
-                    ),
-                    const Divider(height: 18),
-                    _MoneyLine(
-                      label: 'Delivery deposit',
-                      hint: deliveryLost > 0
-                          ? 'Only refunded on a sale — forfeited on an unsold return'
-                          : 'Nothing was held for delivery',
-                      value:
-                          '${deliveryLost > 0 ? '−' : ''}${formatInr(deliveryLost)}',
-                      destructive: deliveryLost > 0,
-                    ),
-                  ],
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                _InlineError(_error!),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: _pending ? null : () => Navigator.of(context).pop(),
-            child: const Text('Keep it'),
-          ),
-          FilledButton.icon(
-            style: deliveryLost > 0
-                ? FilledButton.styleFrom(
-                    backgroundColor: theme.colorScheme.error,
-                    foregroundColor: theme.colorScheme.onError,
-                  )
-                : null,
-            onPressed: _pending ? null : _confirm,
-            icon: const Icon(LucideIcons.undo2, size: 14),
-            label: Text(_pending ? 'Returning…' : 'Return to GalleryZone'),
-          ),
-        ],
-      ),
-    );
-  }
-}
+// _ReturnDialog + _ReturnDialogState removed 16 Dec 2026 — aggregator-side
+// early returns no longer exist on either web or mobile. See the top-of-file
+// comment on showReturnHolding() for the rationale.
 
 /// A label with a line of explanation, and its figure.
 class _MoneyLine extends StatelessWidget {

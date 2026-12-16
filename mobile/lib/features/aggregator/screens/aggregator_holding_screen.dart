@@ -327,10 +327,10 @@ class _HoldingBody extends ConsumerWidget {
                             onPressed: () => showRecordSale(context, view),
                             child: const Text('Record sale'),
                           ),
-                          OutlinedButton(
-                            onPressed: () => showReturnHolding(context, view),
-                            child: const Text('Return'),
-                          ),
+                          // "Return" removed 16 Dec 2026 — the 30-day
+                          // auto-expire sweep handles returns; admin keeps a
+                          // force-return escape hatch via /admin/reservations.
+                          // See web holding-detail.tsx for the full rationale.
                           OutlinedButton.icon(
                             onPressed: () =>
                                 showReportHoldingIssue(context, view),
