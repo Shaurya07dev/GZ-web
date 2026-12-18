@@ -1,0 +1,247 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useState } from "react";
+
+// A "display card" for an Oeuvre piece — a printable snapshot with
+// the artwork image on the left and a QR to the public passport on the
+// right. Ceremonial look (gold borders, serif type) matching .in's
+// certificate style so the two products visibly share a house.
+// Container-query units (cqw) keep it crisp at any size; the owner can
+// print it 148mm wide and it stays sharp.
+
+export interface DisplayCardProps {
+  title: string;
+  artistName: string;
+  artForm: string;
+  medium: string;
+  dimensions: string;
+  yearCreated: number | null;
+  acquiredNote: string | null;
+  isCommission: boolean;
+  coverImageUrl: string | null;
+  passportId: string;
+  passportUrl: string;
+}
+
+const GOLD = "#c9a46b";
+const GOLD_BRIGHT = "#e8c389";
+
+export function DisplayCard(props: DisplayCardProps) {
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+
+  // Lazy QR generation — only the client needs it, so we fetch the
+  // qrcode module on demand. No server-side rendering cost.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const QRCode = (await import("qrcode")).default;
+        const url = await QRCode.toDataURL(props.passportUrl, {
+          errorCorrectionLevel: "M",
+          margin: 1,
+          scale: 10,
+          color: { dark: "#1a1309", light: "#f5efe6" },
+        });
+        if (!cancelled) setQrDataUrl(url);
+      } catch (err) {
+        console.warn("qr generation failed", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [props.passportUrl]);
+
+  return (
+    <div
+      style={{
+        containerType: "inline-size",
+        background: "linear-gradient(145deg, #15110f, #0b0908)",
+        border: `2px solid ${GOLD}`,
+        borderRadius: 14,
+        padding: 0,
+        aspectRatio: "16 / 10", // 148×92 printable
+        position: "relative",
+        overflow: "hidden",
+        boxShadow: "0 0 60px -15px rgba(201,164,107,0.35)",
+      }}
+    >
+      {/* Decorative inner border */}
+      <div
+        style={{
+          position: "absolute",
+          inset: "3.2cqw",
+          border: `1px solid rgba(201,164,107,0.35)`,
+          borderRadius: 10,
+          pointerEvents: "none",
+        }}
+      />
+
+      <div
+        style={{
+          position: "absolute",
+          inset: "4.8cqw",
+          display: "grid",
+          gridTemplateColumns: "1.3fr 1fr",
+          gap: "4.5cqw",
+        }}
+      >
+        {/* LEFT: artwork image + title */}
+        <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              borderRadius: 6,
+              overflow: "hidden",
+              background: "#1d1814",
+              border: "1px solid rgba(201,164,107,0.25)",
+            }}
+          >
+            {props.coverImageUrl ? (
+              <Image
+                src={props.coverImageUrl}
+                alt={props.title}
+                fill
+                sizes="400px"
+                style={{ objectFit: "cover" }}
+                unoptimized
+              />
+            ) : (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "rgba(145,133,119,0.6)",
+                  fontSize: "2.2cqw",
+                }}
+              >
+                No image
+              </div>
+            )}
+          </div>
+          <div style={{ marginTop: "2cqw" }}>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "3.2cqw",
+                fontFamily: "ui-serif, Georgia, 'Times New Roman', serif",
+                fontWeight: 400,
+                color: "#f5efe6",
+                lineHeight: 1.1,
+                letterSpacing: "-0.015em",
+              }}
+            >
+              {props.title}
+            </p>
+            {props.artistName && (
+              <p
+                style={{
+                  margin: "0.6cqw 0 0",
+                  fontSize: "1.9cqw",
+                  color: "rgba(201,164,107,0.9)",
+                  letterSpacing: "0.04em",
+                }}
+              >
+                by {props.artistName}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT: details + QR */}
+        <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
+          <div>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "1.5cqw",
+                letterSpacing: "0.22em",
+                textTransform: "uppercase",
+                color: GOLD,
+              }}
+            >
+              GalleryZone · Oeuvre
+            </p>
+            <h3
+              style={{
+                margin: "0.8cqw 0 2cqw",
+                fontSize: "2cqw",
+                fontFamily: "ui-serif, Georgia, 'Times New Roman', serif",
+                fontWeight: 400,
+                color: "#f5efe6",
+              }}
+            >
+              Collector&rsquo;s passport
+            </h3>
+            <DetailRow label="Art form" value={formatArtForm(props.artForm)} />
+            {props.medium && <DetailRow label="Medium" value={props.medium} />}
+            {props.dimensions && <DetailRow label="Dimensions" value={props.dimensions} />}
+            {props.yearCreated !== null && <DetailRow label="Year" value={String(props.yearCreated)} />}
+            {props.acquiredNote && <DetailRow label="Acquired" value={props.acquiredNote} />}
+            {props.isCommission && (
+              <p
+                style={{
+                  margin: "1.2cqw 0 0",
+                  fontSize: "1.3cqw",
+                  color: GOLD_BRIGHT,
+                  letterSpacing: "0.12em",
+                  textTransform: "uppercase",
+                  fontWeight: 500,
+                }}
+              >
+                ✦ Commissioned work
+              </p>
+            )}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "flex-end", gap: "2.4cqw" }}>
+            <div
+              style={{
+                width: "14cqw",
+                height: "14cqw",
+                background: "#f5efe6",
+                padding: "0.7cqw",
+                borderRadius: 4,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {qrDataUrl && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={qrDataUrl} alt="Scan for passport" style={{ width: "100%", height: "100%" }} />
+              )}
+            </div>
+            <div style={{ fontSize: "1.3cqw", color: "rgba(201,164,107,0.75)", lineHeight: 1.4 }}>
+              <p style={{ margin: 0, textTransform: "uppercase", letterSpacing: "0.15em" }}>Scan to verify</p>
+              <p style={{ margin: "0.5cqw 0 0", fontFamily: "ui-monospace, monospace", color: "rgba(245,239,230,0.6)", fontSize: "1.2cqw" }}>
+                {props.passportId.slice(0, 10)}…
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ display: "flex", gap: "1.5cqw", padding: "0.5cqw 0", borderBottom: "1px dotted rgba(201,164,107,0.18)" }}>
+      <span style={{ fontSize: "1.3cqw", color: "rgba(145,133,119,0.9)", letterSpacing: "0.08em", textTransform: "uppercase", minWidth: "7cqw" }}>
+        {label}
+      </span>
+      <span style={{ fontSize: "1.6cqw", color: "#f5efe6", flex: 1 }}>{value}</span>
+    </div>
+  );
+}
+
+function formatArtForm(a: string): string {
+  const words = a.replace(/_/g, " ").split(" ");
+  return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}

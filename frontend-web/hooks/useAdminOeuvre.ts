@@ -32,3 +32,29 @@ export function useAdminOeuvreUnlinkNfcMutation() {
     },
   });
 }
+
+export function useAdminOeuvreApproveMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (artworkId: string) => adminOeuvreService.approve(artworkId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-oeuvre-artworks"] }),
+  });
+}
+
+export function useAdminOeuvreRejectMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ artworkId, reason }: { artworkId: string; reason: string }) =>
+      adminOeuvreService.reject(artworkId, reason),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-oeuvre-artworks"] }),
+  });
+}
+
+export function useAdminOeuvreMarkCommissionMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ artworkId, isCommission }: { artworkId: string; isCommission: boolean }) =>
+      adminOeuvreService.markCommission(artworkId, isCommission),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-oeuvre-artworks"] }),
+  });
+}

@@ -15,6 +15,8 @@ export interface AdminOeuvreUser {
   createdAt: string;
 }
 
+export type AdminOeuvreReviewStatus = "draft" | "submitted" | "approved" | "rejected";
+
 export interface AdminOeuvreArtwork {
   id: string;
   ownerId: string;
@@ -24,9 +26,18 @@ export interface AdminOeuvreArtwork {
   artForm: string;
   medium: string;
   dimensions: string;
+  artistName: string;
+  yearCreated: number | null;
+  acquiredNote: string | null;
   photoPaths: string[];
   passportId: string;
   hasNfc: boolean;
+  reviewStatus: AdminOeuvreReviewStatus;
+  rejectReason: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  isCommission: boolean;
   createdAt: string;
   updatedAt: string;
   nfc: {
@@ -66,4 +77,13 @@ export const adminOeuvreService = {
 
   unlinkNfc: (artworkId: string, reason: string): Promise<{ ok: true }> =>
     http.post(`/v1/admin/oeuvre/artworks/${encodeURIComponent(artworkId)}/unlink-nfc`, { reason }),
+
+  approve: (artworkId: string): Promise<{ ok: true }> =>
+    http.post(`/v1/admin/oeuvre/artworks/${encodeURIComponent(artworkId)}/approve`, {}),
+
+  reject: (artworkId: string, reason: string): Promise<{ ok: true }> =>
+    http.post(`/v1/admin/oeuvre/artworks/${encodeURIComponent(artworkId)}/reject`, { reason }),
+
+  markCommission: (artworkId: string, isCommission: boolean): Promise<{ ok: true }> =>
+    http.post(`/v1/admin/oeuvre/artworks/${encodeURIComponent(artworkId)}/mark-commission`, { isCommission }),
 };

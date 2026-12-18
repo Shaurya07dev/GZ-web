@@ -89,6 +89,10 @@ export interface OeuvrePassport {
     artForm: OeuvreArtForm;
     medium: string;
     dimensions: string;
+    artistName: string;
+    yearCreated: number | null;
+    acquiredNote: string | null;
+    isCommission: boolean;
     photoPaths: string[];
   } | null;
 }

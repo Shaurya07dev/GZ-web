@@ -4,6 +4,7 @@ import Image from "next/image";
 import { use } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SiteHeader } from "../../../site-header";
+import { DisplayCard } from "@/components/display-card";
 import {
   oeuvrePhotoUrl,
   oeuvreService,
@@ -11,8 +12,14 @@ import {
 } from "@/lib/oeuvre-service";
 
 // Public page — no auth required. Scanning an NFC tag or opening a
-// shared passport link lands here. Designed as a showpiece: this is
-// what a collector, a buyer, or the next generation will see.
+// shared passport link lands here. Three sections top → bottom:
+//   1. Display card — the certificate-styled snapshot anyone can
+//      recognise as official provenance (artwork image + QR back to
+//      this page + GalleryZone branding).
+//   2. Chain of ownership — timeline of past owners with the current
+//      owner highlighted in gold.
+//   3. Verified-by block — passport id + GalleryZone footer so the
+//      scanner knows who's behind the chain.
 export default function PublicPassportPage(props: { params: Promise<{ passportId: string }> }) {
   const { passportId } = use(props.params);
   const query = useQuery({
@@ -47,43 +54,69 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
   const art = passport.artwork;
   const chainNewestFirst = [...passport.chain].reverse();
   const totalOwners = passport.chain.length;
+  const cover = art?.photoPaths[0] ? oeuvrePhotoUrl(art.photoPaths[0]) : null;
+  const passportUrl = typeof window !== "undefined" ? window.location.href : "";
 
   return (
     <article style={{ maxWidth: 920, margin: "0 auto" }}>
-      <header style={{ textAlign: "center", marginBottom: "var(--sp-10)" }}>
+      <header style={{ textAlign: "center", marginBottom: "var(--sp-8)" }}>
         <p className="eyebrow">Oeuvre passport</p>
         <h1 className="wordmark" style={{ marginTop: 12, marginBottom: 8 }}>
           {art?.title ?? "(artwork removed)"}
         </h1>
-        {art && (
-          <p className="dim" style={{ fontSize: "1rem", margin: 0 }}>
-            {capitalize(art.artForm.replace("_", " "))}
-            {art.medium && ` · ${art.medium}`}
-            {art.dimensions && ` · ${art.dimensions}`}
+        {art?.artistName && (
+          <p className="dim" style={{ fontSize: "1.05rem", margin: "0 0 6px" }}>
+            by <strong style={{ color: "var(--fg)" }}>{art.artistName}</strong>
           </p>
         )}
-        <div className="sp-24" />
-        <span className="badge badge-gold">
+        <span className="badge badge-gold" style={{ marginTop: 10 }}>
           Current owner · {passport.currentOwnerDisplayName}
         </span>
+        {art?.isCommission && (
+          <>
+            {" "}
+            <span className="badge badge-gold" style={{ marginTop: 10 }}>
+              Commissioned work
+            </span>
+          </>
+        )}
       </header>
 
-      {art && art.photoPaths.length > 0 && (
+      {/* Display card — the ceremonial snapshot */}
+      {art && (
+        <section style={{ marginBottom: "var(--sp-10)" }}>
+          <DisplayCard
+            title={art.title}
+            artistName={art.artistName}
+            artForm={art.artForm}
+            medium={art.medium}
+            dimensions={art.dimensions}
+            yearCreated={art.yearCreated}
+            acquiredNote={art.acquiredNote}
+            isCommission={art.isCommission}
+            coverImageUrl={cover}
+            passportId={passport.passportId}
+            passportUrl={passportUrl}
+          />
+        </section>
+      )}
+
+      {/* Extra photos */}
+      {art && art.photoPaths.length > 1 && (
         <section
           style={{
             display: "grid",
-            gridTemplateColumns:
-              art.photoPaths.length === 1 ? "1fr" : "repeat(auto-fit, minmax(300px, 1fr))",
+            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
             gap: "var(--sp-3)",
             marginBottom: "var(--sp-10)",
           }}
         >
-          {art.photoPaths.map((p, i) => (
+          {art.photoPaths.slice(1).map((p, i) => (
             <div
               key={p}
               style={{
                 position: "relative",
-                aspectRatio: art.photoPaths.length === 1 ? "16 / 10" : "4 / 3",
+                aspectRatio: "4 / 3",
                 background: "var(--bg-elev-2)",
                 borderRadius: "var(--radius-lg)",
                 overflow: "hidden",
@@ -92,9 +125,9 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
             >
               <Image
                 src={oeuvrePhotoUrl(p)}
-                alt={`${art.title} — photo ${i + 1}`}
+                alt={`${art.title} — photo ${i + 2}`}
                 fill
-                sizes="(max-width: 700px) 90vw, 440px"
+                sizes="(max-width: 700px) 90vw, 360px"
                 style={{ objectFit: "cover" }}
                 unoptimized
               />
@@ -157,9 +190,11 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
             GalleryZone Oeuvre
           </h3>
           <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
-            This passport is tied to a physical NFC tag on the artwork. Every
-            transfer of ownership was accepted by the receiving party on this
-            platform. Owners can be viewed but not edited by anyone else.
+            This passport is tied to an NFC tag on the artwork. Every
+            transfer was accepted by the receiving party on this
+            platform. Admins approve every piece before it reaches a
+            passport, and the chain of custody can only be appended to,
+            not rewritten.
           </p>
           <div className="rule" />
           <p className="eyebrow" style={{ marginBottom: 6 }}>Passport ID</p>
@@ -195,11 +230,6 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
       </footer>
     </article>
   );
-}
-
-function capitalize(s: string): string {
-  if (!s) return s;
-  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function formatDate(iso: string): string {

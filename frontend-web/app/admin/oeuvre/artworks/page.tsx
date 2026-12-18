@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Gem, Loader2, Unlink } from "lucide-react";
+import { Check, Gem, Loader2, Sparkles, Star, Unlink, X } from "lucide-react";
 import { AdminPageHeader } from "@/features/admin/admin-page-header";
 import {
   AdminDataTable,
@@ -12,10 +12,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { RejectReasonDialog } from "@/features/admin/reject-reason-dialog";
 import {
+  useAdminOeuvreApproveMutation,
   useAdminOeuvreArtworks,
+  useAdminOeuvreMarkCommissionMutation,
+  useAdminOeuvreRejectMutation,
   useAdminOeuvreUnlinkNfcMutation,
 } from "@/hooks/useAdminOeuvre";
-import type { AdminOeuvreArtwork } from "@/services/adminOeuvreService";
+import type { AdminOeuvreArtwork, AdminOeuvreReviewStatus } from "@/services/adminOeuvreService";
+import { cn } from "@/lib/utils";
 
 const PUBLIC_ART_URL = (process.env.NEXT_PUBLIC_OEUVRE_SITE_URL ?? "https://galleryzone.art").replace(/\/$/, "");
 
@@ -24,7 +28,13 @@ export default function AdminOeuvreArtworksPage() {
   const rows = data?.artworks ?? [];
 
   const [unlinkTarget, setUnlinkTarget] = useState<AdminOeuvreArtwork | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<AdminOeuvreArtwork | null>(null);
   const unlinkMutation = useAdminOeuvreUnlinkNfcMutation();
+  const approveMutation = useAdminOeuvreApproveMutation();
+  const rejectMutation = useAdminOeuvreRejectMutation();
+  const commissionMutation = useAdminOeuvreMarkCommissionMutation();
+
+  const submittedCount = rows.filter((r) => r.reviewStatus === "submitted").length;
 
   const columns: AdminDataTableColumn<AdminOeuvreArtwork>[] = [
     {
@@ -32,8 +42,17 @@ export default function AdminOeuvreArtworksPage() {
       header: "Piece",
       render: (row) => (
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-foreground">{row.title}</p>
+          <p className="truncate text-sm font-medium text-foreground">
+            {row.title}
+            {row.isCommission && (
+              <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[10px] font-medium text-gold-bright">
+                <Sparkles className="size-2.5" />
+                Commission
+              </span>
+            )}
+          </p>
           <p className="truncate text-xs text-muted-foreground">
+            {row.artistName ? `by ${row.artistName} · ` : ""}
             {capitalize(row.artForm.replace("_", " "))}
             {row.medium ? ` · ${row.medium}` : ""}
           </p>
@@ -53,6 +72,13 @@ export default function AdminOeuvreArtworksPage() {
       ),
       sortable: true,
       sortValue: (r) => r.ownerDisplayName,
+    },
+    {
+      key: "review",
+      header: "Review",
+      render: (row) => <ReviewBadge status={row.reviewStatus} rejectReason={row.rejectReason} />,
+      sortable: true,
+      sortValue: (r) => reviewRank(r.reviewStatus),
     },
     {
       key: "nfc",
@@ -84,14 +110,64 @@ export default function AdminOeuvreArtworksPage() {
       key: "actions",
       header: "Actions",
       render: (row) => (
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          {row.reviewStatus === "submitted" && (
+            <>
+              <Button
+                variant="default"
+                size="sm"
+                disabled={approveMutation.isPending}
+                onClick={async () => {
+                  try {
+                    await approveMutation.mutateAsync(row.id);
+                    toast.success(`Approved "${row.title}"`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Couldn't approve");
+                  }
+                }}
+              >
+                <Check className="size-3.5" />
+                Approve
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setRejectTarget(row)}
+              >
+                <X className="size-3.5" />
+                Reject
+              </Button>
+            </>
+          )}
+          {row.reviewStatus === "approved" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={commissionMutation.isPending}
+              onClick={async () => {
+                try {
+                  await commissionMutation.mutateAsync({
+                    artworkId: row.id,
+                    isCommission: !row.isCommission,
+                  });
+                  toast.success(row.isCommission ? "Unmarked commission" : "Marked as commission");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Couldn't update");
+                }
+              }}
+              title={row.isCommission ? "Remove commission badge" : "Mark this piece as commissioned"}
+            >
+              <Star className={cn("size-3.5", row.isCommission && "fill-gold text-gold")} />
+              {row.isCommission ? "Unmark" : "Commission"}
+            </Button>
+          )}
           <Link
             href={`${PUBLIC_ART_URL}/verify/oeuvre/${encodeURIComponent(row.passportId)}`}
             target="_blank"
             rel="noreferrer"
-            className="text-xs text-gold-bright underline-offset-2 hover:underline"
+            className="text-xs text-gold-bright underline-offset-2 hover:underline whitespace-nowrap"
           >
-            Open passport
+            Passport ↗
           </Link>
           {row.hasNfc && (
             <Button
@@ -115,17 +191,38 @@ export default function AdminOeuvreArtworksPage() {
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader
-        title="Oeuvre artworks"
-        description="Every registered self-custody piece. Admin can force-unlink an NFC tag for defective or reported chips."
-      />
+      <div className="flex items-start justify-between gap-4">
+        <AdminPageHeader
+          title="Oeuvre artworks"
+          description="Review submissions, approve for public passport + NFC, flag commissions, force-unlink NFC tags."
+        />
+        {submittedCount > 0 && (
+          <div className="rounded-lg border border-gold/40 bg-gold/10 px-3 py-2 text-sm text-gold-bright">
+            {submittedCount} waiting for review
+          </div>
+        )}
+      </div>
       <AdminDataTable
         rows={rows}
         columns={columns}
         isLoading={isPending}
         getRowKey={(r) => r.id}
-        searchPlaceholder="Search by title or owner"
-        searchValue={(r) => `${r.title} ${r.ownerDisplayName} ${r.ownerEmail}`}
+        searchPlaceholder="Search by title, artist, or owner"
+        searchValue={(r) => `${r.title} ${r.artistName} ${r.ownerDisplayName} ${r.ownerEmail}`}
+        filters={[
+          {
+            key: "review",
+            label: "Review",
+            options: [
+              { value: "submitted", label: "Waiting for review" },
+              { value: "approved", label: "Approved" },
+              { value: "rejected", label: "Rejected" },
+              { value: "draft", label: "Draft" },
+            ],
+            matches: (r, v) => r.reviewStatus === v,
+            defaultValue: "submitted",
+          },
+        ]}
         emptyTitle="No Oeuvre artworks yet"
         emptyDescription="Pieces appear here as soon as a user registers one on galleryzone.art."
         emptyIcon={Gem}
@@ -165,8 +262,72 @@ export default function AdminOeuvreArtworksPage() {
           }
         }}
       />
+
+      <RejectReasonDialog
+        open={rejectTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRejectTarget(null);
+        }}
+        title={rejectTarget ? `Reject "${rejectTarget.title}"?` : "Reject piece"}
+        description={
+          rejectTarget ? (
+            <p className="text-sm">
+              Sends the owner an email with your reason. The piece goes back
+              to a draft-like state; they can edit + resubmit.
+            </p>
+          ) : null
+        }
+        label="What needs to change?"
+        placeholder="e.g. Photos are too dark — please re-shoot in daylight"
+        confirmLabel="Send rejection"
+        helpText="Owner gets this reason by email."
+        isPending={rejectMutation.isPending}
+        onSubmit={async (reason) => {
+          if (!rejectTarget) return;
+          try {
+            await rejectMutation.mutateAsync({ artworkId: rejectTarget.id, reason });
+            toast.success(`Rejected "${rejectTarget.title}"`);
+            setRejectTarget(null);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Couldn't reject");
+          }
+        }}
+      />
     </div>
   );
+}
+
+function ReviewBadge({ status, rejectReason }: { status: AdminOeuvreReviewStatus; rejectReason: string | null }) {
+  if (status === "submitted") {
+    return (
+      <span className="inline-flex rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[11px] font-medium text-gold-bright">
+        Waiting for review
+      </span>
+    );
+  }
+  if (status === "approved") {
+    return (
+      <span className="inline-flex rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+        Approved
+      </span>
+    );
+  }
+  if (status === "rejected") {
+    return (
+      <span
+        className="inline-flex rounded-full border border-red-500/40 bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-300"
+        title={rejectReason ?? ""}
+      >
+        Rejected
+      </span>
+    );
+  }
+  return <span className="text-xs text-muted-foreground">Draft</span>;
+}
+
+function reviewRank(s: AdminOeuvreReviewStatus): number {
+  // Submitted first — that's what admin's actioning
+  return s === "submitted" ? 0 : s === "rejected" ? 1 : s === "draft" ? 2 : 3;
 }
 
 function capitalize(s: string): string {

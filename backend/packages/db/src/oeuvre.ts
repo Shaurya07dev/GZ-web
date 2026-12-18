@@ -86,7 +86,19 @@ export interface OeuvrePassportView {
   currentOwnerId: string;
   currentOwnerDisplayName: string;
   chain: OeuvrePassportChainEntry[];
-  artwork: Pick<OeuvreArtworkDoc, "title" | "artForm" | "medium" | "dimensions" | "photoPaths"> | null;
+  /** Fields the public passport page + display card need. All
+   *  snapshots of the approved artwork doc at scan time. */
+  artwork: {
+    title: string;
+    artForm: OeuvreArtForm;
+    medium: string;
+    dimensions: string;
+    artistName: string;
+    yearCreated: number | null;
+    acquiredNote: string | null;
+    isCommission: boolean;
+    photoPaths: string[];
+  } | null;
 }
 
 // --- Serialisers --------------------------------------------------------
@@ -157,6 +169,10 @@ function serializePassport(passportId: string, doc: OeuvrePassportDoc, art: Oeuv
           artForm: art.artForm,
           medium: art.medium,
           dimensions: art.dimensions,
+          artistName: art.artistName ?? "",
+          yearCreated: art.yearCreated ?? null,
+          acquiredNote: art.acquiredNote ?? null,
+          isCommission: art.isCommission ?? false,
           photoPaths: art.photoPaths,
         }
       : null,
