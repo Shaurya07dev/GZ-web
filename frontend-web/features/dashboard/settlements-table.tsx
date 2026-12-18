@@ -22,10 +22,11 @@ import type { Settlement, SettlementStatus } from "@/types/admin";
 
 const STATUSES: SettlementStatus[] = ["pending", "processed", "failed"];
 
-function settlementTotal(row: Settlement): number {
-  return row.artistAmount + row.aggregatorCommission + row.platformRevenue;
-}
-
+// 18 Dec 2026 — owner feedback: the artist-side settlements view used to
+// expose a "Platform fee" column. That label was wrong (it's GalleryZone's
+// margin, not a fee the artist pays) and there's no reason to surface it
+// to the artist at all — they care about their own payout. Dropped the
+// column from the list and the matching row from the detail dialog.
 export function SettlementsTable() {
   const { data: settlements, isPending } = useArtistSettlements();
   const [active, setActive] = useState<Settlement | null>(null);
@@ -57,17 +58,6 @@ export function SettlementsTable() {
       ),
       sortable: true,
       sortValue: (row) => row.artistAmount,
-    },
-    {
-      key: "platform",
-      header: "Platform fee",
-      render: (row) => (
-        <span className="text-sm tabular-nums text-muted-foreground">
-          {formatINR(row.platformRevenue)}
-        </span>
-      ),
-      sortable: true,
-      sortValue: (row) => row.platformRevenue,
     },
     {
       key: "status",
@@ -120,7 +110,8 @@ function SettlementDetailDialog({
   settlement: Settlement | null;
   onClose: () => void;
 }) {
-  const total = settlement ? settlementTotal(settlement) : 0;
+  const hasAggregatorCommission =
+    settlement !== null && settlement.aggregatorCommission > 0;
 
   return (
     <Dialog
@@ -140,29 +131,24 @@ function SettlementDetailDialog({
             </div>
 
             <dl className="space-y-2.5">
-              <Split
-                label="Your payout"
-                value={settlement.artistAmount}
-                total={total}
-              />
-              <Split
-                label="Aggregator commission"
-                value={settlement.aggregatorCommission}
-                total={total}
-              />
-              <Split
-                label="Platform fee"
-                value={settlement.platformRevenue}
-                total={total}
-              />
-              <div className="flex items-baseline justify-between border-t border-border pt-2.5">
+              <div className="flex items-baseline justify-between gap-3">
                 <dt className="text-sm font-medium text-foreground">
-                  Order total
+                  Your payout
                 </dt>
                 <dd className="font-display text-lg font-semibold tabular-nums text-foreground">
-                  {formatINR(total)}
+                  {formatINR(settlement.artistAmount)}
                 </dd>
               </div>
+              {hasAggregatorCommission && (
+                <div className="flex items-baseline justify-between gap-3 border-t border-border pt-2.5">
+                  <dt className="text-sm text-muted-foreground">
+                    Aggregator commission
+                  </dt>
+                  <dd className="text-sm tabular-nums text-muted-foreground">
+                    {formatINR(settlement.aggregatorCommission)}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border pt-4">
@@ -191,27 +177,3 @@ function SettlementDetailDialog({
   );
 }
 
-function Split({
-  label,
-  value,
-  total,
-}: {
-  label: string;
-  value: number;
-  total: number;
-}) {
-  const share = total > 0 ? Math.round((value / total) * 100) : 0;
-  return (
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="text-sm text-muted-foreground">
-        {label}
-        <span className="ml-1.5 text-xs text-muted-foreground/70">
-          {share}%
-        </span>
-      </dt>
-      <dd className="text-sm tabular-nums text-foreground">
-        {formatINR(value)}
-      </dd>
-    </div>
-  );
-}

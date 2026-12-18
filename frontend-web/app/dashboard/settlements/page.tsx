@@ -12,8 +12,7 @@ export default function ArtistSettlementsPage() {
           Settlements
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          How each sale was split between your payout, aggregator commission,
-          and platform fee.
+          Your payout on every sale, and where it is in the pipeline.
         </p>
       </div>
       <SettlementsTable />

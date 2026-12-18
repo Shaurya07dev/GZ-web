@@ -134,10 +134,17 @@ export class Razorpay {
       },
       body: JSON.stringify({ amount: input.amountPaise, receipt: input.receipt.slice(0, 40), notes: input.notes, speed: "normal" }),
     });
-    const body = (await res.json().catch(() => ({}))) as { id?: string; status?: string; error?: { description?: string } };
+    const body = (await res.json().catch(() => ({}))) as { id?: string; status?: string; error?: { description?: string; reason?: string } };
     if (!res.ok || typeof body.id !== "string") {
-      this.logger.error(`razorpay refund failed for payment ${input.providerPaymentId}: ${res.status} ${body.error?.description ?? ""}`);
-      throw new ServiceUnavailableException({ type: "about:blank", title: "Could not refund the payment", status: 503, code: "gateway_error" });
+      const description = body.error?.description ?? body.error?.reason ?? `Razorpay returned HTTP ${res.status}`;
+      this.logger.error(`razorpay refund failed for payment ${input.providerPaymentId}: ${res.status} ${description}`);
+      throw new ServiceUnavailableException({
+        type: "about:blank",
+        title: "Could not refund the payment",
+        status: 503,
+        code: "gateway_error",
+        detail: `Razorpay rejected the refund: ${description}`,
+      });
     }
     return { id: body.id, status: body.status ?? "processed" };
   }
