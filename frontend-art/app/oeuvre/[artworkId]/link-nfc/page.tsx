@@ -116,7 +116,7 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
                   fontSize: "0.92rem",
                 }}
               >
-                <li>Hold your NTAG 215 chip against the back of this phone.</li>
+                <li>Hold your NTAG 213 chip against the back of this phone.</li>
                 <li>The browser will ask for NFC permission the first time.</li>
                 <li>Once the tag writes, the piece becomes locked to that specific chip.</li>
               </ol>

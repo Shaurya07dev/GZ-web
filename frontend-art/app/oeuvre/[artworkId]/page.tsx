@@ -12,6 +12,7 @@ import {
   oeuvrePhotoUrl,
   oeuvreService,
   type OeuvreArtwork,
+  type OeuvreReviewStatus,
 } from "@/lib/oeuvre-service";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -64,6 +65,7 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
   }
 
   const artwork = query.data;
+  const isApproved = artwork.reviewStatus === "approved";
 
   return (
     <>
@@ -76,9 +78,16 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
             <p className="eyebrow" style={{ marginBottom: 8 }}>
               {capitalize(artwork.artForm.replace("_", " "))}
               {artwork.medium && ` · ${artwork.medium}`}
+              {artwork.yearCreated ? ` · ${artwork.yearCreated}` : ""}
             </p>
             <h1 className="wordmark">{artwork.title}</h1>
-            <p className="muted" style={{ marginTop: 6, fontSize: "0.88rem" }}>
+            {artwork.artistName && (
+              <p style={{ marginTop: 6 }}>
+                <span className="muted">by</span>{" "}
+                <strong style={{ color: "var(--fg)" }}>{artwork.artistName}</strong>
+              </p>
+            )}
+            <p className="muted" style={{ marginTop: 6, fontSize: "0.85rem" }}>
               Passport{" "}
               <code
                 style={{
@@ -91,19 +100,28 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
               >
                 {artwork.passportId.slice(0, 12)}…
               </code>
+              {artwork.isCommission && (
+                <span className="badge badge-gold" style={{ marginLeft: 10, fontSize: "0.65rem" }}>
+                  Commissioned
+                </span>
+              )}
             </p>
           </div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <a
-              className="btn"
-              href={`/verify/oeuvre/${encodeURIComponent(artwork.passportId)}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              View public passport ↗
-            </a>
+            {isApproved && (
+              <a
+                className="btn"
+                href={`/verify/oeuvre/${encodeURIComponent(artwork.passportId)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View public passport ↗
+              </a>
+            )}
           </div>
         </header>
+
+        <ReviewStatusBanner artwork={artwork} />
 
         <div
           style={{
@@ -111,13 +129,14 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
             gridTemplateColumns: "minmax(0, 1.4fr) minmax(280px, 1fr)",
             gap: "var(--sp-6)",
             alignItems: "flex-start",
+            marginTop: "var(--sp-5)",
           }}
         >
           <PhotoSection artwork={artwork} />
           <aside className="flex-col gap-4">
             <MetadataCard artwork={artwork} />
             <NfcCard artwork={artwork} />
-            <TransferCard artwork={artwork} />
+            {isApproved && <TransferCard artwork={artwork} />}
             {!artwork.hasNfc && (
               <>
                 <button
@@ -155,6 +174,119 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
         }
       `}</style>
     </>
+  );
+}
+
+// --- Review status banner ------------------------------------------------
+
+function ReviewStatusBanner({ artwork }: { artwork: OeuvreArtwork }) {
+  const qc = useQueryClient();
+  const submit = useMutation({
+    mutationFn: () => oeuvreService.submitForReview(artwork.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["oeuvre-artwork", artwork.id] }),
+  });
+  const status: OeuvreReviewStatus = artwork.reviewStatus;
+  const photoCount = artwork.photoPaths.length;
+
+  if (status === "approved") {
+    return (
+      <div className="card card-highlight" style={{ marginTop: "var(--sp-4)" }}>
+        <p className="eyebrow">Approved</p>
+        <h3 style={{ margin: "6px 0 4px", color: "var(--gold-bright)" }}>
+          Your piece is live on Oeuvre
+        </h3>
+        <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
+          The public passport is viewable. You can now link an NTAG 213 chip so
+          a tap on the artwork opens its passport.
+        </p>
+      </div>
+    );
+  }
+
+  if (status === "submitted") {
+    return (
+      <div className="card card-warning" style={{ marginTop: "var(--sp-4)" }}>
+        <p className="eyebrow">In review</p>
+        <h3 style={{ margin: "6px 0 4px" }}>Waiting for admin approval</h3>
+        <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
+          We&rsquo;ll email you the moment the piece is approved — usually
+          within a business day. Metadata is locked while under review.
+        </p>
+      </div>
+    );
+  }
+
+  if (status === "rejected") {
+    return (
+      <div
+        className="card"
+        style={{
+          marginTop: "var(--sp-4)",
+          borderColor: "var(--destructive)",
+          background: "var(--destructive-soft)",
+        }}
+      >
+        <p className="eyebrow" style={{ color: "var(--destructive)" }}>Changes needed</p>
+        <h3 style={{ margin: "6px 0 4px" }}>Admin asked for a change</h3>
+        {artwork.rejectReason && (
+          <p style={{ margin: "8px 0 var(--sp-3)", fontSize: "0.92rem" }}>
+            <span className="muted">Reason: </span>
+            <strong style={{ color: "var(--fg)" }}>{artwork.rejectReason}</strong>
+          </p>
+        )}
+        <p className="muted" style={{ fontSize: "0.88rem", margin: "0 0 var(--sp-3)" }}>
+          Edit the details or photos below, then resubmit.
+        </p>
+        <button
+          className="btn btn-primary"
+          onClick={() => submit.mutate()}
+          disabled={submit.isPending}
+        >
+          {submit.isPending ? "Resubmitting…" : "Resubmit for review"}
+        </button>
+        {submit.isError && (
+          <p className="error">
+            {submit.error instanceof Error ? submit.error.message : "Couldn't submit"}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  // Draft
+  const canSubmit =
+    artwork.title.trim().length > 0 && artwork.artistName.trim().length > 0 && photoCount >= 1;
+  const missing: string[] = [];
+  if (!artwork.title.trim()) missing.push("title");
+  if (!artwork.artistName.trim()) missing.push("artist name");
+  if (photoCount < 1) missing.push("at least one photo");
+
+  return (
+    <div className="card card-warning" style={{ marginTop: "var(--sp-4)" }}>
+      <p className="eyebrow">Draft</p>
+      <h3 style={{ margin: "6px 0 4px" }}>Ready when you are</h3>
+      <p className="muted" style={{ fontSize: "0.9rem", margin: "0 0 var(--sp-3)" }}>
+        Submit for review when the piece is complete. Approval unlocks the NFC
+        link + public passport.
+      </p>
+      {!canSubmit && missing.length > 0 && (
+        <p className="hint" style={{ margin: "0 0 var(--sp-3)" }}>
+          Still needed: {missing.join(", ")}.
+        </p>
+      )}
+      <button
+        className="btn btn-primary"
+        onClick={() => submit.mutate()}
+        disabled={!canSubmit || submit.isPending}
+      >
+        {submit.isPending ? "Submitting…" : "Submit for review"}
+      </button>
+      {submit.isError && (
+        <p className="error">
+          {submit.error instanceof Error ? submit.error.message : "Couldn't submit"}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -305,6 +437,8 @@ function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
         <Row label="Art form" value={capitalize(artwork.artForm.replace("_", " "))} />
         {artwork.medium && <Row label="Medium" value={artwork.medium} />}
         {artwork.dimensions && <Row label="Dimensions" value={artwork.dimensions} />}
+        {artwork.yearCreated && <Row label="Year" value={String(artwork.yearCreated)} />}
+        {artwork.acquiredNote && <Row label="Acquired" value={artwork.acquiredNote} />}
         {artwork.weightKg && <Row label="Weight" value={`${artwork.weightKg} kg`} />}
         <Row label="Added" value={formatDate(artwork.createdAt)} />
       </dl>
@@ -339,6 +473,7 @@ function Row({ label, value }: { label: string; value: string }) {
 // --- NFC card -----------------------------------------------------------
 
 function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
+  const isApproved = artwork.reviewStatus === "approved";
   return (
     <div className="card card-tight">
       <h3 style={{ marginTop: 0 }}>NFC tag</h3>
@@ -349,10 +484,10 @@ function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
             Scanning the tag resolves to this piece&rsquo;s public passport.
           </p>
         </>
-      ) : (
+      ) : isApproved ? (
         <>
           <p className="muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
-            Pair an NTAG 215 chip so a scan resolves to this piece&rsquo;s
+            Pair an NTAG 213 chip so a scan resolves to this piece&rsquo;s
             passport. Android Chrome needed for the one-tap write.
           </p>
           <div className="sp-16" />
@@ -362,6 +497,14 @@ function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
           >
             Link a tag
           </Link>
+        </>
+      ) : (
+        <>
+          <span className="badge badge-muted">Locked</span>
+          <p className="muted" style={{ marginTop: "var(--sp-3)", fontSize: "0.9rem" }}>
+            NFC pairing unlocks after this piece is approved. Finish the
+            details + photos above and submit for review.
+          </p>
         </>
       )}
     </div>

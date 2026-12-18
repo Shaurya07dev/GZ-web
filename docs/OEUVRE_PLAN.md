@@ -51,7 +51,7 @@ New things to set up (owner action):
 - [ ] **Vercel project** `galleryzone-art` pointed at `frontend-art/` folder in this repo
 - [ ] **Domain**: `galleryzone.art` DNS → Vercel
 - [ ] **Firebase Auth**: add `galleryzone.art` to authorized domains; enable Google if not already enabled
-- [ ] (Optional) NFC tags: order NTAG 215 chips if stock is low; same spec as .in
+- [ ] (Optional) NFC tags: order NTAG 213 chips if stock is low; same spec as .in
 
 ## 3. Data model
 
@@ -262,7 +262,7 @@ owner QAs incrementally.
 None blocking Phase 1, but we'll revisit before Phase 3:
 
 - **Branding**: does `galleryzone.art` share the same wordmark as `.in` or get its own treatment? Default: same.
-- **Pricing on NFC tags**: do we sell tags + ship, or leave the user to source their own NTAG 215? Default: user sources.
+- **Pricing on NFC tags**: do we sell tags + ship, or leave the user to source their own NTAG 213? Default: user sources.
 - **Tag-source trust**: a user could re-link a tag that was already linked on `.in` to an unrelated Oeuvre artwork. Decision needed: do we refuse linking of any UID that already exists in marketplace `artworkNfc`? Default: yes, refuse.
 - **Chain-of-custody display** on the public passport page: show full chain of past owners, or just the most recent? Default: full chain.
 - **COA language**: does the self-declared COA need the GSTIN/CIN footer? No — it's not a tax document. Default: drop both; keep company registry only.

@@ -8,6 +8,8 @@ import { API_URL, http } from "@/lib/api";
 
 export type UserRole = "customer" | "artist" | "aggregator" | "admin" | "oeuvre";
 
+export type OeuvreReviewStatus = "draft" | "submitted" | "approved" | "rejected";
+
 /** The public image URL for an Oeuvre photo key of the form
  *  `oeuvre/{uid}/{nonce}.{ext}`. Backed by the public
  *  /v1/images/oeuvre/:uid/:file route — unguessable because the nonce
@@ -40,10 +42,19 @@ export interface OeuvreArtwork {
   artForm: OeuvreArtForm;
   medium: string;
   dimensions: string;
+  artistName: string;
+  yearCreated: number | null;
+  acquiredNote: string | null;
   weightKg: number | null;
   photoPaths: string[];
   passportId: string;
   hasNfc: boolean;
+  reviewStatus: OeuvreReviewStatus;
+  rejectReason: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  isCommission: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -96,6 +107,9 @@ export interface CreateOeuvreArtworkInput {
   artForm: OeuvreArtForm;
   medium?: string;
   dimensions?: string;
+  artistName?: string;
+  yearCreated?: number | null;
+  acquiredNote?: string | null;
   weightKg?: number | null;
 }
 
@@ -105,6 +119,9 @@ export interface UpdateOeuvreArtworkInput {
   artForm?: OeuvreArtForm;
   medium?: string;
   dimensions?: string;
+  artistName?: string;
+  yearCreated?: number | null;
+  acquiredNote?: string | null;
   weightKg?: number | null;
 }
 
@@ -137,6 +154,9 @@ export const oeuvreService = {
 
   deleteArtwork: (id: string): Promise<void> =>
     http.delete(`/v2/oeuvre/artworks/${encodeURIComponent(id)}`),
+
+  submitForReview: (id: string): Promise<OeuvreArtwork> =>
+    http.post<OeuvreArtwork>(`/v2/oeuvre/artworks/${encodeURIComponent(id)}/submit-for-review`, {}),
 
   // --- Photos ----------------------------------------------------------
   photoUploadUrl: (

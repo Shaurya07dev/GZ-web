@@ -63,7 +63,7 @@ export default function LandingPage() {
               <Feature
                 step="02"
                 title="Link an NFC tag"
-                body="Tap an NTAG 215 chip against your phone. The tag physically travels with the artwork from here on."
+                body="Tap an NTAG 213 chip against your phone. The tag physically travels with the artwork from here on."
               />
               <Feature
                 step="03"

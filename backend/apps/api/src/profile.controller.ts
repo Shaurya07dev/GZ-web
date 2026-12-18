@@ -129,7 +129,7 @@ export class ProfileController {
     return { ...profile, freeAccess };
   }
 
-  @Roles("customer", "artist", "aggregator", "admin")
+  @Roles("customer", "artist", "aggregator", "admin", "oeuvre")
   @Get("profile")
   async get(@Req() req: AuthenticatedRequest) {
     const profile = await getOwnProfile(this.db, req.authUser.uid);
@@ -137,7 +137,7 @@ export class ProfileController {
     return this.withFreeAccess(profile);
   }
 
-  @Roles("customer", "artist", "aggregator", "admin")
+  @Roles("customer", "artist", "aggregator", "admin", "oeuvre")
   @Patch("profile")
   async patch(@Req() req: AuthenticatedRequest, @Body(new ZodValidationPipe(patchSchema)) body: PatchBody) {
     try {
@@ -173,7 +173,7 @@ export class ProfileController {
   // Mirrors the artwork image flow: presign → browser PUT → confirm. One
   // "profiles" subpath per uid so the serve route can gate on ownership.
 
-  @Roles("customer", "artist", "aggregator", "admin")
+  @Roles("customer", "artist", "aggregator", "admin", "oeuvre")
   @Post("profile/photo/upload-url")
   async photoUploadUrl(
     @Req() req: AuthenticatedRequest,
@@ -184,7 +184,7 @@ export class ProfileController {
     return { key, uploadUrl, expiresInSeconds: 600, method: "PUT", headers: { "Content-Type": body.contentType } };
   }
 
-  @Roles("customer", "artist", "aggregator", "admin")
+  @Roles("customer", "artist", "aggregator", "admin", "oeuvre")
   @Post("profile/photo/confirm")
   async photoConfirm(
     @Req() req: AuthenticatedRequest,
@@ -220,7 +220,7 @@ export class ProfileController {
     return { photoUrl };
   }
 
-  @Roles("customer", "artist", "aggregator", "admin")
+  @Roles("customer", "artist", "aggregator", "admin", "oeuvre")
   @Delete("profile/photo")
   async photoDelete(@Req() req: AuthenticatedRequest) {
     const previous = await getProfilePhotoUrl(this.db, req.authUser.uid);
