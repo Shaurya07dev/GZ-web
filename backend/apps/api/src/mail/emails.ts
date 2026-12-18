@@ -1129,6 +1129,64 @@ export class Emails {
       );
     }
   }
+
+  /** Owner submitted a piece for review — receipt to owner + nudge to admin. */
+  async oeuvreSubmittedForReview(input: { artworkId: string }) {
+    const art = await this.read<import("@galleryzone/db").OeuvreArtworkDoc>(
+      Collections.oeuvreArtworks,
+      input.artworkId,
+    );
+    if (!art) return;
+    const owner = await this.user(art.ownerId);
+    if (owner) {
+      await this.deliver(
+        `oeuvre-submitted/${input.artworkId}`,
+        owner.email,
+        T.oeuvreSubmittedForReview({ title: art.title }, this.ctx),
+      );
+    }
+    const admins = await this.admins();
+    await this.deliver(
+      `oeuvre-submitted-admin/${input.artworkId}`,
+      admins,
+      T.oeuvreSubmittedForReviewAdmin(
+        { title: art.title, ownerName: owner?.name ?? "A user", artworkId: input.artworkId },
+        this.ctx,
+      ),
+    );
+  }
+
+  /** Admin approved — owner can now link NFC. */
+  async oeuvreApproved(input: { artworkId: string }) {
+    const art = await this.read<import("@galleryzone/db").OeuvreArtworkDoc>(
+      Collections.oeuvreArtworks,
+      input.artworkId,
+    );
+    if (!art) return;
+    const owner = await this.user(art.ownerId);
+    if (!owner) return;
+    await this.deliver(
+      `oeuvre-approved/${input.artworkId}`,
+      owner.email,
+      T.oeuvreApproved({ title: art.title }, this.ctx),
+    );
+  }
+
+  /** Admin rejected — owner edits + resubmits. */
+  async oeuvreRejected(input: { artworkId: string }) {
+    const art = await this.read<import("@galleryzone/db").OeuvreArtworkDoc>(
+      Collections.oeuvreArtworks,
+      input.artworkId,
+    );
+    if (!art) return;
+    const owner = await this.user(art.ownerId);
+    if (!owner) return;
+    await this.deliver(
+      `oeuvre-rejected/${input.artworkId}/${art.reviewedAt?.toMillis() ?? "x"}`,
+      owner.email,
+      T.oeuvreRejected({ title: art.title, reason: art.rejectReason ?? "No reason given" }, this.ctx),
+    );
+  }
 }
 
 function buildSizeText(artwork: ArtworkDoc): string | null {

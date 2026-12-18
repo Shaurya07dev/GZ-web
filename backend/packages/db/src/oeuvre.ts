@@ -10,9 +10,11 @@ import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore"
 import {
   Collections,
   oeuvreArtFormValues,
+  oeuvreArtworkReviewStatusValues,
   oeuvreTransferStatusValues,
   type OeuvreArtForm,
   type OeuvreArtworkDoc,
+  type OeuvreArtworkReviewStatus,
   type OeuvreNfcDoc,
   type OeuvrePassportDoc,
   type OeuvreTransferDoc,
@@ -38,10 +40,19 @@ export interface OeuvreArtworkView {
   artForm: OeuvreArtForm;
   medium: string;
   dimensions: string;
+  artistName: string;
+  yearCreated: number | null;
+  acquiredNote: string | null;
   weightKg: number | null;
   photoPaths: string[];
   passportId: string;
   hasNfc: boolean;
+  reviewStatus: OeuvreArtworkReviewStatus;
+  rejectReason: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  isCommission: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -94,10 +105,19 @@ function serializeArtwork(id: string, doc: OeuvreArtworkDoc): OeuvreArtworkView 
     artForm: doc.artForm,
     medium: doc.medium,
     dimensions: doc.dimensions,
+    artistName: doc.artistName ?? "",
+    yearCreated: doc.yearCreated ?? null,
+    acquiredNote: doc.acquiredNote ?? null,
     weightKg: doc.weightKg,
     photoPaths: doc.photoPaths,
     passportId: doc.passportId,
     hasNfc: doc.hasNfc,
+    reviewStatus: doc.reviewStatus ?? "draft",
+    rejectReason: doc.rejectReason ?? null,
+    submittedAt: tsToIso(doc.submittedAt),
+    reviewedAt: tsToIso(doc.reviewedAt),
+    reviewedBy: doc.reviewedBy ?? null,
+    isCommission: doc.isCommission ?? false,
     createdAt: tsToIso(doc.createdAt) ?? new Date(0).toISOString(),
     updatedAt: tsToIso(doc.updatedAt) ?? new Date(0).toISOString(),
   };
@@ -153,6 +173,11 @@ export interface CreateOeuvreArtworkInput {
   artForm: OeuvreArtForm;
   medium: string;
   dimensions: string;
+  /** Who made the artwork — free text. Required at submit, allowed to
+   *  be empty in draft. */
+  artistName?: string;
+  yearCreated?: number | null;
+  acquiredNote?: string | null;
   weightKg?: number | null;
 }
 
@@ -189,10 +214,19 @@ export async function createOeuvreArtwork(
       artForm: input.artForm,
       medium: input.medium.trim(),
       dimensions: input.dimensions.trim(),
+      artistName: (input.artistName ?? "").trim(),
+      yearCreated: input.yearCreated ?? null,
+      acquiredNote: input.acquiredNote?.trim() || null,
       weightKg: input.weightKg ?? null,
       photoPaths: [],
       passportId: passportRef.id,
       hasNfc: false,
+      reviewStatus: "draft",
+      rejectReason: null,
+      submittedAt: null,
+      reviewedAt: null,
+      reviewedBy: null,
+      isCommission: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -268,15 +302,18 @@ export async function getMyOeuvreArtwork(
   return serializeArtwork(artworkId, doc);
 }
 
-/** Patch an artwork's metadata. Refused once the NFC tag is linked —
- *  the chain-of-custody promise depends on title/medium/dimensions
- *  not drifting after the physical tag is attached. */
+/** Patch an artwork's metadata. Allowed only in draft/rejected states
+ *  (once approved, metadata is frozen — this is what the passport
+ *  depends on). Also refused once the NFC tag is linked. */
 export interface UpdateOeuvreArtworkPatch {
   title?: string | undefined;
   description?: string | undefined;
   artForm?: OeuvreArtForm | undefined;
   medium?: string | undefined;
   dimensions?: string | undefined;
+  artistName?: string | undefined;
+  yearCreated?: number | null | undefined;
+  acquiredNote?: string | null | undefined;
   weightKg?: number | null | undefined;
 }
 export async function updateOeuvreArtwork(
@@ -296,6 +333,17 @@ export async function updateOeuvreArtwork(
         "This artwork's NFC tag is already linked — metadata is locked. Admin can unlink the tag to re-open edits.",
       );
     }
+    const status = doc.reviewStatus ?? "draft";
+    if (status === "approved") {
+      throw new OeuvreError(
+        "This piece is approved — metadata is frozen. Contact support if a correction is needed.",
+      );
+    }
+    if (status === "submitted") {
+      throw new OeuvreError(
+        "This piece is under review — wait for the admin decision before editing, or resubmit after any rejection.",
+      );
+    }
     const normalised: Partial<OeuvreArtworkDoc> = {};
     if (patch.title !== undefined) normalised.title = patch.title.trim();
     if (patch.description !== undefined) normalised.description = patch.description.trim();
@@ -307,6 +355,9 @@ export async function updateOeuvreArtwork(
     }
     if (patch.medium !== undefined) normalised.medium = patch.medium.trim();
     if (patch.dimensions !== undefined) normalised.dimensions = patch.dimensions.trim();
+    if (patch.artistName !== undefined) normalised.artistName = patch.artistName.trim();
+    if (patch.yearCreated !== undefined) normalised.yearCreated = patch.yearCreated;
+    if (patch.acquiredNote !== undefined) normalised.acquiredNote = patch.acquiredNote?.trim() || null;
     if (patch.weightKg !== undefined) normalised.weightKg = patch.weightKg;
     tx.update(ref, { ...normalised, updatedAt: Timestamp.now() });
   });
@@ -415,6 +466,14 @@ export async function linkOeuvreNfc(
     if (!artSnap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
     const art = artSnap.data() as OeuvreArtworkDoc;
     if (art.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    // Review-flow gate: can't link an NFC tag until the admin has
+    // approved the piece. Otherwise anyone could register junk and
+    // stamp a tag with it. Owner directive 17 Dec 2026.
+    if ((art.reviewStatus ?? "draft") !== "approved") {
+      throw new OeuvreError(
+        "Submit this piece for review and wait for approval before linking an NFC tag.",
+      );
+    }
     const nfc = (nfcSnap.data() as OeuvreNfcDoc | undefined) ?? {
       tagUid: null,
       linkedAt: null,
@@ -501,7 +560,11 @@ export async function adminUnlinkOeuvreNfc(
   });
 }
 
-/** Public passport read — what the NFC scan page calls. */
+/** Public passport read — what the NFC scan page calls. Unapproved
+ *  pieces render as "not found" to the public (same 404 as a deleted
+ *  one) — the owner should go through review before the passport is
+ *  reachable. Owner's own detail page still shows a draft; only the
+ *  public endpoint is gated. */
 export async function readOeuvrePassport(
   db: Firestore,
   passportId: string,
@@ -511,6 +574,9 @@ export async function readOeuvrePassport(
   const doc = snap.data() as OeuvrePassportDoc;
   const artSnap = await db.collection(Collections.oeuvreArtworks).doc(doc.artworkId).get();
   const art = artSnap.data() as OeuvreArtworkDoc | undefined;
+  // Review-flow gate: draft / submitted / rejected pieces are not
+  // publicly visible. Return null so the page renders as "not found".
+  if (art && (art.reviewStatus ?? "draft") !== "approved") return null;
   return serializePassport(passportId, doc, art);
 }
 
@@ -749,6 +815,172 @@ export async function expireOverdueOeuvreTransfers(
   return { expiredTransferIds: snap.docs.map((d) => d.id) };
 }
 
+// --- Review lifecycle ---------------------------------------------------
+
+/** Minimum fields a piece needs before the owner can submit it for
+ *  review. Any piece missing them stays in draft. */
+export const OEUVRE_MIN_PHOTOS_FOR_SUBMIT = 1;
+
+/** Owner submits a draft (or rejected) piece for admin review. */
+export async function submitOeuvreArtworkForReview(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if (doc.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    const status = doc.reviewStatus ?? "draft";
+    if (status === "submitted") return; // idempotent
+    if (status === "approved") {
+      throw new OeuvreError("This piece is already approved.");
+    }
+    // Submission requirements — keep it lenient so the user can
+    // actually submit. Admin can still reject with a reason.
+    if (!doc.title?.trim()) throw new OeuvreError("Add a title before submitting.");
+    if (!(doc.artistName ?? "").trim()) {
+      throw new OeuvreError("Add the artist's name before submitting — the admin needs it to approve.");
+    }
+    if ((doc.photoPaths?.length ?? 0) < OEUVRE_MIN_PHOTOS_FOR_SUBMIT) {
+      throw new OeuvreError(`Add at least ${OEUVRE_MIN_PHOTOS_FOR_SUBMIT} photo before submitting.`);
+    }
+    tx.update(ref, {
+      reviewStatus: "submitted",
+      submittedAt: Timestamp.now(),
+      rejectReason: null,
+      updatedAt: Timestamp.now(),
+    });
+  });
+}
+
+/** Admin approves a submitted piece — it's now eligible for NFC + public passport. */
+export async function approveOeuvreArtwork(
+  db: Firestore,
+  artworkId: string,
+  adminUid: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if ((doc.reviewStatus ?? "draft") === "approved") return;
+    const now = Timestamp.now();
+    tx.update(ref, {
+      reviewStatus: "approved",
+      reviewedAt: now,
+      reviewedBy: adminUid,
+      rejectReason: null,
+      updatedAt: now,
+    });
+    tx.create(db.collection(Collections.auditLog).doc(), {
+      adminId: adminUid,
+      action: "oeuvre.artwork_approved",
+      entityType: "oeuvre_artwork",
+      entityId: artworkId,
+      entityLabel: doc.title,
+      detail: null,
+      createdAt: new Date(),
+    });
+  });
+}
+
+/** Admin rejects a submitted piece with a reason — owner can edit + resubmit. */
+export async function rejectOeuvreArtwork(
+  db: Firestore,
+  artworkId: string,
+  adminUid: string,
+  reason: string,
+): Promise<void> {
+  const trimmed = reason.trim();
+  if (trimmed.length < 5) throw new OeuvreError("Give a reason the owner can act on.");
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    const now = Timestamp.now();
+    tx.update(ref, {
+      reviewStatus: "rejected",
+      rejectReason: trimmed,
+      reviewedAt: now,
+      reviewedBy: adminUid,
+      updatedAt: now,
+    });
+    tx.create(db.collection(Collections.auditLog).doc(), {
+      adminId: adminUid,
+      action: "oeuvre.artwork_rejected",
+      entityType: "oeuvre_artwork",
+      entityId: artworkId,
+      entityLabel: doc.title,
+      detail: { reason: trimmed },
+      createdAt: new Date(),
+    });
+  });
+}
+
+/** Admin flips the commission flag — mirror of .in's "mark exclusive"
+ *  action. Shown on the public passport as a "Commissioned work" badge. */
+export async function setOeuvreArtworkCommission(
+  db: Firestore,
+  artworkId: string,
+  adminUid: string,
+  isCommission: boolean,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    tx.update(ref, { isCommission, updatedAt: Timestamp.now() });
+    tx.create(db.collection(Collections.auditLog).doc(), {
+      adminId: adminUid,
+      action: isCommission ? "oeuvre.marked_commission" : "oeuvre.unmarked_commission",
+      entityType: "oeuvre_artwork",
+      entityId: artworkId,
+      entityLabel: doc.title,
+      detail: null,
+      createdAt: new Date(),
+    });
+  });
+}
+
+// --- Invite auto-match --------------------------------------------------
+
+/**
+ * When a new user signs up with an email that matches a pending
+ * transfer's `toContact.email` (invite-to-join flow), link the
+ * transfer to their UID so "Review" appears in the dashboard
+ * immediately. Idempotent; returns the number of transfers linked.
+ */
+export async function linkPendingOeuvreTransfersToNewUser(
+  db: Firestore,
+  userId: string,
+  email: string,
+): Promise<number> {
+  const normalised = email.trim().toLowerCase();
+  if (!normalised) return 0;
+  const snap = await db
+    .collection(Collections.oeuvreTransfers)
+    .where("status", "==", "pending")
+    .where("toContact.email", "==", normalised)
+    .get();
+  if (snap.empty) return 0;
+  const batch = db.batch();
+  let linked = 0;
+  for (const d of snap.docs) {
+    const t = d.data() as OeuvreTransferDoc;
+    if (t.toUserId) continue;
+    batch.update(d.ref, { toUserId: userId });
+    linked += 1;
+  }
+  if (linked > 0) await batch.commit();
+  return linked;
+}
+
 // --- Admin reads --------------------------------------------------------
 
 /** Admin view on an Oeuvre user — resolves the owner's display name
@@ -887,5 +1119,5 @@ export async function listOeuvreTransfersForAdmin(db: Firestore): Promise<AdminO
 }
 
 // Re-exports the controller leans on.
-export { oeuvreArtFormValues, oeuvreTransferStatusValues };
-export type { OeuvreArtForm, OeuvreTransferStatus };
+export { oeuvreArtFormValues, oeuvreArtworkReviewStatusValues, oeuvreTransferStatusValues };
+export type { OeuvreArtForm, OeuvreArtworkReviewStatus, OeuvreTransferStatus };

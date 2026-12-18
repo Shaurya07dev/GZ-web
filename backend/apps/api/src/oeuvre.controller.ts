@@ -34,12 +34,14 @@ import {
   getMyOeuvreArtwork,
   initiateOeuvreTransfer,
   linkOeuvreNfc,
+  linkPendingOeuvreTransfersToNewUser,
   listMyOeuvreArtworks,
   listMyOeuvreTransfers,
   lockOeuvreNfc,
   oeuvreArtFormValues,
   readOeuvrePassport,
   rejectOeuvreTransfer,
+  submitOeuvreArtworkForReview,
   updateOeuvreArtwork,
   type Db,
   type UserDoc,
@@ -61,6 +63,9 @@ const createArtworkSchema = z
     artForm: z.enum(oeuvreArtFormValues),
     medium: z.string().trim().max(160).default(""),
     dimensions: z.string().trim().max(120).default(""),
+    artistName: z.string().trim().max(160).default(""),
+    yearCreated: z.number().int().min(-5000).max(2100).nullable().optional(),
+    acquiredNote: z.string().trim().max(240).nullable().optional(),
     weightKg: z.number().positive().max(500).nullable().optional(),
   })
   .strict();
@@ -73,6 +78,9 @@ const updateArtworkSchema = z
     artForm: z.enum(oeuvreArtFormValues).optional(),
     medium: z.string().trim().max(160).optional(),
     dimensions: z.string().trim().max(120).optional(),
+    artistName: z.string().trim().max(160).optional(),
+    yearCreated: z.number().int().min(-5000).max(2100).nullable().optional(),
+    acquiredNote: z.string().trim().max(240).nullable().optional(),
     weightKg: z.number().positive().max(500).nullable().optional(),
   })
   .strict();
@@ -200,6 +208,18 @@ export class OeuvreController {
     if (!result.alreadyEnabled) {
       void this.emails.oeuvreEnabled({ uid: req.authUser.uid }).catch(this.emails.swallow("oeuvre enabled mail"));
     }
+    // Invite auto-match: if someone transferred a piece to this user's
+    // email before they had an account, link those pending transfers now
+    // so the dashboard shows the "Review" banner on first load. Safe to
+    // run on every enable() because it's idempotent (filters to transfers
+    // with toUserId == null).
+    const userSnap = await this.db.collection(Collections.users).doc(req.authUser.uid).get();
+    const user = userSnap.data() as UserDoc | undefined;
+    if (user?.email) {
+      void linkPendingOeuvreTransfersToNewUser(this.db, req.authUser.uid, user.email).catch(
+        (error) => this.logger.warn(`oeuvre invite auto-match failed for ${req.authUser.uid}: ${String(error)}`),
+      );
+    }
     return result;
   }
 
@@ -264,8 +284,29 @@ export class OeuvreController {
         artForm: body.artForm,
         medium: body.medium,
         dimensions: body.dimensions,
+        artistName: body.artistName,
+        yearCreated: body.yearCreated ?? null,
+        acquiredNote: body.acquiredNote ?? null,
         weightKg: body.weightKg ?? null,
       });
+    } catch (error) {
+      rethrow(error);
+    }
+  }
+
+  /** Owner submits a draft (or rejected) piece for admin review.
+   *  NFC link + public passport reveal gate on this transition. */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @HttpCode(200)
+  @Post("v2/oeuvre/artworks/:id/submit-for-review")
+  async submitForReview(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    try {
+      await submitOeuvreArtworkForReview(this.db, id, req.authUser.uid);
+      void this.emails
+        .oeuvreSubmittedForReview({ artworkId: id })
+        .catch(this.emails.swallow("oeuvre submitted mail"));
+      return await getMyOeuvreArtwork(this.db, id, req.authUser.uid);
     } catch (error) {
       rethrow(error);
     }

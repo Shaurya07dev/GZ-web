@@ -2184,6 +2184,17 @@ export interface CouponRedemptionDoc {
 export const oeuvreArtFormValues = ["painting", "sculpture", "photography", "print", "mixed_media", "digital", "other"] as const;
 export type OeuvreArtForm = (typeof oeuvreArtFormValues)[number];
 
+/** Review lifecycle for an Oeuvre artwork.
+ *  draft              — user just created it, still editing, not public
+ *  submitted          — user submitted for admin review; still editable
+ *  approved           — admin approved, NFC link + passport become usable
+ *  rejected           — admin rejected with a reason; user can edit + resubmit
+ *  Owner directive (16 Dec 2026): a piece cannot be NFC-linked until
+ *  approved — otherwise anyone can register junk and stamp a tag with it.
+ *  Mirrors the marketplace artwork submission flow at .in. */
+export const oeuvreArtworkReviewStatusValues = ["draft", "submitted", "approved", "rejected"] as const;
+export type OeuvreArtworkReviewStatus = (typeof oeuvreArtworkReviewStatusValues)[number];
+
 /**
  * One artwork in a user's personal collection. Separate from the
  * marketplace `artworks` collection to keep the two products cleanly
@@ -2200,6 +2211,17 @@ export interface OeuvreArtworkDoc {
   artForm: OeuvreArtForm;
   medium: string;
   dimensions: string;
+  /** Who made the artwork. On Oeuvre the artist is just a free-text
+   *  field — the current owner isn't necessarily the maker. Required
+   *  for admin review and for the royalty-on-transfer flow (owner
+   *  decision 17 Dec 2026: 2% of the 5% transfer fee flows back to
+   *  the original artist, same as .in's resale royalty concept). */
+  artistName: string;
+  /** Year the piece was made. Optional at draft, required at submit. */
+  yearCreated: number | null;
+  /** When the current owner acquired the piece — year or free-text
+   *  ("Inherited from grandfather 1998"). Appears on the passport. */
+  acquiredNote: string | null;
   /** Optional until the user wants to initiate a transfer with a
    *  shipping leg (out of scope for Phase 1). */
   weightKg: number | null;
@@ -2213,6 +2235,25 @@ export interface OeuvreArtworkDoc {
    *  intervention (the chain of custody depends on the tag staying
    *  attached to one specific artwork). */
   hasNfc: boolean;
+  /** Review lifecycle gate — NFC link + passport display require this
+   *  to be "approved". See OeuvreArtworkReviewStatus docs. Defaults
+   *  to "draft" at creation; user flips to "submitted" when ready;
+   *  admin flips to approved/rejected via /admin/oeuvre/artworks. */
+  reviewStatus: OeuvreArtworkReviewStatus;
+  /** Admin's rejection reason — shown to the owner so they can fix it
+   *  and resubmit. Null for non-rejected states. */
+  rejectReason: string | null;
+  /** Timestamp the user hit "submit for review". Null until they do. */
+  submittedAt: FirebaseFirestore.Timestamp | null;
+  /** When the admin decided (approved/rejected). Null until. */
+  reviewedAt: FirebaseFirestore.Timestamp | null;
+  /** Admin uid who approved/rejected. Null until. */
+  reviewedBy: string | null;
+  /** Admin-flipped commission flag — "this piece was commissioned by
+   *  the current owner directly from the artist", not bought on a
+   *  marketplace. Shows a "Commissioned" badge on the passport.
+   *  Owner's parallel to .in's "mark exclusive" action. */
+  isCommission: boolean;
   createdAt: FirebaseFirestore.Timestamp;
   updatedAt: FirebaseFirestore.Timestamp;
 }

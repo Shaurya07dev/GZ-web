@@ -1698,3 +1698,74 @@ export function oeuvreTransferExpired(
     },
   };
 }
+
+// --- Oeuvre review lifecycle -------------------------------------------
+
+/** User just submitted a piece for review — confirms receipt. */
+export function oeuvreSubmittedForReview(i: { title: string }, c: Ctx): Content {
+  return {
+    subject: `We've got your submission: ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "Submission received",
+      paragraphs: [
+        rich`Thanks for submitting ${q(i.title)}. Our team will review it and get back to you shortly — usually within a business day.`,
+        "Once approved, you'll be able to link an NFC tag and your piece gets a public passport.",
+      ],
+      cta: { label: "View my collection", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Admin got a submission — queue nudge. */
+export function oeuvreSubmittedForReviewAdmin(
+  i: { title: string; ownerName: string; artworkId: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `New Oeuvre submission: ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "An Oeuvre piece is waiting for review",
+      paragraphs: [
+        rich`${strong(i.ownerName)} submitted ${q(i.title)} for Oeuvre review.`,
+      ],
+      cta: { label: "Open the review queue", url: `${c.site}/admin/oeuvre/artworks` },
+    },
+  };
+}
+
+/** Admin approved — owner can now link NFC + see passport. */
+export function oeuvreApproved(i: { title: string }, c: Ctx): Content {
+  return {
+    subject: `Approved: ${q(short(i.title))} is live on Oeuvre`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "Your piece is approved",
+      paragraphs: [
+        rich`${q(i.title)} is approved and ready. You can now link an NFC tag — once attached, scanning it opens the piece's public passport.`,
+      ],
+      cta: { label: "Open the piece", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Admin rejected — owner edits + resubmits. */
+export function oeuvreRejected(i: { title: string; reason: string }, c: Ctx): Content {
+  return {
+    subject: `${q(short(i.title))} needs changes`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "A quick change is needed before we can approve",
+      paragraphs: [
+        rich`We've reviewed ${q(i.title)} and it needs a small change before it can go live on Oeuvre.`,
+      ],
+      note: { label: "What to fix", text: i.reason },
+      cta: { label: "Edit & resubmit", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}

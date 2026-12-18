@@ -22,15 +22,19 @@ import {
 import { z } from "zod";
 import {
   adminUnlinkOeuvreNfc,
+  approveOeuvreArtwork,
   listOeuvreArtworksForAdmin,
   listOeuvreTransfersForAdmin,
   listOeuvreUsersForAdmin,
   OeuvreError,
+  rejectOeuvreArtwork,
+  setOeuvreArtworkCommission,
   type Db,
 } from "@galleryzone/db";
 import { Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
+import { Emails } from "./mail/emails.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
 const unlinkSchema = z
@@ -40,9 +44,23 @@ const unlinkSchema = z
   .strict();
 type UnlinkBody = z.infer<typeof unlinkSchema>;
 
+const rejectSchema = z
+  .object({
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+type RejectBody = z.infer<typeof rejectSchema>;
+
+const commissionSchema = z
+  .object({
+    isCommission: z.boolean(),
+  })
+  .strict();
+type CommissionBody = z.infer<typeof commissionSchema>;
+
 @Controller("v1/admin/oeuvre")
 export class AdminOeuvreController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly emails: Emails) {}
 
   @Roles("admin")
   @Get("users")
@@ -63,6 +81,73 @@ export class AdminOeuvreController {
   async transfers() {
     const transfers = await listOeuvreTransfersForAdmin(this.db);
     return { transfers };
+  }
+
+  /** Approve a submitted artwork — unlocks NFC + public passport. */
+  @Roles("admin")
+  @HttpCode(200)
+  @Post("artworks/:id/approve")
+  async approve(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") artworkId: string,
+  ): Promise<{ ok: true }> {
+    try {
+      await approveOeuvreArtwork(this.db, artworkId, req.authUser.uid);
+      void this.emails.oeuvreApproved({ artworkId }).catch(this.emails.swallow("oeuvre approved mail"));
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof OeuvreError) {
+        throw error.message.startsWith("No ")
+          ? new NotFoundException({ type: "about:blank", title: error.message, status: 404, code: "not_found" })
+          : new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "oeuvre_error" });
+      }
+      throw error;
+    }
+  }
+
+  /** Reject a submitted artwork with a reason — owner can edit + resubmit. */
+  @Roles("admin")
+  @HttpCode(200)
+  @Post("artworks/:id/reject")
+  async reject(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") artworkId: string,
+    @Body(new ZodValidationPipe(rejectSchema)) body: RejectBody,
+  ): Promise<{ ok: true }> {
+    try {
+      await rejectOeuvreArtwork(this.db, artworkId, req.authUser.uid, body.reason);
+      void this.emails.oeuvreRejected({ artworkId }).catch(this.emails.swallow("oeuvre rejected mail"));
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof OeuvreError) {
+        throw error.message.startsWith("No ")
+          ? new NotFoundException({ type: "about:blank", title: error.message, status: 404, code: "not_found" })
+          : new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "oeuvre_error" });
+      }
+      throw error;
+    }
+  }
+
+  /** Flip the commission flag (mirror of .in's "mark exclusive"). */
+  @Roles("admin")
+  @HttpCode(200)
+  @Post("artworks/:id/mark-commission")
+  async markCommission(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") artworkId: string,
+    @Body(new ZodValidationPipe(commissionSchema)) body: CommissionBody,
+  ): Promise<{ ok: true }> {
+    try {
+      await setOeuvreArtworkCommission(this.db, artworkId, req.authUser.uid, body.isCommission);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof OeuvreError) {
+        throw error.message.startsWith("No ")
+          ? new NotFoundException({ type: "about:blank", title: error.message, status: 404, code: "not_found" })
+          : new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "oeuvre_error" });
+      }
+      throw error;
+    }
   }
 
   /** Force-unlink an NFC tag — for defective chips, stolen-piece reports,

@@ -283,7 +283,8 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "DELETE", path: "/v2/oeuvre/artworks/:id", authRole: "customer", summary: "Delete an unlinked artwork (and its passport)", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/photos/upload-url", authRole: "customer", summary: "Presigned PUT for a photo upload", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/photos/confirm", authRole: "customer", summary: "Append a photo path after the browser PUT succeeds", replaces: "n/a — new" },
-  { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/link", authRole: "customer", summary: "Link an NFC tag UID to this piece", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/submit-for-review", authRole: "customer", summary: "Owner submits a draft (or rejected) piece for admin review", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/link", authRole: "customer", summary: "Link an NFC tag UID to this piece (approved pieces only)", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/lock", authRole: "customer", summary: "Final NFC lock — tag can no longer be re-written", replaces: "n/a — new" },
   { method: "GET", path: "/v2/oeuvre/transfers", authRole: "customer", summary: "Transfers in both directions on my account", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/transfers", authRole: "customer", summary: "Initiate an ownership transfer", replaces: "n/a — new" },
@@ -298,4 +299,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "GET", path: "/v1/admin/oeuvre/artworks", authRole: "admin", summary: "Every registered Oeuvre artwork, newest first", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/oeuvre/transfers", authRole: "admin", summary: "Full transfer audit log, newest first", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/unlink-nfc", authRole: "admin", summary: "Admin force-unlinks an NFC tag (reason required; audit-logged)", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/approve", authRole: "admin", summary: "Approve a submitted Oeuvre piece — unlocks NFC + passport", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/reject", authRole: "admin", summary: "Reject a submitted Oeuvre piece with a reason — owner can edit + resubmit", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/mark-commission", authRole: "admin", summary: "Flip the commission flag on an Oeuvre piece (badge on passport)", replaces: "n/a — new" },
 ] as const;

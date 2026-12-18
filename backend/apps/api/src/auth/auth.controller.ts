@@ -116,6 +116,13 @@ export class AuthController {
     try {
       const result = await registerUser(this.db, body);
       this.sendWelcome(result.uid, body.email);
+      // Oeuvre invite auto-match on new email signups — see bootstrap.
+      try {
+        const { linkPendingOeuvreTransfersToNewUser } = await import("@galleryzone/db");
+        await linkPendingOeuvreTransfersToNewUser(this.db, result.uid, body.email);
+      } catch {
+        /* non-fatal */
+      }
       return result;
     } catch (error) {
       const code = firebaseAuthCode(error);
@@ -163,6 +170,16 @@ export class AuthController {
     }
     // OAuth providers hand us a verified email, so no verification link.
     void this.emails.welcome(verified.uid, null).catch(this.emails.swallow("welcome mail"));
+    // Oeuvre invite auto-match: if someone sent this user a transfer by
+    // email before they signed up, link it now so the Review banner
+    // shows on their first dashboard load. Dynamic import so the auth
+    // controller doesn't pull in the Oeuvre module at compile time.
+    try {
+      const { linkPendingOeuvreTransfersToNewUser } = await import("@galleryzone/db");
+      await linkPendingOeuvreTransfersToNewUser(this.db, verified.uid, verified.email);
+    } catch {
+      /* non-fatal — the dashboard also auto-matches on enable() */
+    }
     return getCurrentUser(this.db, verified.uid);
   }
 
