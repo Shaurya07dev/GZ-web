@@ -2254,6 +2254,19 @@ export interface OeuvreArtworkDoc {
    *  marketplace. Shows a "Commissioned" badge on the passport.
    *  Owner's parallel to .in's "mark exclusive" action. */
   isCommission: boolean;
+  /** Oeuvre registration fee state — collected per-artwork before the
+   *  owner can submit for review. ₹100 + 18% GST India, $5 RoW. */
+  feeStatus: "unpaid" | "paid";
+  /** Razorpay gateway order id after the fee intent is created. Null
+   *  until the owner opens checkout. Used to look up the payment on
+   *  the webhook + verify endpoint. */
+  feeRazorpayOrderId: string | null;
+  /** Razorpay payment id after capture. Null until paid. */
+  feeRazorpayPaymentId: string | null;
+  /** What the owner was charged (paise for INR / cents for USD). */
+  feeAmountPaise: number | null;
+  feeCurrency: "INR" | "USD" | null;
+  feePaidAt: FirebaseFirestore.Timestamp | null;
   createdAt: FirebaseFirestore.Timestamp;
   updatedAt: FirebaseFirestore.Timestamp;
 }

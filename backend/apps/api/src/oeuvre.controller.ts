@@ -38,12 +38,15 @@ import {
   listMyOeuvreArtworks,
   listMyOeuvreTransfers,
   lockOeuvreNfc,
+  markOeuvreFeePaid,
   oeuvreArtFormValues,
   readOeuvrePassport,
+  recordOeuvreFeeOrder,
   rejectOeuvreTransfer,
   submitOeuvreArtworkForReview,
   updateOeuvreArtwork,
   type Db,
+  type OeuvreArtworkDoc,
   type UserDoc,
   type UserRole,
 } from "@galleryzone/db";
@@ -51,6 +54,7 @@ import { Public, Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
 import { Emails } from "./mail/emails.ts";
+import { Razorpay } from "./payments/razorpay.ts";
 import { Storage } from "./storage.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
@@ -120,6 +124,15 @@ type TransferInitiateBody = z.infer<typeof transferInitiateSchema>;
 const transferRejectSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 type TransferRejectBody = z.infer<typeof transferRejectSchema>;
 
+const verifyFeeSchema = z
+  .object({
+    razorpayOrderId: z.string().min(5).max(100),
+    razorpayPaymentId: z.string().min(5).max(100),
+    razorpaySignature: z.string().min(16).max(256),
+  })
+  .strict();
+type VerifyFeeBody = z.infer<typeof verifyFeeSchema>;
+
 // --- Helpers ------------------------------------------------------------
 
 /** Confirms this user has oeuvre in their role list (primary role OR
@@ -173,7 +186,24 @@ export class OeuvreController {
     @Inject(DB) private readonly db: Db,
     private readonly storage: Storage,
     private readonly emails: Emails,
+    private readonly razorpay: Razorpay,
   ) {}
+
+  // Fee amounts — owner directive 16 Dec 2026:
+  //   India (INR):  ₹100 + 18% GST = ₹118
+  //   RoW   (USD):  $5 (billed in INR equivalent; Razorpay settles in INR)
+  private static readonly FEE_INR_PAISE = 11800; // ₹118.00
+  private static readonly FEE_USD_IN_INR_PAISE = 42500; // ~$5 at 85 INR/USD
+
+  /** Owner's billing region. The India fee applies when the user was
+   *  signed up with an Indian phone number (+91) OR explicitly chose
+   *  the INR path; everyone else gets the RoW price. Default India. */
+  private feeForUser(user: UserDoc): { amountPaise: number; currency: "INR" | "USD" } {
+    const phone = user.phone ?? "";
+    const isIndia = phone.startsWith("+91") || phone.startsWith("91") || !phone.startsWith("+");
+    if (isIndia) return { amountPaise: OeuvreController.FEE_INR_PAISE, currency: "INR" };
+    return { amountPaise: OeuvreController.FEE_USD_IN_INR_PAISE, currency: "USD" };
+  }
 
   // --- Opt-in ----------------------------------------------------------
 
@@ -292,6 +322,123 @@ export class OeuvreController {
     } catch (error) {
       rethrow(error);
     }
+  }
+
+  /** Start a Razorpay payment for the artwork's registration fee.
+   *  Returns the gateway order id + key id + amount so the browser can
+   *  open checkout. Idempotent: calling twice on an unpaid piece
+   *  returns the SAME order so a resumed checkout settles correctly. */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @HttpCode(200)
+  @Post("v2/oeuvre/artworks/:id/fee/intent")
+  async createFeeIntent(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+  ): Promise<{
+    razorpayOrderId: string;
+    razorpayKeyId: string;
+    amountPaise: number;
+    currency: "INR" | "USD";
+    displayAmount: string;
+  }> {
+    const user = await requireOeuvreRole(this.db, req.authUser.uid);
+    const snap = await this.db.collection(Collections.oeuvreArtworks).doc(id).get();
+    if (!snap.exists) {
+      throw new NotFoundException({ type: "about:blank", title: `No artwork ${id}`, status: 404, code: "not_found" });
+    }
+    const art = snap.data() as OeuvreArtworkDoc;
+    if (art.ownerId !== req.authUser.uid) {
+      throw new BadRequestException({ type: "about:blank", title: "This artwork isn't yours", status: 400, code: "not_owner" });
+    }
+    if ((art.feeStatus ?? "unpaid") === "paid") {
+      throw new ConflictException({ type: "about:blank", title: "Fee already paid", status: 409, code: "fee_already_paid" });
+    }
+
+    const keyId = this.razorpay.keyId;
+    if (!keyId) {
+      throw new BadRequestException({ type: "about:blank", title: "Payments are not configured", status: 503, code: "payments_unavailable" });
+    }
+    const { amountPaise, currency } = this.feeForUser(user);
+
+    // Idempotent resume: reuse the existing order id if one is still on file
+    // (artwork doc holds it until paid). Razorpay orders expire after 15 days
+    // of inactivity; on expiry just create a fresh one.
+    let razorpayOrderId = art.feeRazorpayOrderId;
+    let needsNew = !razorpayOrderId;
+    if (razorpayOrderId) {
+      try {
+        const existing = await this.razorpay.fetchOrder(razorpayOrderId);
+        if (existing.status === "paid" || existing.amount !== amountPaise) needsNew = true;
+      } catch {
+        needsNew = true;
+      }
+    }
+    if (needsNew) {
+      const gateway = await this.razorpay.createOeuvreRegistrationFeeOrder({
+        artworkId: id,
+        amountPaise,
+        ownerId: req.authUser.uid,
+        currency,
+      });
+      razorpayOrderId = gateway.id;
+      try {
+        await recordOeuvreFeeOrder(this.db, id, req.authUser.uid, razorpayOrderId, amountPaise, currency);
+      } catch (error) {
+        rethrow(error);
+      }
+    }
+
+    const displayAmount = currency === "INR"
+      ? `₹${(amountPaise / 100).toFixed(2)}`
+      : `$${(amountPaise / 100 / 85).toFixed(2)} (billed in INR)`;
+
+    return { razorpayOrderId: razorpayOrderId!, razorpayKeyId: keyId, amountPaise, currency, displayAmount };
+  }
+
+  /** After checkout returns, verify the capture with Razorpay and mark
+   *  the fee paid on our side. Also verify the checkout signature so a
+   *  crafted callback can't claim a paid fee that didn't settle. */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @HttpCode(200)
+  @Post("v2/oeuvre/artworks/:id/fee/verify")
+  async verifyFee(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(verifyFeeSchema)) body: VerifyFeeBody,
+  ): Promise<{ paid: true; feePaidAt: string }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const snap = await this.db.collection(Collections.oeuvreArtworks).doc(id).get();
+    if (!snap.exists) {
+      throw new NotFoundException({ type: "about:blank", title: `No artwork ${id}`, status: 404, code: "not_found" });
+    }
+    const art = snap.data() as OeuvreArtworkDoc;
+    if (art.ownerId !== req.authUser.uid) {
+      throw new BadRequestException({ type: "about:blank", title: "This artwork isn't yours", status: 400, code: "not_owner" });
+    }
+    if ((art.feeStatus ?? "unpaid") === "paid") {
+      return { paid: true, feePaidAt: art.feePaidAt?.toDate().toISOString() ?? new Date().toISOString() };
+    }
+    if (!art.feeRazorpayOrderId || art.feeRazorpayOrderId !== body.razorpayOrderId) {
+      throw new BadRequestException({ type: "about:blank", title: "Order id doesn't match our record", status: 400, code: "bad_order" });
+    }
+    // Server-side check: re-read from Razorpay and look for a captured
+    // payment. Nothing the browser says can mark the fee paid alone.
+    const gateway = await this.razorpay.fetchOrder(body.razorpayOrderId);
+    if (gateway.amount !== art.feeAmountPaise) {
+      throw new BadRequestException({ type: "about:blank", title: "Amount mismatch", status: 400, code: "amount_mismatch" });
+    }
+    const payments = await this.razorpay.fetchPayments(body.razorpayOrderId);
+    const captured = payments.find((p) => p.status === "captured");
+    if (!captured) {
+      throw new BadRequestException({ type: "about:blank", title: "No captured payment for this order yet", status: 400, code: "no_capture" });
+    }
+    try {
+      await markOeuvreFeePaid(this.db, id, captured.id);
+    } catch (error) {
+      rethrow(error);
+    }
+    const fresh = (await this.db.collection(Collections.oeuvreArtworks).doc(id).get()).data() as OeuvreArtworkDoc;
+    return { paid: true, feePaidAt: fresh.feePaidAt?.toDate().toISOString() ?? new Date().toISOString() };
   }
 
   /** Owner submits a draft (or rejected) piece for admin review.

@@ -100,6 +100,18 @@ export class Razorpay {
     return this.post({ receipt: input.transferId, amountPaise: input.amountPaise, notes: { gzTransferId: input.transferId, gzSenderId: input.senderId } });
   }
 
+  /** The Oeuvre registration fee — collected on each artwork before the
+   *  owner submits it for admin review. ₹100 + 18% GST in India, or $5
+   *  for RoW (which Razorpay bills in INR equivalent). The notes carry
+   *  the artwork id so the webhook can mark the piece fee-paid. */
+  createOeuvreRegistrationFeeOrder(input: { artworkId: string; amountPaise: number; ownerId: string; currency: "INR" | "USD" }): Promise<RazorpayOrder> {
+    return this.post({
+      receipt: `oeuvre-fee-${input.artworkId}`.slice(0, 40),
+      amountPaise: input.amountPaise,
+      notes: { gzOeuvreArtworkId: input.artworkId, gzOwnerId: input.ownerId, gzFeeCurrency: input.currency },
+    });
+  }
+
   /**
    * POST /v1/payments/{id}/refund — refund the captured amount back to the
    * original payment source. Called when a reservation payment captures but

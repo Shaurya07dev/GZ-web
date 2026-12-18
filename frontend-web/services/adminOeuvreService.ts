@@ -38,6 +38,10 @@ export interface AdminOeuvreArtwork {
   reviewedAt: string | null;
   reviewedBy: string | null;
   isCommission: boolean;
+  feeStatus: "unpaid" | "paid";
+  feeAmountPaise: number | null;
+  feeCurrency: "INR" | "USD" | null;
+  feePaidAt: string | null;
   createdAt: string;
   updatedAt: string;
   nfc: {

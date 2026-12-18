@@ -283,6 +283,8 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "DELETE", path: "/v2/oeuvre/artworks/:id", authRole: "customer", summary: "Delete an unlinked artwork (and its passport)", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/photos/upload-url", authRole: "customer", summary: "Presigned PUT for a photo upload", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/photos/confirm", authRole: "customer", summary: "Append a photo path after the browser PUT succeeds", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/fee/intent", authRole: "customer", summary: "Create a Razorpay order for the artwork's registration fee", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/artworks/:id/fee/verify", authRole: "customer", summary: "Verify the fee capture with Razorpay and mark the piece fee-paid", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/submit-for-review", authRole: "customer", summary: "Owner submits a draft (or rejected) piece for admin review", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/link", authRole: "customer", summary: "Link an NFC tag UID to this piece (approved pieces only)", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/artworks/:id/nfc/lock", authRole: "customer", summary: "Final NFC lock — tag can no longer be re-written", replaces: "n/a — new" },

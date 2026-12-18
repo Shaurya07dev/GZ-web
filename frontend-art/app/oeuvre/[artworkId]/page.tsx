@@ -7,7 +7,9 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SiteHeader } from "../../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
+import { useAuthState } from "@/lib/use-auth";
 import { ApiError } from "@/lib/api";
+import { openRazorpayCheckout } from "@/lib/razorpay-checkout";
 import {
   oeuvrePhotoUrl,
   oeuvreService,
@@ -253,39 +255,193 @@ function ReviewStatusBanner({ artwork }: { artwork: OeuvreArtwork }) {
     );
   }
 
-  // Draft
-  const canSubmit =
+  // Draft — gate submission on fee + form completeness.
+  return <DraftBanner artwork={artwork} photoCount={photoCount} submit={submit} />;
+}
+
+// --- Draft banner (handles fee + submit) --------------------------------
+
+function DraftBanner({
+  artwork,
+  photoCount,
+  submit,
+}: {
+  artwork: OeuvreArtwork;
+  photoCount: number;
+  submit: ReturnType<typeof useMutation<OeuvreArtwork, Error, void, unknown>>;
+}) {
+  const qc = useQueryClient();
+  const { user } = useAuthState();
+  const [payState, setPayState] = useState<"idle" | "opening" | "verifying">("idle");
+  const [payError, setPayError] = useState<string | null>(null);
+
+  const infoComplete =
     artwork.title.trim().length > 0 && artwork.artistName.trim().length > 0 && photoCount >= 1;
   const missing: string[] = [];
   if (!artwork.title.trim()) missing.push("title");
   if (!artwork.artistName.trim()) missing.push("artist name");
   if (photoCount < 1) missing.push("at least one photo");
+  const feePaid = artwork.feeStatus === "paid";
+
+  async function payNow() {
+    if (payState !== "idle") return;
+    setPayError(null);
+    setPayState("opening");
+    try {
+      const intent = await oeuvreService.createFeeIntent(artwork.id);
+      const result = await openRazorpayCheckout({
+        keyId: intent.razorpayKeyId,
+        orderId: intent.razorpayOrderId,
+        amountPaise: intent.amountPaise,
+        currency: "INR",
+        description: `Oeuvre registration — ${artwork.title}`,
+        prefill: {
+          name: user?.displayName ?? undefined,
+          email: user?.email ?? undefined,
+        },
+      });
+      setPayState("verifying");
+      await oeuvreService.verifyFee(artwork.id, {
+        razorpayOrderId: result.razorpay_order_id,
+        razorpayPaymentId: result.razorpay_payment_id,
+        razorpaySignature: result.razorpay_signature,
+      });
+      await qc.invalidateQueries({ queryKey: ["oeuvre-artwork", artwork.id] });
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setPayState("idle");
+    }
+  }
 
   return (
     <div className="card card-warning" style={{ marginTop: "var(--sp-4)" }}>
       <p className="eyebrow">Draft</p>
-      <h3 style={{ margin: "6px 0 4px" }}>Ready when you are</h3>
+      <h3 style={{ margin: "6px 0 4px" }}>
+        {feePaid ? "Ready when you are" : "Two small steps before review"}
+      </h3>
       <p className="muted" style={{ fontSize: "0.9rem", margin: "0 0 var(--sp-3)" }}>
-        Submit for review when the piece is complete. Approval unlocks the NFC
-        link + public passport.
+        Pay the one-time registration fee, then submit for review. Approval
+        unlocks NFC link + public passport.
       </p>
-      {!canSubmit && missing.length > 0 && (
-        <p className="hint" style={{ margin: "0 0 var(--sp-3)" }}>
-          Still needed: {missing.join(", ")}.
-        </p>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", margin: "0 0 var(--sp-3)" }}>
+        <FeeStep paid={feePaid} />
+        <InfoStep ok={infoComplete} missing={missing} />
+      </div>
+
+      {!feePaid ? (
+        <button
+          className="btn btn-primary"
+          onClick={payNow}
+          disabled={payState !== "idle"}
+        >
+          {payState === "opening"
+            ? "Opening checkout…"
+            : payState === "verifying"
+            ? "Confirming payment…"
+            : "Pay registration fee"}
+        </button>
+      ) : (
+        <button
+          className="btn btn-primary"
+          onClick={() => submit.mutate()}
+          disabled={!infoComplete || submit.isPending}
+        >
+          {submit.isPending ? "Submitting…" : "Submit for review"}
+        </button>
       )}
-      <button
-        className="btn btn-primary"
-        onClick={() => submit.mutate()}
-        disabled={!canSubmit || submit.isPending}
-      >
-        {submit.isPending ? "Submitting…" : "Submit for review"}
-      </button>
+
+      {payError && <p className="error">{payError}</p>}
       {submit.isError && (
         <p className="error">
           {submit.error instanceof Error ? submit.error.message : "Couldn't submit"}
         </p>
       )}
+    </div>
+  );
+}
+
+function FeeStep({ paid }: { paid: boolean }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "var(--sp-3)",
+        padding: "var(--sp-2) var(--sp-3)",
+        background: "var(--bg-elev-2)",
+        borderRadius: "var(--radius-md)",
+        border: "1px solid var(--border)",
+      }}
+    >
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 22,
+          height: 22,
+          borderRadius: "50%",
+          border: paid ? "none" : "1px solid var(--muted-soft)",
+          background: paid ? "var(--success)" : "transparent",
+          color: paid ? "#0a0807" : "var(--muted)",
+          fontSize: "0.75rem",
+          fontWeight: 700,
+        }}
+      >
+        {paid ? "✓" : "1"}
+      </span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: 500 }}>
+          Registration fee {paid ? "paid" : "pending"}
+        </p>
+        <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
+          ₹100 + 18% GST in India · $5 for RoW · one-time, per piece
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function InfoStep({ ok, missing }: { ok: boolean; missing: string[] }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "var(--sp-3)",
+        padding: "var(--sp-2) var(--sp-3)",
+        background: "var(--bg-elev-2)",
+        borderRadius: "var(--radius-md)",
+        border: "1px solid var(--border)",
+      }}
+    >
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: 22,
+          height: 22,
+          borderRadius: "50%",
+          border: ok ? "none" : "1px solid var(--muted-soft)",
+          background: ok ? "var(--success)" : "transparent",
+          color: ok ? "#0a0807" : "var(--muted)",
+          fontSize: "0.75rem",
+          fontWeight: 700,
+        }}
+      >
+        {ok ? "✓" : "2"}
+      </span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: 500 }}>
+          Details {ok ? "ready" : "missing"}
+        </p>
+        <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
+          {ok ? "Title, artist, and at least one photo." : `Still needed: ${missing.join(", ")}.`}
+        </p>
+      </div>
     </div>
   );
 }

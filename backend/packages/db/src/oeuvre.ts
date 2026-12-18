@@ -53,6 +53,10 @@ export interface OeuvreArtworkView {
   reviewedAt: string | null;
   reviewedBy: string | null;
   isCommission: boolean;
+  feeStatus: "unpaid" | "paid";
+  feeAmountPaise: number | null;
+  feeCurrency: "INR" | "USD" | null;
+  feePaidAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -130,6 +134,10 @@ function serializeArtwork(id: string, doc: OeuvreArtworkDoc): OeuvreArtworkView 
     reviewedAt: tsToIso(doc.reviewedAt),
     reviewedBy: doc.reviewedBy ?? null,
     isCommission: doc.isCommission ?? false,
+    feeStatus: doc.feeStatus ?? "unpaid",
+    feeAmountPaise: doc.feeAmountPaise ?? null,
+    feeCurrency: doc.feeCurrency ?? null,
+    feePaidAt: tsToIso(doc.feePaidAt),
     createdAt: tsToIso(doc.createdAt) ?? new Date(0).toISOString(),
     updatedAt: tsToIso(doc.updatedAt) ?? new Date(0).toISOString(),
   };
@@ -243,6 +251,12 @@ export async function createOeuvreArtwork(
       reviewedAt: null,
       reviewedBy: null,
       isCommission: false,
+      feeStatus: "unpaid",
+      feeRazorpayOrderId: null,
+      feeRazorpayPaymentId: null,
+      feeAmountPaise: null,
+      feeCurrency: null,
+      feePaidAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -863,6 +877,9 @@ export async function submitOeuvreArtworkForReview(
     if ((doc.photoPaths?.length ?? 0) < OEUVRE_MIN_PHOTOS_FOR_SUBMIT) {
       throw new OeuvreError(`Add at least ${OEUVRE_MIN_PHOTOS_FOR_SUBMIT} photo before submitting.`);
     }
+    if ((doc.feeStatus ?? "unpaid") !== "paid") {
+      throw new OeuvreError("Pay the registration fee before submitting for review.");
+    }
     tx.update(ref, {
       reviewStatus: "submitted",
       submittedAt: Timestamp.now(),
@@ -960,6 +977,56 @@ export async function setOeuvreArtworkCommission(
       entityLabel: doc.title,
       detail: null,
       createdAt: new Date(),
+    });
+  });
+}
+
+// --- Registration fee ---------------------------------------------------
+
+/** Record an in-flight Razorpay order for an artwork's registration fee.
+ *  Idempotent: if the artwork already has a pending order with the same
+ *  id, the call is a no-op. */
+export async function recordOeuvreFeeOrder(
+  db: Firestore,
+  artworkId: string,
+  ownerId: string,
+  razorpayOrderId: string,
+  amountPaise: number,
+  currency: "INR" | "USD",
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if (doc.ownerId !== ownerId) throw new OeuvreError("This artwork isn't yours");
+    if ((doc.feeStatus ?? "unpaid") === "paid") return;
+    tx.update(ref, {
+      feeRazorpayOrderId: razorpayOrderId,
+      feeAmountPaise: amountPaise,
+      feeCurrency: currency,
+      updatedAt: Timestamp.now(),
+    });
+  });
+}
+
+/** Mark the fee paid after Razorpay confirms capture. Idempotent. */
+export async function markOeuvreFeePaid(
+  db: Firestore,
+  artworkId: string,
+  razorpayPaymentId: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
+    const doc = snap.data() as OeuvreArtworkDoc;
+    if ((doc.feeStatus ?? "unpaid") === "paid") return;
+    tx.update(ref, {
+      feeStatus: "paid",
+      feeRazorpayPaymentId: razorpayPaymentId,
+      feePaidAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
     });
   });
 }

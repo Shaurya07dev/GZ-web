@@ -55,8 +55,20 @@ export interface OeuvreArtwork {
   reviewedAt: string | null;
   reviewedBy: string | null;
   isCommission: boolean;
+  feeStatus: "unpaid" | "paid";
+  feeAmountPaise: number | null;
+  feeCurrency: "INR" | "USD" | null;
+  feePaidAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OeuvreFeeIntent {
+  razorpayOrderId: string;
+  razorpayKeyId: string;
+  amountPaise: number;
+  currency: "INR" | "USD";
+  displayAmount: string;
 }
 
 export interface OeuvreTransfer {
@@ -161,6 +173,16 @@ export const oeuvreService = {
 
   submitForReview: (id: string): Promise<OeuvreArtwork> =>
     http.post<OeuvreArtwork>(`/v2/oeuvre/artworks/${encodeURIComponent(id)}/submit-for-review`, {}),
+
+  createFeeIntent: (id: string): Promise<OeuvreFeeIntent> =>
+    http.post<OeuvreFeeIntent>(`/v2/oeuvre/artworks/${encodeURIComponent(id)}/fee/intent`, {}),
+
+  verifyFee: (id: string, body: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }): Promise<{ paid: true; feePaidAt: string }> =>
+    http.post(`/v2/oeuvre/artworks/${encodeURIComponent(id)}/fee/verify`, body),
 
   // --- Photos ----------------------------------------------------------
   photoUploadUrl: (

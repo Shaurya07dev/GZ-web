@@ -713,6 +713,24 @@ export class PaymentsController {
       payment?.notes?.gzTransferId ?? orderEntity?.notes?.gzTransferId ?? (providerOrderId ? await transferIdForProviderOrder(this.db, providerOrderId) : null);
     if (transferId) return this.transferFeeWebhook(event.event, transferId, { payment, reportedAmount, providerOrderId });
 
+    // An Oeuvre registration fee carries gzOeuvreArtworkId. Idempotent
+    // on both the verify path and the webhook; marks the piece
+    // fee-paid so the owner's "Submit for review" button unblocks.
+    const oeuvreArtworkId =
+      payment?.notes?.gzOeuvreArtworkId ?? orderEntity?.notes?.gzOeuvreArtworkId ?? null;
+    if (oeuvreArtworkId) {
+      if (event.event === "payment.captured" || event.event === "order.paid") {
+        try {
+          const { markOeuvreFeePaid } = await import("@galleryzone/db");
+          await markOeuvreFeePaid(this.db, oeuvreArtworkId, payment?.id ?? "unknown");
+          return { received: true, matched: true };
+        } catch (error) {
+          console.warn(`oeuvre fee webhook failed for ${oeuvreArtworkId}: ${String(error)}`);
+        }
+      }
+      return { received: true, matched: true };
+    }
+
     // An aggregator-reservation payment intent (notes.gzIntentId). The finalize
     // transaction is idempotent — a late webhook after the browser already
     // verified safely becomes a no-op.
