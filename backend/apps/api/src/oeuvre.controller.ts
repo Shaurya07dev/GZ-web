@@ -48,6 +48,7 @@ import {
 import { Public, Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
+import { Emails } from "./mail/emails.ts";
 import { Storage } from "./storage.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
@@ -163,6 +164,7 @@ export class OeuvreController {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly storage: Storage,
+    private readonly emails: Emails,
   ) {}
 
   // --- Opt-in ----------------------------------------------------------
@@ -172,7 +174,7 @@ export class OeuvreController {
   @Post("v2/oeuvre/enable")
   async enable(@Req() req: AuthenticatedRequest): Promise<{ roles: UserRole[]; alreadyEnabled: boolean }> {
     const ref = this.db.collection(Collections.users).doc(req.authUser.uid);
-    return this.db.runTransaction(async (tx) => {
+    const result = await this.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       const user = snap.data() as UserDoc | undefined;
       if (!user) throw new Error(`enable: user ${req.authUser.uid} has no Firestore profile`);
@@ -193,6 +195,12 @@ export class OeuvreController {
       });
       return { roles, alreadyEnabled: false };
     });
+    // Welcome email on first enable only. Idempotency key includes uid,
+    // so even if the client re-fires enable() mail dedupes correctly.
+    if (!result.alreadyEnabled) {
+      void this.emails.oeuvreEnabled({ uid: req.authUser.uid }).catch(this.emails.swallow("oeuvre enabled mail"));
+    }
+    return result;
   }
 
   // --- Profile / dashboard --------------------------------------------
@@ -395,12 +403,16 @@ export class OeuvreController {
   ) {
     await requireOeuvreRole(this.db, req.authUser.uid);
     try {
-      return await initiateOeuvreTransfer(this.db, {
+      const result = await initiateOeuvreTransfer(this.db, {
         artworkId: body.artworkId,
         fromUserId: req.authUser.uid,
         toEmail: body.toEmail ?? null,
         toPhone: body.toPhone ?? null,
       });
+      void this.emails
+        .oeuvreTransferInitiated({ transferId: result.transferId })
+        .catch(this.emails.swallow("oeuvre transfer initiated mail"));
+      return result;
     } catch (error) {
       rethrow(error);
     }
@@ -413,6 +425,9 @@ export class OeuvreController {
     const user = await requireOeuvreRole(this.db, req.authUser.uid);
     try {
       await acceptOeuvreTransfer(this.db, id, req.authUser.uid, user.name);
+      void this.emails
+        .oeuvreTransferAccepted({ transferId: id })
+        .catch(this.emails.swallow("oeuvre transfer accepted mail"));
       return { ok: true };
     } catch (error) {
       rethrow(error);
@@ -430,6 +445,9 @@ export class OeuvreController {
     await requireOeuvreRole(this.db, req.authUser.uid);
     try {
       await rejectOeuvreTransfer(this.db, id, req.authUser.uid, body.reason);
+      void this.emails
+        .oeuvreTransferRejected({ transferId: id })
+        .catch(this.emails.swallow("oeuvre transfer rejected mail"));
       return { ok: true };
     } catch (error) {
       rethrow(error);
@@ -443,6 +461,9 @@ export class OeuvreController {
     await requireOeuvreRole(this.db, req.authUser.uid);
     try {
       await cancelOeuvreTransfer(this.db, id, req.authUser.uid);
+      void this.emails
+        .oeuvreTransferCancelled({ transferId: id })
+        .catch(this.emails.swallow("oeuvre transfer cancelled mail"));
       return { ok: true };
     } catch (error) {
       rethrow(error);

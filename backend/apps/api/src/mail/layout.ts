@@ -34,8 +34,12 @@ export interface Layout {
 }
 
 export interface RenderContext {
-  /** The public site, no trailing slash. */
+  /** The marketplace site (galleryzone.in), no trailing slash. */
   site: string;
+  /** The Oeuvre self-custody site (galleryzone.art), no trailing slash.
+   *  Optional for backward compat — if unset, oeuvre-template CTAs fall
+   *  back to a sensible default. */
+  oeuvreSite?: string;
 }
 
 /** Brand colours, from the website's tokens. The dark set is applied by the media query in the head. */

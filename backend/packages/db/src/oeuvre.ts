@@ -729,11 +729,12 @@ export async function cancelOeuvreTransfer(
 
 /** Expiry sweep — flips still-pending transfers past expiresAt to
  *  "expired". Called from the holding-expiry sweep so we get a timer
- *  without a second cron. */
+ *  without a second cron. Returns the ids of flipped transfers so
+ *  the caller can fire the "your transfer expired" emails. */
 export async function expireOverdueOeuvreTransfers(
   db: Firestore,
   now: Date = new Date(),
-): Promise<number> {
+): Promise<{ expiredTransferIds: string[] }> {
   const nowTs = Timestamp.fromDate(now);
   const snap = await db
     .collection(Collections.oeuvreTransfers)
@@ -745,7 +746,7 @@ export async function expireOverdueOeuvreTransfers(
     batch.update(d.ref, { status: "expired", decidedAt: nowTs });
   }
   if (!snap.empty) await batch.commit();
-  return snap.size;
+  return { expiredTransferIds: snap.docs.map((d) => d.id) };
 }
 
 // --- Admin reads --------------------------------------------------------

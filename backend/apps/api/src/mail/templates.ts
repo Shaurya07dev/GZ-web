@@ -1507,3 +1507,194 @@ export function courierBookingFailedAdmin(i: { orderId: string; title: string; r
     },
   };
 }
+
+// --- Oeuvre (galleryzone.art) ---------------------------------------------
+//
+// Every email here points at the Oeuvre site (c.oeuvreSite) rather than
+// the marketplace, so "Open" buttons land users in the right product.
+// Audience is "collector" because Oeuvre users are collectors first; if
+// an existing artist / aggregator opts in, this audience framing still
+// reads right ("you own …", "your passport").
+
+/** Welcome to Oeuvre — fires on first successful /v2/oeuvre/enable call. */
+export function oeuvreEnabled(i: { name: string }, c: Ctx): Content {
+  const hello = first(i.name);
+  return {
+    subject: "Welcome to Oeuvre",
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      preheader: "Self-custody is on for your account.",
+      heading: `Welcome to Oeuvre, ${hello}`,
+      paragraphs: [
+        "Oeuvre is now enabled on your account. You can register the pieces in your personal collection, link an NFC tag to each one, and transfer ownership to another Oeuvre user with the chain of custody preserved.",
+        "The passport you create for each piece is stamped the moment you save and resolves when the NFC tag is scanned.",
+      ],
+      cta: { label: "Open Oeuvre", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Someone has initiated a transfer TO you — recipient copy. */
+export function oeuvreTransferReceived(
+  i: { title: string; senderName: string; expiresAt: Date; transferId: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `${q(i.senderName)} wants to transfer ${q(short(i.title))} to you`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      preheader: `Accept or reject by ${longDate(i.expiresAt)}.`,
+      heading: "An artwork is on its way to your collection",
+      paragraphs: [
+        rich`${strong(i.senderName)} has started a transfer of ${q(i.title)} to you on Oeuvre. Review the piece and accept to take ownership, or reject to decline.`,
+        rich`This transfer expires on ${strong(longDate(i.expiresAt))}; after that you'll need a new one from the sender.`,
+      ],
+      cta: { label: "Review the transfer", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre/transfers/${i.transferId}` },
+    },
+  };
+}
+
+/** You just initiated a transfer — sender confirmation. */
+export function oeuvreTransferSent(
+  i: { title: string; recipientContact: string; expiresAt: Date },
+  c: Ctx,
+): Content {
+  return {
+    subject: `You sent ${q(short(i.title))} to ${q(i.recipientContact)}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      preheader: `Pending until ${longDate(i.expiresAt)}.`,
+      heading: "Transfer initiated",
+      paragraphs: [
+        rich`We've notified ${strong(i.recipientContact)} that you'd like to transfer ${q(i.title)} to them on Oeuvre. They have until ${strong(longDate(i.expiresAt))} to accept.`,
+        "You'll get another email the moment they accept, reject, or the window expires. You can also cancel the transfer from your dashboard before then.",
+      ],
+      cta: { label: "View my transfers", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Invitation copy sent when the recipient doesn't have an Oeuvre account yet. */
+export function oeuvreTransferInvite(
+  i: { title: string; senderName: string; expiresAt: Date },
+  c: Ctx,
+): Content {
+  return {
+    subject: `${q(i.senderName)} is sending you ${q(short(i.title))} on Oeuvre`,
+    category: "transactional",
+    layout: {
+      audience: "anyone",
+      preheader: "Create a free Oeuvre account to accept.",
+      heading: "You've been offered a transfer of ownership",
+      paragraphs: [
+        rich`${strong(i.senderName)} wants to transfer ${q(i.title)} to you on Oeuvre, GalleryZone's self-custody collector platform.`,
+        rich`To accept, create a free account with this email address — the transfer will be waiting for you. The invitation expires on ${strong(longDate(i.expiresAt))}.`,
+      ],
+      cta: { label: "Create my account", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/sign-up` },
+    },
+  };
+}
+
+/** Recipient accepted — sender copy. */
+export function oeuvreTransferAcceptedSender(
+  i: { title: string; recipientName: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `${q(i.recipientName)} accepted ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      preheader: "Ownership has shifted on the passport.",
+      heading: "Transfer accepted",
+      paragraphs: [
+        rich`${strong(i.recipientName)} has accepted ownership of ${q(i.title)}. The public passport now shows them as the current owner and keeps your name in the chain of custody.`,
+      ],
+      cta: { label: "View my collection", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Recipient accepted — recipient confirmation. */
+export function oeuvreTransferAcceptedRecipient(
+  i: { title: string; senderName: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Welcome to ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "This piece is yours now",
+      paragraphs: [
+        rich`${strong(i.senderName)} has transferred ${q(i.title)} to you on Oeuvre. It's now in your collection and the public passport reflects the change.`,
+      ],
+      cta: { label: "Open my collection", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Recipient rejected — sender copy. */
+export function oeuvreTransferRejected(
+  i: { title: string; recipientName: string; reason: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `${q(i.recipientName)} declined ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "The transfer was declined",
+      paragraphs: [
+        rich`${strong(i.recipientName)} declined your transfer of ${q(i.title)}. The piece stays in your collection.`,
+      ],
+      note: { label: "Their reason", text: i.reason },
+      cta: { label: "Open my collection", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** Sender cancelled a pending transfer — recipient copy. */
+export function oeuvreTransferCancelled(
+  i: { title: string; senderName: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `${q(i.senderName)} cancelled the transfer of ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "A pending transfer was cancelled",
+      paragraphs: [
+        rich`${strong(i.senderName)} has cancelled their pending transfer of ${q(i.title)} to you. Nothing changes on your end; if they re-send, you'll hear about it again.`,
+      ],
+      cta: { label: "Open Oeuvre", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}
+
+/** The 30-day window ran out before anyone decided. Both parties hear. */
+export function oeuvreTransferExpired(
+  i: { title: string; counterpartName: string; forSender: boolean },
+  c: Ctx,
+): Content {
+  const subject = i.forSender
+    ? `Your transfer of ${q(short(i.title))} expired`
+    : `The transfer of ${q(short(i.title))} expired`;
+  const paragraph = i.forSender
+    ? rich`Your transfer of ${q(i.title)} to ${strong(i.counterpartName)} expired without being accepted. The piece stays in your collection; you can initiate a new transfer any time.`
+    : rich`The transfer of ${q(i.title)} from ${strong(i.counterpartName)} expired without being accepted. If they re-send, you'll hear about it again.`;
+  return {
+    subject,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "This transfer has expired",
+      paragraphs: [paragraph],
+      cta: { label: "Open Oeuvre", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+    },
+  };
+}

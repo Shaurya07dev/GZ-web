@@ -73,7 +73,10 @@ export class Emails {
     private readonly push: PushSender,
     private readonly outbox: MailOutbox,
   ) {
-    this.ctx = { site: (process.env.PUBLIC_SITE_URL || env.corsOrigins[0] || "https://www.galleryzone.in").replace(/\/$/, "") };
+    this.ctx = {
+      site: (process.env.PUBLIC_SITE_URL || env.corsOrigins[0] || "https://www.galleryzone.in").replace(/\/$/, ""),
+      oeuvreSite: (process.env.PUBLIC_OEUVRE_SITE_URL || "https://galleryzone.art").replace(/\/$/, ""),
+    };
   }
 
   /** True when outgoing email can actually reach a stranger (not just the
@@ -954,6 +957,177 @@ export class Emails {
     const order = await this.read<OrderDoc>(Collections.orders, input.orderId);
     const [artwork, admins] = await Promise.all([order ? this.artwork(order.artworkId) : null, this.admins()]);
     await this.deliver(`courier-booking-failed/${input.orderId}`, admins, T.courierBookingFailedAdmin({ ...input, title: artwork?.title ?? "an artwork" }, this.ctx));
+  }
+
+  // ── Oeuvre (galleryzone.art) ────────────────────────────────────────────
+
+  /** First time a user opts into Oeuvre. Idempotency key includes the
+   *  uid, so a re-enable (which is a no-op on the DB) doesn't resend. */
+  async oeuvreEnabled(input: { uid: string }) {
+    const user = await this.user(input.uid);
+    if (!user) return;
+    await this.deliver(`oeuvre-enabled/${input.uid}`, user.email, T.oeuvreEnabled({ name: user.name ?? "" }, this.ctx));
+  }
+
+  /** Sender initiated a transfer. Both the sender and the recipient
+   *  get an email. If the recipient doesn't have an account yet
+   *  (toUserId is null), they get the invitation copy instead of
+   *  the "accept this" copy — we route by whether toUserId is set. */
+  async oeuvreTransferInitiated(input: { transferId: string }) {
+    const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
+      Collections.oeuvreTransfers,
+      input.transferId,
+    );
+    if (!t) return;
+    const [sender, art] = await Promise.all([
+      this.user(t.fromUserId),
+      this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
+    ]);
+    const title = art?.title ?? "your piece";
+    const expiresAt = t.expiresAt.toDate();
+    const recipientContact = t.toContact.email ?? t.toContact.phone ?? "the recipient";
+
+    if (sender) {
+      await this.deliver(
+        `oeuvre-transfer-sent/${input.transferId}`,
+        sender.email,
+        T.oeuvreTransferSent({ title, recipientContact, expiresAt }, this.ctx),
+      );
+    }
+
+    if (t.toUserId) {
+      const recipient = await this.user(t.toUserId);
+      if (recipient) {
+        await this.deliver(
+          `oeuvre-transfer-received/${input.transferId}`,
+          recipient.email,
+          T.oeuvreTransferReceived({
+            title,
+            senderName: sender?.name ?? "A collector",
+            expiresAt,
+            transferId: input.transferId,
+          }, this.ctx),
+        );
+      }
+    } else if (t.toContact.email) {
+      // No account yet — invite them to sign up.
+      await this.deliver(
+        `oeuvre-transfer-invite/${input.transferId}`,
+        t.toContact.email,
+        T.oeuvreTransferInvite({
+          title,
+          senderName: sender?.name ?? "A collector",
+          expiresAt,
+        }, this.ctx),
+      );
+    }
+  }
+
+  /** Recipient accepted — both parties hear. */
+  async oeuvreTransferAccepted(input: { transferId: string }) {
+    const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
+      Collections.oeuvreTransfers,
+      input.transferId,
+    );
+    if (!t || !t.toUserId) return;
+    const [sender, recipient, art] = await Promise.all([
+      this.user(t.fromUserId),
+      this.user(t.toUserId),
+      this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
+    ]);
+    const title = art?.title ?? "the artwork";
+    if (sender && recipient) {
+      await this.deliver(
+        `oeuvre-transfer-accepted-sender/${input.transferId}`,
+        sender.email,
+        T.oeuvreTransferAcceptedSender({ title, recipientName: recipient.name ?? "The recipient" }, this.ctx),
+      );
+      await this.deliver(
+        `oeuvre-transfer-accepted-recipient/${input.transferId}`,
+        recipient.email,
+        T.oeuvreTransferAcceptedRecipient({ title, senderName: sender.name ?? "The sender" }, this.ctx),
+      );
+    }
+  }
+
+  /** Recipient rejected — sender hears with their reason. */
+  async oeuvreTransferRejected(input: { transferId: string }) {
+    const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
+      Collections.oeuvreTransfers,
+      input.transferId,
+    );
+    if (!t || !t.toUserId) return;
+    const [sender, recipient, art] = await Promise.all([
+      this.user(t.fromUserId),
+      this.user(t.toUserId),
+      this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
+    ]);
+    const title = art?.title ?? "the artwork";
+    if (sender) {
+      await this.deliver(
+        `oeuvre-transfer-rejected/${input.transferId}`,
+        sender.email,
+        T.oeuvreTransferRejected({
+          title,
+          recipientName: recipient?.name ?? "The recipient",
+          reason: t.reason ?? "No reason given",
+        }, this.ctx),
+      );
+    }
+  }
+
+  /** Sender cancelled a pending transfer — recipient is notified if
+   *  they had an account AND their contact info was captured. */
+  async oeuvreTransferCancelled(input: { transferId: string }) {
+    const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
+      Collections.oeuvreTransfers,
+      input.transferId,
+    );
+    if (!t) return;
+    const [sender, art] = await Promise.all([
+      this.user(t.fromUserId),
+      this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
+    ]);
+    if (!t.toUserId || !sender) return;
+    const recipient = await this.user(t.toUserId);
+    if (!recipient) return;
+    await this.deliver(
+      `oeuvre-transfer-cancelled/${input.transferId}`,
+      recipient.email,
+      T.oeuvreTransferCancelled({
+        title: art?.title ?? "the artwork",
+        senderName: sender.name ?? "The sender",
+      }, this.ctx),
+    );
+  }
+
+  /** 30-day window ran out before anyone decided. Both parties hear. */
+  async oeuvreTransferExpired(input: { transferId: string }) {
+    const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
+      Collections.oeuvreTransfers,
+      input.transferId,
+    );
+    if (!t) return;
+    const [sender, art] = await Promise.all([
+      this.user(t.fromUserId),
+      this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
+    ]);
+    const recipient = t.toUserId ? await this.user(t.toUserId) : null;
+    const title = art?.title ?? "the artwork";
+    if (sender) {
+      await this.deliver(
+        `oeuvre-transfer-expired-sender/${input.transferId}`,
+        sender.email,
+        T.oeuvreTransferExpired({ title, counterpartName: recipient?.name ?? (t.toContact.email ?? "the recipient"), forSender: true }, this.ctx),
+      );
+    }
+    if (recipient) {
+      await this.deliver(
+        `oeuvre-transfer-expired-recipient/${input.transferId}`,
+        recipient.email,
+        T.oeuvreTransferExpired({ title, counterpartName: sender?.name ?? "the sender", forSender: false }, this.ctx),
+      );
+    }
   }
 }
 

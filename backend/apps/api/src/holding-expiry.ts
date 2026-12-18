@@ -188,12 +188,15 @@ export class HoldingExpirySweep implements OnApplicationBootstrap, OnModuleDestr
     // Oeuvre transfer expiry — pending → expired after 30 days (same
     // cadence as the aggregator window so we only run one sweep).
     // Added 16 Dec 2026 as part of Oeuvre Phase 2.
-    const expiredTransfers = await expireOverdueOeuvreTransfers(this.db).catch((error) => {
+    const oeuvreExpiry = await expireOverdueOeuvreTransfers(this.db).catch((error) => {
       this.logger.error(`oeuvre transfer expiry failed: ${String(error)}`);
-      return 0;
+      return { expiredTransferIds: [] as string[] };
     });
-    if (expiredTransfers > 0) {
-      this.logger.log(`expired ${expiredTransfers} oeuvre transfer(s) past their 30-day window`);
+    if (oeuvreExpiry.expiredTransferIds.length > 0) {
+      this.logger.log(`expired ${oeuvreExpiry.expiredTransferIds.length} oeuvre transfer(s) past their 30-day window`);
+      for (const transferId of oeuvreExpiry.expiredTransferIds) {
+        void this.emails.oeuvreTransferExpired({ transferId }).catch(this.emails.swallow("oeuvre transfer expired mail"));
+      }
     }
   }
 }
