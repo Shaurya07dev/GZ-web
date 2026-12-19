@@ -21,6 +21,8 @@ class RoleOption {
 }
 
 // Order is the client's (18 Nov 2026): Customer first, then Artist, then Aggregator.
+// Oeuvre added 18 Dec 2026 for galleryzone.art — kept last so .in's three
+// primary audiences remain the first thing someone picking a role sees.
 const roleOptions = <RoleOption>[
   RoleOption(
     role: Role.customer,
@@ -37,8 +39,16 @@ const roleOptions = <RoleOption>[
   RoleOption(
     role: Role.aggregator,
     label: 'Aggregator',
-    description: 'Reserve, display, and distribute verified art through your gallery or space.',
+    description:
+        'Reserve, display, and distribute verified art through your gallery or space.',
     icon: LucideIcons.building2,
+  ),
+  RoleOption(
+    role: Role.oeuvre,
+    label: 'Oeuvre',
+    description:
+        'Self-custody collector: register the art you own, pair NFC tags, hand over ownership.',
+    icon: LucideIcons.gem,
   ),
 ];
 
@@ -49,6 +59,7 @@ const roleHome = <Role, String>{
   Role.artist: '/dashboard',
   Role.aggregator: '/aggregator/dashboard',
   Role.customer: '/account',
+  Role.oeuvre: '/oeuvre',
 };
 
 extension RoleX on Role {
@@ -85,6 +96,10 @@ String landingAfterLogin(Role role, {String? next}) {
     Role.artist => '/marketplace',
     Role.aggregator => '/aggregator/dashboard/profile',
     Role.customer => role.home,
+    // Oeuvre accounts have a profile to fill in too (name, phone, bank for
+    // royalties on resale), but the dashboard is what tells them whether
+    // there's a pending transfer waiting — more useful than a settings screen.
+    Role.oeuvre => role.home,
   };
 }
 
@@ -95,6 +110,11 @@ String landingAfterRegister(Role role) => switch (role) {
   Role.artist => '/dashboard/profile',
   Role.aggregator => '/aggregator/dashboard/profile',
   Role.customer => role.home,
+  // A freshly-registered Oeuvre user sees the empty dashboard and is nudged
+  // from there into adding their first artwork — the add flow asks for the
+  // bank details inline when they get to the fee step, so there's no
+  // standalone profile gate to send them to.
+  Role.oeuvre => role.home,
 };
 
 /// Only a path inside this app is a valid place to return to after signing

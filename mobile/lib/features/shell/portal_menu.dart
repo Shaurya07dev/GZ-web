@@ -337,6 +337,41 @@ final aggregatorMenu = <PortalMenuSection>[
   ),
 ];
 
+final oeuvreMenu = <PortalMenuSection>[
+  const PortalMenuSection(
+    title: 'My collection',
+    items: [
+      PortalMenuItem(
+        icon: LucideIcons.images,
+        label: 'Artworks',
+        subtitle: 'Pieces you have registered',
+        route: '/oeuvre',
+      ),
+      PortalMenuItem(
+        icon: LucideIcons.plus,
+        label: 'Add artwork',
+        subtitle: 'Record a new piece for provenance',
+        route: '/oeuvre/new',
+      ),
+    ],
+  ),
+  const PortalMenuSection(
+    title: 'Account',
+    items: [
+      PortalMenuItem(
+        icon: LucideIcons.circleUserRound,
+        label: 'Profile & bank',
+        subtitle: 'Name, phone, and where resale royalties land',
+        route: '/oeuvre/profile',
+      ),
+    ],
+  ),
+  PortalMenuSection(
+    title: 'Help & legal',
+    items: _helpSection('/account/support'),
+  ),
+];
+
 /// Which menu a role gets, and what the drawer header calls it. Held here so
 /// the shells and the dashboards cannot disagree about it.
 ({String roleLabel, PortalMenuGroups groups, String homeRoute}) portalMenuFor(
@@ -356,6 +391,11 @@ final aggregatorMenu = <PortalMenuSection>[
     roleLabel: 'Aggregator',
     groups: aggregatorMenu,
     homeRoute: Role.aggregator.home,
+  ),
+  Role.oeuvre => (
+    roleLabel: 'Oeuvre',
+    groups: oeuvreMenu,
+    homeRoute: Role.oeuvre.home,
   ),
 };
 
@@ -385,6 +425,10 @@ final portalDisplayNameProvider = Provider<String>((ref) {
     Role.aggregator => currentAggregatorName,
     Role.customer =>
       ref.watch(customerProfileProvider).value?.name ?? 'Collector',
+    // Mock mode doesn't seed an Oeuvre profile — the remote branch above
+    // handles the real backend, and the mock is only used for offline UI
+    // work on this role once a seed lands (noted in [[mock-oeuvre-seed]]).
+    Role.oeuvre => 'Oeuvre collector',
     null => 'GalleryZone',
   };
 });

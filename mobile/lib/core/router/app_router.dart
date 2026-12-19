@@ -69,6 +69,7 @@ import '../../features/marketplace/screens/marketplace_screen.dart';
 import '../../features/marketplace/screens/passport_screen.dart';
 import '../../features/marketplace/screens/passport_topic_screen.dart';
 import '../../features/marketplace/data/passport_topics.dart';
+import '../../features/oeuvre/screens/oeuvre_dashboard_screen.dart';
 import '../../features/ownership/screens/transfer_accept_screen.dart';
 import '../../features/ownership/screens/transfer_pay_fee_screen.dart';
 import '../../features/splash/splash_screen.dart';
@@ -77,8 +78,9 @@ import '../theme/backdrop/app_backdrop.dart';
 import 'web_paths.dart';
 
 /// Sections a signed-in role owns. Port of `proxy.ts`'s `GUARDED_PREFIXES`
-/// minus `/admin`, which never mounts on mobile.
-const _guardedPrefixes = ['/dashboard', '/aggregator', '/account'];
+/// minus `/admin`, which never mounts on mobile. `/oeuvre` is the Oeuvre
+/// collector portal — added 18 Dec 2026 for galleryzone.art parity.
+const _guardedPrefixes = ['/dashboard', '/aggregator', '/account', '/oeuvre'];
 
 /// Open to anyone to *look at* the app, but these two need an account to do
 /// anything: paying, and accepting a hand-over (the API refuses both without
@@ -347,6 +349,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: NotificationsInboxScreen.path,
         builder: (context, state) => const NotificationsInboxScreen(),
+      ),
+      // Oeuvre portal — galleryzone.art parity. One screen in wave 1; the
+      // artwork detail, add, transfer and fee routes nest under it in later
+      // waves. Not a StatefulShellRoute because Oeuvre is narrower than the
+      // three .in portals: there's no shop tab, no sales tab, no messages —
+      // just a list of artworks and the actions that hang off each.
+      GoRoute(
+        path: OeuvreDashboardScreen.path,
+        pageBuilder: (context, state) =>
+            _arrivalPage(state, const OeuvreDashboardScreen(), shell: true),
       ),
       // The customer's real shell: five branches, each with its own
       // navigator, so switching tabs (or resizing between the bottom bar and

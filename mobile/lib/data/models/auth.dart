@@ -2,7 +2,13 @@
 /// Plain classes, not freezed — these are transient form inputs, not data
 /// that needs `copyWith`/persistence, and there are five of them here vs.
 /// the domain models elsewhere, not worth the codegen for this shape.
-enum Role { artist, aggregator, customer }
+/// Oeuvre added 18 Dec 2026 for the galleryzone.art self-custody collector
+/// platform. It is a primary role on its own — users signed up on .art have
+/// `role: "oeuvre"` on the server, land in `/oeuvre`, and never see the .in
+/// marketplace, dashboard or aggregator surfaces. Multi-role users exist
+/// too (a marketplace customer who later opts into Oeuvre carries both),
+/// but the one held here is the PRIMARY role as returned by /v1/auth/me.
+enum Role { artist, aggregator, customer, oeuvre }
 
 /// Where this account's deletion request stands, as `GET /v1/account/deletion`
 /// reports it.
