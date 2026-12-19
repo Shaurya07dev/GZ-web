@@ -1,0 +1,196 @@
+// ignore_for_file: use_null_aware_elements
+
+import '../../core/api/api_client.dart';
+import '../../core/api/api_error.dart';
+import '../../core/api/json_utils.dart';
+import '../models/oeuvre.dart';
+import '../repositories/oeuvre_repository.dart';
+
+/// Real-API implementation of [OeuvreRepository] — hits `/v2/oeuvre/*` on
+/// the NestJS backend. The route map is held authoritatively in
+/// `backend/packages/contracts/src/api-routes.ts`.
+class RemoteOeuvreRepository implements OeuvreRepository {
+  RemoteOeuvreRepository(this.api);
+
+  final ApiClient api;
+
+  @override
+  Future<void> enable() async {
+    await api.post('/v2/oeuvre/enable');
+  }
+
+  @override
+  Future<List<OeuvreArtwork>> myArtworks() async {
+    final rows = await api.getList('/v2/oeuvre/artworks');
+    return rows.map(OeuvreArtwork.fromJson).toList();
+  }
+
+  @override
+  Future<OeuvreArtwork?> getArtwork(String id) async {
+    try {
+      final json = await api.getMap('/v2/oeuvre/artworks/${Uri.encodeComponent(id)}');
+      return OeuvreArtwork.fromJson(json);
+    } on ApiError catch (error) {
+      if (error.isNotFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<OeuvreArtwork> createArtwork({
+    required String title,
+    required String description,
+    required OeuvreArtForm artForm,
+    required String medium,
+    required String dimensions,
+    required String artistName,
+    int? yearCreated,
+    String? acquiredNote,
+    double? weightKg,
+  }) async {
+    final json = asMap(await api.post('/v2/oeuvre/artworks', body: {
+      'title': title.trim(),
+      'description': description.trim(),
+      'artForm': oeuvreArtFormWire(artForm),
+      'medium': medium.trim(),
+      'dimensions': dimensions.trim(),
+      'artistName': artistName.trim(),
+      if (yearCreated != null) 'yearCreated': yearCreated,
+      if (acquiredNote != null && acquiredNote.trim().isNotEmpty)
+        'acquiredNote': acquiredNote.trim(),
+      if (weightKg != null) 'weightKg': weightKg,
+    }));
+    return OeuvreArtwork.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreArtwork> updateArtwork(
+    String id, {
+    String? title,
+    String? description,
+    OeuvreArtForm? artForm,
+    String? medium,
+    String? dimensions,
+    String? artistName,
+    int? yearCreated,
+    String? acquiredNote,
+    double? weightKg,
+  }) async {
+    final json = asMap(await api.patch(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(id)}',
+      body: {
+        if (title != null) 'title': title.trim(),
+        if (description != null) 'description': description.trim(),
+        if (artForm != null) 'artForm': oeuvreArtFormWire(artForm),
+        if (medium != null) 'medium': medium.trim(),
+        if (dimensions != null) 'dimensions': dimensions.trim(),
+        if (artistName != null) 'artistName': artistName.trim(),
+        if (yearCreated != null) 'yearCreated': yearCreated,
+        if (acquiredNote != null) 'acquiredNote': acquiredNote.trim(),
+        if (weightKg != null) 'weightKg': weightKg,
+      },
+    ));
+    return OeuvreArtwork.fromJson(json);
+  }
+
+  @override
+  Future<void> deleteArtwork(String id) async {
+    await api.delete('/v2/oeuvre/artworks/${Uri.encodeComponent(id)}');
+  }
+
+  @override
+  Future<OeuvreArtwork> submitForReview(String id) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(id)}/submit-for-review',
+    ));
+    return OeuvreArtwork.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreFeeIntent> createFeeIntent(String artworkId) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(artworkId)}/fee/intent',
+    ));
+    return OeuvreFeeIntent.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreArtwork> verifyFee(
+    String artworkId, {
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
+  }) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(artworkId)}/fee/verify',
+      body: {
+        'razorpayOrderId': razorpayOrderId,
+        'razorpayPaymentId': razorpayPaymentId,
+        'razorpaySignature': razorpaySignature,
+      },
+    ));
+    return OeuvreArtwork.fromJson(json);
+  }
+
+  @override
+  Future<List<OeuvreTransfer>> myTransfers() async {
+    final rows = await api.getList('/v2/oeuvre/transfers');
+    return rows.map(OeuvreTransfer.fromJson).toList();
+  }
+
+  @override
+  Future<OeuvreTransfer> initiateTransfer({
+    required String artworkId,
+    required String toEmail,
+    String? toPhone,
+  }) async {
+    final json = asMap(await api.post('/v2/oeuvre/transfers', body: {
+      'artworkId': artworkId,
+      'toEmail': toEmail.trim(),
+      if (toPhone != null && toPhone.trim().isNotEmpty) 'toPhone': toPhone.trim(),
+    }));
+    return OeuvreTransfer.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreTransfer> acceptTransfer(String transferId) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/accept',
+    ));
+    return OeuvreTransfer.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreTransfer> rejectTransfer(
+    String transferId, {
+    required String reason,
+  }) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/reject',
+      body: {'reason': reason.trim()},
+    ));
+    return OeuvreTransfer.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreTransfer> cancelTransfer(String transferId) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/cancel',
+    ));
+    return OeuvreTransfer.fromJson(json);
+  }
+
+  @override
+  Future<OeuvrePassport?> getPassport(String passportId) async {
+    try {
+      final json = await api.getMap(
+        '/v1/verify/oeuvre/${Uri.encodeComponent(passportId)}',
+        auth: false,
+      );
+      return OeuvrePassport.fromJson(json);
+    } on ApiError catch (error) {
+      if (error.isNotFound) return null;
+      rethrow;
+    }
+  }
+}

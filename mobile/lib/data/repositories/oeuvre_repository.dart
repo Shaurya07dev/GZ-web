@@ -1,0 +1,93 @@
+import '../models/oeuvre.dart';
+
+/// galleryzone.art self-custody collector platform, mobile side. Mirrors the
+/// web app's `frontend-art/lib/oeuvre-service.ts` surface against the same
+/// backend routes (`/v2/oeuvre/*`).
+abstract class OeuvreRepository {
+  /// Opt an existing account into Oeuvre. Idempotent — safe to call on a
+  /// user that's already got the role.
+  Future<void> enable();
+
+  /// The signed-in user's Oeuvre artworks, newest first.
+  Future<List<OeuvreArtwork>> myArtworks();
+
+  /// One artwork. Null if it doesn't exist or isn't owned by the caller.
+  Future<OeuvreArtwork?> getArtwork(String id);
+
+  /// Create a new artwork in draft state. Returns the freshly-serialised row.
+  Future<OeuvreArtwork> createArtwork({
+    required String title,
+    required String description,
+    required OeuvreArtForm artForm,
+    required String medium,
+    required String dimensions,
+    required String artistName,
+    int? yearCreated,
+    String? acquiredNote,
+    double? weightKg,
+  });
+
+  /// Edit a draft or rejected artwork. The server refuses edits once the
+  /// piece is in `submitted` or `approved` state.
+  Future<OeuvreArtwork> updateArtwork(
+    String id, {
+    String? title,
+    String? description,
+    OeuvreArtForm? artForm,
+    String? medium,
+    String? dimensions,
+    String? artistName,
+    int? yearCreated,
+    String? acquiredNote,
+    double? weightKg,
+  });
+
+  /// Delete an unlinked artwork + its passport. The server refuses once an
+  /// NFC tag is linked.
+  Future<void> deleteArtwork(String id);
+
+  /// Owner submits draft (or rejected) piece for admin review. The server
+  /// refuses unless the fee is paid, the title is set, the artist name is
+  /// set, and there's at least one photo.
+  Future<OeuvreArtwork> submitForReview(String id);
+
+  /// Create a Razorpay order for this artwork's one-time registration fee.
+  /// Idempotent — reuses the existing order id if the piece already has one
+  /// awaiting capture.
+  Future<OeuvreFeeIntent> createFeeIntent(String artworkId);
+
+  /// Verify the fee capture with Razorpay (server re-reads from the gateway
+  /// — never trusts the browser-only callback) and mark the piece fee-paid.
+  Future<OeuvreArtwork> verifyFee(
+    String artworkId, {
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
+  });
+
+  /// Every transfer touching the signed-in account, both directions.
+  Future<List<OeuvreTransfer>> myTransfers();
+
+  /// Owner initiates an ownership transfer to someone identified by email
+  /// (and optional phone). If the recipient already has a GalleryZone
+  /// account the server links them immediately; otherwise it stays pending
+  /// and auto-matches when they sign up with the matching email.
+  Future<OeuvreTransfer> initiateTransfer({
+    required String artworkId,
+    required String toEmail,
+    String? toPhone,
+  });
+
+  /// The recipient accepts. Ownership shifts atomically.
+  Future<OeuvreTransfer> acceptTransfer(String transferId);
+
+  /// The recipient rejects with a reason.
+  Future<OeuvreTransfer> rejectTransfer(String transferId, {required String reason});
+
+  /// The sender cancels a still-pending transfer.
+  Future<OeuvreTransfer> cancelTransfer(String transferId);
+
+  /// Public passport (same shape the web verify page uses). Returns null
+  /// when the id doesn't resolve — same 404 the public endpoint returns.
+  Future<OeuvrePassport?> getPassport(String passportId);
+}

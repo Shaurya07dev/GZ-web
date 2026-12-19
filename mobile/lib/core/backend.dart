@@ -11,6 +11,7 @@ import '../data/remote/remote_customer_repository.dart';
 import '../data/remote/offline_queued_nfc_repository.dart';
 import '../data/storage/mock_db.dart';
 import '../data/remote/remote_nfc_repository.dart';
+import '../data/remote/remote_oeuvre_repository.dart';
 import '../data/remote/remote_ownership_repository.dart';
 import '../data/remote/remote_support_repository.dart';
 import '../features/account/providers/account_providers.dart';
@@ -22,6 +23,7 @@ import '../features/checkout/providers/checkout_providers.dart';
 import '../features/content/providers/content_providers.dart';
 import '../features/marketplace/providers/marketplace_providers.dart';
 import '../features/nfc/providers/nfc_providers.dart';
+import '../features/oeuvre/providers/oeuvre_providers.dart';
 import '../features/ownership/providers/ownership_providers.dart';
 import '../features/support/providers/support_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -81,6 +83,9 @@ List<Override> remoteBackendOverrides(
   ),
   ownershipRepositoryProvider.overrideWith(
     (ref) => RemoteOwnershipRepository(ref.watch(apiClientProvider)),
+  ),
+  oeuvreRepositoryProvider.overrideWith(
+    (ref) => RemoteOeuvreRepository(ref.watch(apiClientProvider)),
   ),
   artistRepositoryProvider.overrideWith(
     (ref) => RemoteArtistRepository(ref.watch(apiClientProvider)),
