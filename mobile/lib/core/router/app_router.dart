@@ -69,6 +69,7 @@ import '../../features/marketplace/screens/marketplace_screen.dart';
 import '../../features/marketplace/screens/passport_screen.dart';
 import '../../features/marketplace/screens/passport_topic_screen.dart';
 import '../../features/marketplace/data/passport_topics.dart';
+import '../../features/oeuvre/screens/oeuvre_artwork_detail_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_dashboard_screen.dart';
 import '../../features/ownership/screens/transfer_accept_screen.dart';
 import '../../features/ownership/screens/transfer_pay_fee_screen.dart';
@@ -359,6 +360,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: OeuvreDashboardScreen.path,
         pageBuilder: (context, state) =>
             _arrivalPage(state, const OeuvreDashboardScreen(), shell: true),
+        routes: [
+          GoRoute(
+            path: ':artworkId',
+            builder: (context, state) => OeuvreArtworkDetailScreen(
+              artworkId: state.pathParameters['artworkId']!,
+            ),
+          ),
+        ],
       ),
       // The customer's real shell: five branches, each with its own
       // navigator, so switching tabs (or resizing between the bottom bar and
