@@ -69,8 +69,11 @@ import '../../features/marketplace/screens/marketplace_screen.dart';
 import '../../features/marketplace/screens/passport_screen.dart';
 import '../../features/marketplace/screens/passport_topic_screen.dart';
 import '../../features/marketplace/data/passport_topics.dart';
+import '../../features/oeuvre/screens/oeuvre_add_artwork_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_artwork_detail_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_dashboard_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_transfer_decide_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_transfer_initiate_screen.dart';
 import '../../features/ownership/screens/transfer_accept_screen.dart';
 import '../../features/ownership/screens/transfer_pay_fee_screen.dart';
 import '../../features/splash/splash_screen.dart';
@@ -361,11 +364,38 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) =>
             _arrivalPage(state, const OeuvreDashboardScreen(), shell: true),
         routes: [
+          // The 'new' route must be registered BEFORE ':artworkId' so
+          // /oeuvre/new doesn't match the wildcard and land in the
+          // detail screen looking for an artwork called "new".
+          GoRoute(
+            path: 'new',
+            builder: (context, state) => const OeuvreAddArtworkScreen(),
+          ),
+          GoRoute(
+            path: 'transfers/:transferId',
+            builder: (context, state) => OeuvreTransferDecideScreen(
+              transferId: state.pathParameters['transferId']!,
+            ),
+          ),
           GoRoute(
             path: ':artworkId',
             builder: (context, state) => OeuvreArtworkDetailScreen(
               artworkId: state.pathParameters['artworkId']!,
             ),
+            routes: [
+              GoRoute(
+                path: 'edit',
+                builder: (context, state) => OeuvreAddArtworkScreen(
+                  artworkId: state.pathParameters['artworkId']!,
+                ),
+              ),
+              GoRoute(
+                path: 'transfer',
+                builder: (context, state) => OeuvreTransferInitiateScreen(
+                  artworkId: state.pathParameters['artworkId']!,
+                ),
+              ),
+            ],
           ),
         ],
       ),
