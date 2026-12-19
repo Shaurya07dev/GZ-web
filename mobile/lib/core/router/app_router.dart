@@ -72,6 +72,8 @@ import '../../features/marketplace/data/passport_topics.dart';
 import '../../features/oeuvre/screens/oeuvre_add_artwork_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_artwork_detail_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_dashboard_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_fee_pay_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_nfc_link_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_decide_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_initiate_screen.dart';
 import '../../features/ownership/screens/transfer_accept_screen.dart';
@@ -386,6 +388,18 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'edit',
                 builder: (context, state) => OeuvreAddArtworkScreen(
+                  artworkId: state.pathParameters['artworkId']!,
+                ),
+              ),
+              GoRoute(
+                path: 'fee',
+                builder: (context, state) => OeuvreFeePayScreen(
+                  artworkId: state.pathParameters['artworkId']!,
+                ),
+              ),
+              GoRoute(
+                path: 'nfc',
+                builder: (context, state) => OeuvreNfcLinkScreen(
                   artworkId: state.pathParameters['artworkId']!,
                 ),
               ),

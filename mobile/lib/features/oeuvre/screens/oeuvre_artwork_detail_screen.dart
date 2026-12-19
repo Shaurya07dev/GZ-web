@@ -330,7 +330,7 @@ class _ActionBlock extends ConsumerWidget {
       if (artwork.feeStatus == OeuvreFeeStatus.unpaid) {
         actions.add(
           FilledButton.icon(
-            onPressed: () => _showSoonSnack(context, 'Fee payment lands in the next wave.'),
+            onPressed: () => context.push('/oeuvre/${artwork.id}/fee'),
             icon: const Icon(LucideIcons.creditCard, size: 18),
             label: const Text('Pay registration fee'),
           ),
@@ -435,11 +435,6 @@ class _ActionBlock extends ConsumerWidget {
     }
   }
 
-  void _showSoonSnack(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
-  }
 }
 
 class _ErrorView extends StatelessWidget {
