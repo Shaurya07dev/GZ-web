@@ -80,6 +80,14 @@ interface AdminWithdrawalDto {
   amountPaise: number;
   bankAccountMasked: string | null;
   walletBalancePaise: number;
+  /** Which payable account the payout discharges. Absent on pre-18
+   *  Dec 2026 rows — those were all `artist_payable`. The admin UI
+   *  splits .in marketplace payouts from .art Oeuvre payouts on this. */
+  accountType?:
+    | "artist_payable"
+    | "aggregator_payable"
+    | "customer_wallet"
+    | "oeuvre_artist_payable";
   status: WithdrawalRequest["status"];
   requestedAt: string;
   processedAt: string | null;
@@ -155,10 +163,16 @@ function toWithdrawal(w: AdminWithdrawalDto): WithdrawalRequest {
     id: w.id,
     userId: w.userId,
     userName: w.userName,
-    userRole: w.userRole === "aggregator" ? "aggregator" : "artist",
+    userRole:
+      w.userRole === "aggregator"
+        ? "aggregator"
+        : w.userRole === "oeuvre"
+        ? "oeuvre"
+        : "artist",
     amount: paiseToRupees(w.amountPaise),
     bankAccountMasked: w.bankAccountMasked ?? "—",
     walletBalance: paiseToRupees(w.walletBalancePaise),
+    accountType: w.accountType ?? "artist_payable",
     status: w.status,
     requestedAt: w.requestedAt,
     processedAt: w.processedAt,

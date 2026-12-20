@@ -1,7 +1,7 @@
 import type { ArtworkStatus } from "./artwork";
 import type { OrderStatus } from "./order";
 
-export type UserRole = "artist" | "aggregator" | "customer" | "admin";
+export type UserRole = "artist" | "aggregator" | "customer" | "admin" | "oeuvre";
 export type UserStatus = "pending" | "active" | "suspended" | "blocked";
 export type KycStatus =
   "pending" | "submitted" | "under_review" | "approved" | "rejected";
@@ -83,10 +83,19 @@ export interface WithdrawalRequest {
   id: string;
   userId: string;
   userName: string;
-  userRole: Extract<UserRole, "artist" | "aggregator">;
+  userRole: Extract<UserRole, "artist" | "aggregator" | "oeuvre">;
   amount: number; // >= 1000 per platform rule
   bankAccountMasked: string; // e.g. "XXXXXXXX1234" — never a full number
   walletBalance: number;
+  /** Which payable account the request discharges. The marketplace
+   *  payouts page filters to `artist_payable` + `aggregator_payable`;
+   *  the Oeuvre payouts page filters to `oeuvre_artist_payable`.
+   *  Defaults to `artist_payable` on pre-18 Dec 2026 rows. */
+  accountType:
+    | "artist_payable"
+    | "aggregator_payable"
+    | "customer_wallet"
+    | "oeuvre_artist_payable";
   status: WithdrawalStatus;
   requestedAt: string;
   processedAt: string | null;

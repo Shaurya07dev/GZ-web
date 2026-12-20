@@ -30,6 +30,9 @@ const DETAIL_BASE: Record<Exclude<UserRole, "admin">, string> = {
   artist: "/admin/artists",
   aggregator: "/admin/aggregators",
   customer: "/admin/customers",
+  // Oeuvre primary role — the dedicated Oeuvre user directory lives
+  // under /admin/oeuvre/users.
+  oeuvre: "/admin/oeuvre/users",
 };
 
 function joinedDays(user: AdminUser): number {

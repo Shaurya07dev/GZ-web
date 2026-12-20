@@ -62,7 +62,13 @@ export function WithdrawalQueueTable() {
   const { data: withdrawals, isPending } = useAdminWithdrawals();
   const [active, setActive] = useState<WithdrawalRequest | null>(null);
   const [view, setView] = useState<QueueView>("waiting");
-  const rows = (withdrawals ?? []).filter((w) => (w.status === "pending") === (view === "waiting"));
+  // Oeuvre resale-royalty payouts live on their own admin page
+  // (/admin/oeuvre/withdrawals) so this marketplace view only shows
+  // the .in artist/aggregator payouts. Filter by accountType so a
+  // stray Oeuvre row never shows here with a marketplace label.
+  const rows = (withdrawals ?? [])
+    .filter((w) => w.accountType !== "oeuvre_artist_payable")
+    .filter((w) => (w.status === "pending") === (view === "waiting"));
 
   const columns: AdminDataTableColumn<WithdrawalRequest>[] = [
     {

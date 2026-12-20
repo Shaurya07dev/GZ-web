@@ -95,7 +95,7 @@ export default function AdminOeuvreSettlementsPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Oeuvre settlements"
-        description="Every captured resale fee, split 2% artist royalty + 3% platform. Artist shares accumulate as liabilities until the Oeuvre payout flow lands."
+        description="Every captured resale fee, split 2% artist royalty + 3% platform. Artist shares are credited to the Oeuvre royalty ledger; artists file payouts from their earnings page and the requests land in /admin/oeuvre/withdrawals."
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -124,8 +124,13 @@ export default function AdminOeuvreSettlementsPage() {
               Artist liabilities
             </h3>
             <p className="text-xs text-muted-foreground">
-              Who we owe royalties to, largest first. Pay out manually until the Oeuvre
-              payout flow ships.
+              Who we owe royalties to, largest first — sum of the 2% royalty share across
+              every resale credited to this artist. Artists see the same balance on their
+              earnings page and can request payouts themselves; approve those at{" "}
+              <a className="underline" href="/admin/oeuvre/withdrawals">
+                /admin/oeuvre/withdrawals
+              </a>
+              .
             </p>
           </div>
           <div className="divide-y divide-border">
