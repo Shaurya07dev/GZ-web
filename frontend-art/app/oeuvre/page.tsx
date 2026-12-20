@@ -47,6 +47,14 @@ export default function OeuvreDashboardPage() {
     enabled: ready,
     retry: false,
   });
+  // Earnings query is best-effort — a failure shouldn't block the
+  // dashboard from rendering. A value of 0 renders no nudge.
+  const earningsQuery = useQuery({
+    queryKey: ["oeuvre-earnings"],
+    queryFn: () => oeuvreService.earnings(),
+    enabled: ready,
+    retry: false,
+  });
 
   if (!ready) return null;
 
@@ -124,6 +132,33 @@ export default function OeuvreDashboardPage() {
               <p className="stat-label">Outgoing transfers</p>
               <p className="stat-value">{outgoingPending.length}</p>
             </div>
+          </div>
+        )}
+
+        {earningsQuery.data && earningsQuery.data.balancePaise > 0 && (
+          <div
+            className="card"
+            style={{
+              marginBottom: "var(--sp-5)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "var(--sp-3)",
+              flexWrap: "wrap",
+            }}
+          >
+            <div>
+              <p className="eyebrow" style={{ marginBottom: 4 }}>Artist royalties</p>
+              <p style={{ margin: 0, fontSize: "1.25rem", fontWeight: 600 }}>
+                ₹{(earningsQuery.data.balancePaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <span className="muted" style={{ fontSize: "0.85rem", fontWeight: 400 }}>
+                  {" "}available to withdraw
+                </span>
+              </p>
+            </div>
+            <Link href="/oeuvre/earnings" className="btn btn-primary">
+              Request payout
+            </Link>
           </div>
         )}
 

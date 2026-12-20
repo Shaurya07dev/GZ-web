@@ -53,8 +53,11 @@ export function SiteHeader() {
                       <Link href="/oeuvre" className="user-menu-item" onClick={() => setMenuOpen(false)}>
                         My collection
                       </Link>
+                      <Link href="/oeuvre/earnings" className="user-menu-item" onClick={() => setMenuOpen(false)}>
+                        Earnings & payouts
+                      </Link>
                       <Link href="/profile" className="user-menu-item" onClick={() => setMenuOpen(false)}>
-                        Profile & payouts
+                        Profile & bank
                       </Link>
                       <div className="user-menu-sep" />
                       <button

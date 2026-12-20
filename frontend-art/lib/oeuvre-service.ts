@@ -253,8 +253,35 @@ export const oeuvreService = {
   }): Promise<{ paid: true; feePaidAt: string }> =>
     http.post(`/v2/oeuvre/transfers/${encodeURIComponent(id)}/fee/verify`, body),
 
+  // --- Earnings + payouts ----------------------------------------------
+  earnings: (): Promise<OeuvreEarnings> => http.get<OeuvreEarnings>("/v2/oeuvre/earnings"),
+
+  requestPayout: (amountPaise: number): Promise<{ withdrawalId: string }> =>
+    http.post<{ withdrawalId: string }>("/v2/oeuvre/withdrawals", { amountPaise }),
+
   // --- Public passport (NFC scan target) -------------------------------
   // No auth required — this is the page a passerby sees after scanning.
   publicPassport: (passportId: string): Promise<OeuvrePassport> =>
     http.get<OeuvrePassport>(`/v1/verify/oeuvre/${encodeURIComponent(passportId)}`),
 };
+
+export interface OeuvreEarnings {
+  /** Already-settled resale royalties ready to withdraw, minus any
+   *  pending request. In paise. */
+  balancePaise: number;
+  /** Platform-wide minimum withdrawal amount (same as .in — ₹1,000). */
+  minWithdrawalPaise: number;
+  /** True iff the user both has a bank account on profile AND has
+   *  enough balance to request a payout right now. */
+  canWithdraw: boolean;
+  /** Bank account on profile — the destination for payouts. If false,
+   *  nudge the user to the profile page before they can request. */
+  bankAccountOnFile: boolean;
+  withdrawals: Array<{
+    id: string;
+    amountPaise: number;
+    status: "pending" | "completed" | "rejected";
+    requestedAt: string;
+    processedAt: string | null;
+  }>;
+}
