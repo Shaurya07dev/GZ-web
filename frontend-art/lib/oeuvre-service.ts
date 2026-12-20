@@ -71,6 +71,8 @@ export interface OeuvreFeeIntent {
   displayAmount: string;
 }
 
+export type OeuvreTransferFeeStatus = "unpaid" | "paid" | "not_applicable";
+
 export interface OeuvreTransfer {
   id: string;
   artworkId: string;
@@ -83,6 +85,23 @@ export interface OeuvreTransfer {
   decidedAt: string | null;
   reason: string | null;
   expiresAt: string;
+  givingPricePaise: number;
+  feeAmountPaise: number;
+  artistRoyaltyPaise: number;
+  platformFeePaise: number;
+  feeStatus: OeuvreTransferFeeStatus;
+  feePaidAt: string | null;
+}
+
+export interface OeuvreTransferFeeIntent {
+  razorpayOrderId: string;
+  razorpayKeyId: string;
+  amountPaise: number;
+  currency: "INR";
+  displayAmount: string;
+  givingPricePaise: number;
+  artistRoyaltyPaise: number;
+  platformFeePaise: number;
 }
 
 export interface OeuvrePassport {
@@ -145,6 +164,10 @@ export interface InitiateOeuvreTransferInput {
   artworkId: string;
   toEmail?: string | null;
   toPhone?: string | null;
+  /** Price the piece is changing hands at, in paise. The sender's 5%
+   *  resale fee is computed from this — 2% to the original registrant
+   *  (artist on .art), 3% platform. Min 1 paise. */
+  givingPricePaise: number;
 }
 
 export const oeuvreService = {
@@ -216,6 +239,19 @@ export const oeuvreService = {
 
   cancelTransfer: (id: string): Promise<{ ok: true }> =>
     http.post<{ ok: true }>(`/v2/oeuvre/transfers/${encodeURIComponent(id)}/cancel`, {}),
+
+  createTransferFeeIntent: (id: string): Promise<OeuvreTransferFeeIntent> =>
+    http.post<OeuvreTransferFeeIntent>(
+      `/v2/oeuvre/transfers/${encodeURIComponent(id)}/fee/intent`,
+      {},
+    ),
+
+  verifyTransferFee: (id: string, body: {
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+  }): Promise<{ paid: true; feePaidAt: string }> =>
+    http.post(`/v2/oeuvre/transfers/${encodeURIComponent(id)}/fee/verify`, body),
 
   // --- Public passport (NFC scan target) -------------------------------
   // No auth required — this is the page a passerby sees after scanning.

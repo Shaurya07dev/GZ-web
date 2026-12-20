@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SiteHeader } from "../../../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
+import { useAuthState } from "@/lib/use-auth";
 import { oeuvreService } from "@/lib/oeuvre-service";
 
 export default function TransferDetailPage(props: { params: Promise<{ transferId: string }> }) {
   const { transferId } = use(props.params);
   const { ready } = useRequireAuth();
+  const { user } = useAuthState();
   const router = useRouter();
   const qc = useQueryClient();
   const [rejectReason, setRejectReason] = useState("");
@@ -77,8 +79,15 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
     );
   }
 
-  const isIncoming = transfer.toContact.email != null || transfer.toUserId != null;
+  // The authoritative "which side am I" check: compare uids against
+  // the transfer's from/to. `toContact.email` is always set for email-
+  // initiated transfers regardless of direction, so the pre-18 Dec check
+  // on that was wrong — a sender sees their own invite copy.
+  const myUid = user?.uid ?? null;
+  const isSender = myUid != null && transfer.fromUserId === myUid;
+  const isRecipient = myUid != null && transfer.toUserId === myUid;
   const status = transfer.status;
+  const feeUnpaid = transfer.feeStatus === "unpaid";
 
   return (
     <>
@@ -102,9 +111,44 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
             {!transfer.toContact.email && transfer.toContact.phone && (
               <Row label="Recipient" value={transfer.toContact.phone} />
             )}
+            {transfer.givingPricePaise > 0 && (
+              <>
+                <Row label="Price" value={formatInr(transfer.givingPricePaise)} />
+                <Row
+                  label={`Transfer fee (${transfer.feeStatus === "paid" ? "paid" : "unpaid"})`}
+                  value={formatInr(transfer.feeAmountPaise)}
+                />
+              </>
+            )}
           </dl>
 
-          {status === "pending" && isIncoming && (
+          {status === "pending" && isSender && feeUnpaid && (
+            <>
+              <div className="rule" />
+              <p className="muted" style={{ fontSize: "0.9rem", marginTop: 0 }}>
+                The recipient can&rsquo;t accept this transfer until you pay the 5% fee.
+              </p>
+              <Link
+                href={`/oeuvre/transfers/${encodeURIComponent(transferId)}/pay-fee`}
+                className="btn btn-primary btn-block"
+                style={{ marginTop: "var(--sp-3)" }}
+              >
+                Pay {formatInr(transfer.feeAmountPaise)} fee
+              </Link>
+            </>
+          )}
+
+          {status === "pending" && isRecipient && feeUnpaid && (
+            <>
+              <div className="rule" />
+              <p className="muted" style={{ fontSize: "0.9rem", marginTop: 0 }}>
+                Waiting for the sender to pay the 5% transfer fee. You&rsquo;ll be
+                able to accept as soon as they do.
+              </p>
+            </>
+          )}
+
+          {status === "pending" && isRecipient && !feeUnpaid && (
             <>
               <div className="rule" />
               {showReject ? (
@@ -171,7 +215,7 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
             </>
           )}
 
-          {status === "pending" && !isIncoming && (
+          {status === "pending" && isSender && (
             <>
               <div className="rule" />
               <button
@@ -212,4 +256,11 @@ function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function formatInr(paise: number): string {
+  return `₹${(paise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }

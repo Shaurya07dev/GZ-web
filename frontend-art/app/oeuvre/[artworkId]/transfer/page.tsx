@@ -16,6 +16,7 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
 
   const [channel, setChannel] = useState<"email" | "phone">("email");
   const [value, setValue] = useState("");
+  const [priceRupees, setPriceRupees] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const artwork = useQuery({
@@ -24,16 +25,30 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
     enabled: ready,
   });
 
+  // Sender-declared price in rupees → paise. Blank / NaN → 0 so the
+  // preview reads "₹0 fee" rather than NaN; the server enforces min 1.
+  const priceRupeesNum = Number.parseFloat(priceRupees.replace(/,/g, "").trim());
+  const givingPricePaise = Number.isFinite(priceRupeesNum) && priceRupeesNum > 0
+    ? Math.round(priceRupeesNum * 100)
+    : 0;
+  const feePaise = Math.round(givingPricePaise * 0.05);
+  const artistPaise = Math.round(givingPricePaise * 0.02);
+  const platformPaise = feePaise - artistPaise;
+
   const mutation = useMutation({
     mutationFn: () =>
       oeuvreService.initiateTransfer({
         artworkId,
         toEmail: channel === "email" ? value.trim() : null,
         toPhone: channel === "phone" ? value.trim() : null,
+        givingPricePaise,
       }),
-    onSuccess: () => {
+    onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ["oeuvre-transfers"] });
-      router.push("/oeuvre");
+      // Send the sender straight to pay the 5% fee — the recipient can't
+      // accept until it's captured, so landing them anywhere else would
+      // just mean one more step to find this screen.
+      router.push(`/oeuvre/transfers/${encodeURIComponent(result.transferId)}/pay-fee`);
     },
     onError: (err: Error) => setError(err.message),
   });
@@ -49,6 +64,10 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
     }
     if (channel === "phone" && !/^\+?[0-9]{10,15}$/.test(value.trim())) {
       setError("Enter a valid phone number — digits only, optional + prefix.");
+      return;
+    }
+    if (givingPricePaise < 1) {
+      setError("Enter the price this piece is changing hands at.");
       return;
     }
     mutation.mutate();
@@ -122,6 +141,46 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
               )}
             </div>
 
+            <div className="field">
+              <label className="label" htmlFor="price">
+                Transfer price (₹)
+              </label>
+              <input
+                id="price"
+                type="number"
+                min="1"
+                step="1"
+                required
+                className="input"
+                value={priceRupees}
+                onChange={(e) => setPriceRupees(e.target.value)}
+                disabled={mutation.isPending}
+                placeholder="e.g. 25000"
+              />
+              <p className="hint">
+                The price the piece is changing hands at. GalleryZone collects a 5% transfer fee
+                on this — 2% goes back to you as the registered artist, 3% to the platform. You
+                pay this fee before the recipient can accept.
+              </p>
+            </div>
+
+            {givingPricePaise > 0 && (
+              <div
+                style={{
+                  background: "var(--bg-elev-2)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-md)",
+                  padding: "var(--sp-3)",
+                  marginBottom: "var(--sp-4)",
+                  fontSize: "0.9rem",
+                }}
+              >
+                <FeeRow label="You pay (5% fee)" paise={feePaise} bold />
+                <FeeRow label="of which artist royalty (2%)" paise={artistPaise} muted />
+                <FeeRow label="of which platform (3%)" paise={platformPaise} muted />
+              </div>
+            )}
+
             {error && <p className="error">{error}</p>}
 
             <button
@@ -130,12 +189,29 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
               disabled={mutation.isPending}
               style={{ marginTop: "var(--sp-4)" }}
             >
-              {mutation.isPending ? "Sending…" : "Initiate transfer"}
+              {mutation.isPending ? "Sending…" : "Continue to fee payment"}
             </button>
           </form>
         </div>
       </main>
     </>
+  );
+}
+
+function FeeRow({ label, paise, bold, muted }: { label: string; paise: number; bold?: boolean; muted?: boolean }) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        padding: "4px 0",
+        color: muted ? "var(--fg-dim)" : "var(--fg)",
+        fontWeight: bold ? 600 : 400,
+      }}
+    >
+      <span>{label}</span>
+      <span>₹{(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+    </div>
   );
 }
 
