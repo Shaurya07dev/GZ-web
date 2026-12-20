@@ -46,6 +46,17 @@ abstract class OeuvreRepository {
   /// NFC tag is linked.
   Future<void> deleteArtwork(String id);
 
+  /// Upload a photo: picks a presigned GCS PUT URL from the API, PUTs the
+  /// raw bytes to it, then tells the API to append the resulting key to the
+  /// artwork's photo list. `contentType` must be image/jpeg|png|webp;
+  /// bytes must be ≤ 10 MB (server enforces both). Returns the updated
+  /// artwork row.
+  Future<OeuvreArtwork> uploadPhoto({
+    required String artworkId,
+    required List<int> bytes,
+    required String contentType,
+  });
+
   /// Owner submits draft (or rejected) piece for admin review. The server
   /// refuses unless the fee is paid, the title is set, the artist name is
   /// set, and there's at least one photo.

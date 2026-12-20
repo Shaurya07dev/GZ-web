@@ -11,9 +11,9 @@ import '../providers/oeuvre_providers.dart';
 /// the fields the backend's `createOeuvreArtwork` validator expects — the
 /// server is the source of truth for what's required at submit time.
 ///
-/// A photo upload surface ships in the next iteration (image_picker is
-/// already in pubspec); for now the dashboard-add path creates the record
-/// and sends the owner to the detail screen to continue from there.
+/// Photo upload lives on the detail screen (post-create). We save the
+/// text metadata first so the artwork row exists, then the detail
+/// screen's "Add photo" button appends photos to that row.
 class OeuvreAddArtworkScreen extends ConsumerStatefulWidget {
   const OeuvreAddArtworkScreen({super.key, this.artworkId});
 

@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../data/models/oeuvre.dart';
@@ -57,6 +60,15 @@ class _ArtworkBody extends ConsumerWidget {
           _ReviewBanner(artwork: artwork),
           const SizedBox(height: 16),
           _PhotoCarousel(photoPaths: artwork.photoPaths),
+          // Upload surface — only exposed while the artwork can still
+          // be edited. Server also refuses photo appends on submitted/
+          // approved pieces; this just keeps the button out of sight
+          // so a user doesn't tap it only to get an error.
+          if (artwork.reviewStatus == OeuvreReviewStatus.draft ||
+              artwork.reviewStatus == OeuvreReviewStatus.rejected) ...[
+            const SizedBox(height: 8),
+            _AddPhotoButton(artwork: artwork),
+          ],
           const SizedBox(height: 24),
           Text(
             artwork.title.isEmpty ? '(untitled)' : artwork.title,
@@ -463,6 +475,125 @@ class _ErrorView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Picks an image from the camera or the gallery and uploads it to the
+/// signed PUT URL the API hands back. 8-photo cap is enforced server-side;
+/// this just pre-disables the button to be clear about it.
+class _AddPhotoButton extends ConsumerStatefulWidget {
+  const _AddPhotoButton({required this.artwork});
+
+  final OeuvreArtwork artwork;
+
+  @override
+  ConsumerState<_AddPhotoButton> createState() => _AddPhotoButtonState();
+}
+
+class _AddPhotoButtonState extends ConsumerState<_AddPhotoButton> {
+  bool _uploading = false;
+
+  Future<void> _pick(ImageSource source) async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _uploading = true);
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: source,
+        // Server caps at 10 MB and image_picker compresses to JPEG by default
+        // on iOS; these constraints keep most phone shots comfortably under.
+        maxWidth: 3000,
+        maxHeight: 3000,
+        imageQuality: 88,
+      );
+      if (file == null) {
+        if (mounted) setState(() => _uploading = false);
+        return;
+      }
+      final bytes = await File(file.path).readAsBytes();
+      final contentType = _contentTypeFor(file.path);
+      if (contentType == null) {
+        throw Exception('Only JPEG, PNG or WebP photos are supported.');
+      }
+      await ref.read(oeuvreRepositoryProvider).uploadPhoto(
+            artworkId: widget.artwork.id,
+            bytes: bytes,
+            contentType: contentType,
+          );
+      ref.invalidate(oeuvreArtworkProvider(widget.artwork.id));
+      ref.invalidate(oeuvreArtworksProvider);
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Photo added')));
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(error))));
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
+
+  void _showPicker() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(LucideIcons.camera),
+              title: const Text('Take a photo'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pick(ImageSource.camera);
+              },
+            ),
+            ListTile(
+              leading: const Icon(LucideIcons.image),
+              title: const Text('Choose from gallery'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pick(ImageSource.gallery);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final atCap = widget.artwork.photoPaths.length >= 8;
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton.icon(
+        onPressed: _uploading || atCap ? null : _showPicker,
+        icon: _uploading
+            ? const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(LucideIcons.imagePlus, size: 18),
+        label: Text(
+          _uploading
+              ? 'Uploading…'
+              : atCap
+              ? 'Maximum 8 photos'
+              : 'Add photo (${widget.artwork.photoPaths.length}/8)',
+        ),
+      ),
+    );
+  }
+}
+
+String? _contentTypeFor(String path) {
+  final ext = path.split('.').last.toLowerCase();
+  return switch (ext) {
+    'jpg' || 'jpeg' => 'image/jpeg',
+    'png' => 'image/png',
+    'webp' => 'image/webp',
+    _ => null,
+  };
 }
 
 String _errorMessage(Object error) {

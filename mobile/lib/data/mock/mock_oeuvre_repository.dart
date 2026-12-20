@@ -51,6 +51,13 @@ class MockOeuvreRepository implements OeuvreRepository {
   Future<void> deleteArtwork(String id) async => _mockOnly();
 
   @override
+  Future<OeuvreArtwork> uploadPhoto({
+    required String artworkId,
+    required List<int> bytes,
+    required String contentType,
+  }) async => _mockOnly();
+
+  @override
   Future<OeuvreArtwork> submitForReview(String id) async => _mockOnly();
 
   @override

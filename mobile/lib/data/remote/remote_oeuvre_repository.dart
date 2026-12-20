@@ -99,6 +99,39 @@ class RemoteOeuvreRepository implements OeuvreRepository {
   }
 
   @override
+  Future<OeuvreArtwork> uploadPhoto({
+    required String artworkId,
+    required List<int> bytes,
+    required String contentType,
+  }) async {
+    // 10 MB server cap. Check client-side so we fail fast instead of
+    // making the user wait for the upload to reject.
+    if (bytes.length > 10 * 1024 * 1024) {
+      throw ApiError(
+        status: 400,
+        code: 'photo_too_large',
+        message: 'Photo is larger than 10 MB. Resize it and try again.',
+      );
+    }
+    final slot = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(artworkId)}/photos/upload-url',
+      body: {'contentType': contentType, 'contentLength': bytes.length},
+    ));
+    final uploadUrl = slot['uploadUrl'] as String;
+    final key = slot['key'] as String;
+    final headers = <String, String>{
+      for (final entry in asMap(slot['headers']).entries)
+        entry.key: '${entry.value}',
+    };
+    await api.putToSignedUrl(uploadUrl, bytes, headers: headers);
+    final confirmed = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(artworkId)}/photos/confirm',
+      body: {'key': key},
+    ));
+    return OeuvreArtwork.fromJson(confirmed);
+  }
+
+  @override
   Future<OeuvreArtwork> submitForReview(String id) async {
     final json = asMap(await api.post(
       '/v2/oeuvre/artworks/${Uri.encodeComponent(id)}/submit-for-review',
