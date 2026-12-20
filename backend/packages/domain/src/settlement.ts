@@ -26,7 +26,8 @@ export type LedgerAccountType =
   | "platform_revenue"
   | "gateway_escrow"
   | "gst_payable"
-  | "tds_payable";
+  | "tds_payable"
+  | "oeuvre_artist_payable";
 
 export interface Posting {
   accountType: LedgerAccountType;
@@ -337,7 +338,7 @@ export function withdrawalPayoutPostings({
   ownerId,
   amountPaise,
 }: {
-  accountType: Extract<LedgerAccountType, "artist_payable" | "aggregator_payable" | "customer_wallet">;
+  accountType: Extract<LedgerAccountType, "artist_payable" | "aggregator_payable" | "customer_wallet" | "oeuvre_artist_payable">;
   ownerId: string;
   amountPaise: number;
 }): Posting[] {
@@ -347,5 +348,38 @@ export function withdrawalPayoutPostings({
       { accountType: "gateway_escrow", amountPaise: -amountPaise, reason: "payout_sent" },
     ],
     "withdrawalPayoutPostings",
+  );
+}
+
+// --- Oeuvre resale fee capture ----------------------------------------------
+//
+// Sender has paid the 5% fee on a resale transfer. The money came into
+// gateway_escrow; it splits into oeuvre_artist_payable (2% owed to the
+// original registrant, held until they withdraw) and platform_revenue
+// (3% GalleryZone keeps immediately).
+//
+// Why a separate oeuvre_artist_payable account instead of artist_payable:
+// the audit trail for marketplace artist settlements stays undisturbed by
+// Oeuvre inflows, and the two have different payout eligibility rules
+// (.in artist needs full KYC moderation; Oeuvre just needs a bank account
+// on profile).
+export function oeuvreResaleFeePostings({
+  artistUserId,
+  feeAmountPaise,
+  artistSharePaise,
+  platformSharePaise,
+}: {
+  artistUserId: string;
+  feeAmountPaise: number;
+  artistSharePaise: number;
+  platformSharePaise: number;
+}): Posting[] {
+  return assertBalanced(
+    [
+      { accountType: "gateway_escrow", amountPaise: feeAmountPaise, reason: "oeuvre_resale_fee_capture" },
+      { accountType: "oeuvre_artist_payable", ownerId: artistUserId, amountPaise: -artistSharePaise, reason: "oeuvre_resale_royalty" },
+      { accountType: "platform_revenue", amountPaise: -platformSharePaise, reason: "oeuvre_resale_platform_margin" },
+    ],
+    "oeuvreResaleFeePostings",
   );
 }

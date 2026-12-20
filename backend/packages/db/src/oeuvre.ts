@@ -7,6 +7,7 @@
 // and writes the controller needs.
 
 import { FieldValue, Timestamp, type Firestore } from "firebase-admin/firestore";
+import { oeuvreResaleFeePostings } from "@galleryzone/domain";
 import {
   Collections,
   oeuvreArtFormValues,
@@ -24,6 +25,7 @@ import {
   type UserDoc,
 } from "./collections.ts";
 import { DbError } from "./errors.ts";
+import { postLedgerEntriesInTx } from "./ledger-repository.ts";
 
 export class OeuvreError extends DbError {}
 
@@ -1195,11 +1197,6 @@ export async function markOeuvreTransferFeePaid(
     const artistUserId = passport.chain[0]?.userId ?? t.fromUserId;
 
     const now = Timestamp.now();
-    tx.update(transferRef, {
-      feeStatus: "paid" as OeuvreTransferFeeStatus,
-      feeRazorpayPaymentId: razorpayPaymentId,
-      feePaidAt: now,
-    });
     const settlement: OeuvreSettlementDoc = {
       transferId,
       artworkId: t.artworkId,
@@ -1214,7 +1211,29 @@ export async function markOeuvreTransferFeePaid(
       providerPaymentId: razorpayPaymentId,
       capturedAt: now,
     };
-    tx.set(settlementRef, settlement);
+    // Post the ledger entries IN THE SAME TRANSACTION as the settlement
+    // doc + transfer-status flip, so either all three commit or none.
+    // Idempotency prefix uses the transferId — the same key webhook and
+    // verify-path share — so a re-run of this function (which can't
+    // happen past the feeStatus guard above, but defence in depth)
+    // doesn't double-post.
+    await postLedgerEntriesInTx(db, tx, {
+      postings: oeuvreResaleFeePostings({
+        artistUserId,
+        feeAmountPaise: t.feeAmountPaise,
+        artistSharePaise: t.artistRoyaltyPaise,
+        platformSharePaise: t.platformFeePaise,
+      }),
+      idempotencyPrefix: `oeuvre-resale:${transferId}`,
+      alsoInTransaction: () => {
+        tx.update(transferRef, {
+          feeStatus: "paid" as OeuvreTransferFeeStatus,
+          feeRazorpayPaymentId: razorpayPaymentId,
+          feePaidAt: now,
+        });
+        tx.set(settlementRef, settlement);
+      },
+    });
   });
 }
 

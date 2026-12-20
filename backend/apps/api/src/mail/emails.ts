@@ -873,6 +873,34 @@ export class Emails {
     await this.deliver(`withdrawal-${input.approved ? "approved" : "rejected"}/${input.withdrawalId}`, user.email, T.withdrawalDecided({ amountPaise: input.amountPaise, approved: input.approved, role: user.role }, this.ctx));
   }
 
+  /** Oeuvre resale-royalty payout — fires separately from the marketplace
+   *  withdrawal emails so copy + CTA point at .art pages. */
+  async oeuvreWithdrawalRequested(input: { withdrawalId: string; userId: string; amountPaise: number }) {
+    const [user, admins] = await Promise.all([this.user(input.userId), this.admins()]);
+    if (user) {
+      await this.deliver(
+        `oeuvre-withdrawal-requested/${input.withdrawalId}`,
+        user.email,
+        T.oeuvreWithdrawalRequested({ amountPaise: input.amountPaise }, this.ctx),
+      );
+    }
+    await this.deliver(
+      `oeuvre-withdrawal-requested-admin/${input.withdrawalId}`,
+      admins,
+      T.oeuvreWithdrawalRequestedAdmin({ name: user?.name ?? input.userId, amountPaise: input.amountPaise }, this.ctx),
+    );
+  }
+
+  async oeuvreWithdrawalDecided(input: { withdrawalId: string; userId: string; amountPaise: number; approved: boolean }) {
+    const user = await this.user(input.userId);
+    if (!user) return;
+    await this.deliver(
+      `oeuvre-withdrawal-${input.approved ? "approved" : "rejected"}/${input.withdrawalId}`,
+      user.email,
+      T.oeuvreWithdrawalDecided({ amountPaise: input.amountPaise, approved: input.approved }, this.ctx),
+    );
+  }
+
   // ── Support ───────────────────────────────────────────────────────────
 
   /**

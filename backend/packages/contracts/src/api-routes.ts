@@ -295,6 +295,8 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v2/oeuvre/transfers/:id/accept", authRole: "customer", summary: "Accept an incoming transfer — ownership shifts atomically (requires fee paid)", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/transfers/:id/reject", authRole: "customer", summary: "Reject an incoming transfer with a reason", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/transfers/:id/cancel", authRole: "customer", summary: "Sender cancels a still-pending transfer", replaces: "n/a — new" },
+  { method: "GET", path: "/v2/oeuvre/earnings", authRole: "customer", summary: "Oeuvre artist-royalty balance + withdrawal history", replaces: "n/a — new" },
+  { method: "POST", path: "/v2/oeuvre/withdrawals", authRole: "customer", summary: "Request a payout from the Oeuvre artist-royalty balance", replaces: "n/a — new" },
   { method: "GET", path: "/v1/verify/oeuvre/:passportId", authRole: "public", summary: "Public passport page — NFC/QR scan target", replaces: "n/a — new" },
   { method: "GET", path: "/v1/images/oeuvre/:uid/:file", authRole: "public", summary: "Serve an Oeuvre photo from the private bucket (unguessable key)", replaces: "n/a — new" },
 

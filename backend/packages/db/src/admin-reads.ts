@@ -199,6 +199,11 @@ export interface AdminWithdrawalView {
   amountPaise: number;
   bankAccountMasked: string | null;
   walletBalancePaise: number;
+  /** Which payable account this request discharges. Admin UIs filter on
+   *  this to split the marketplace artist payout queue from the Oeuvre
+   *  resale royalty payout queue. Defaults to `artist_payable` on pre-
+   *  18 Dec 2026 rows. */
+  accountType: "artist_payable" | "aggregator_payable" | "customer_wallet" | "oeuvre_artist_payable";
   status: WithdrawalRequestDoc["status"];
   requestedAt: string;
   processedAt: string | null;
@@ -218,10 +223,19 @@ export async function pageWithdrawalsForAdmin(db: Firestore, page: AdminPage = {
   const rows = await Promise.all(
     docs.map(async (d) => {
       const w = d.data() as WithdrawalRequestDoc;
+      // Read the balance against the account this request was filed for.
+      // Pre-18 Dec 2026 docs lack accountType — they're all marketplace
+      // artist_payable. Oeuvre requests (oeuvre_artist_payable) read
+      // their own wallet so the admin sees the right balance for the
+      // specific pool this payout would discharge.
+      // Narrow to the PAYABLE account types — withdrawalRequests are only
+      // ever filed against these (never aggregator_held, which is a hold,
+      // not an owed-to-user balance).
+      const accountType = (w.accountType ?? "artist_payable") as AdminWithdrawalView["accountType"];
       const [userSnap, profileSnap, balance] = await Promise.all([
         db.collection(Collections.users).doc(w.userId).get(),
         db.collection(userProfileCol(w.userId)).doc("data").get(),
-        getWalletBalance(db, "artist_payable", w.userId),
+        getWalletBalance(db, accountType, w.userId),
       ]);
       const user = userSnap.data() as UserDoc | undefined;
       const profile = profileSnap.data() as ProfileDoc | undefined;
@@ -233,6 +247,7 @@ export async function pageWithdrawalsForAdmin(db: Firestore, page: AdminPage = {
         amountPaise: w.amountPaise,
         bankAccountMasked: profile?.bankAccountMasked ?? null,
         walletBalancePaise: balance.balancePaise,
+        accountType,
         status: w.status,
         requestedAt: w.requestedAt?.toDate().toISOString() ?? new Date(0).toISOString(),
         processedAt: w.processedAt?.toDate().toISOString() ?? null,

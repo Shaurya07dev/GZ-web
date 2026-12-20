@@ -389,6 +389,18 @@ export async function hasApprovedKyc(db: Firestore, uid: string): Promise<boolea
   return (snap.data() as Partial<ProfileDoc> | undefined)?.aadhaarStatus === "approved";
 }
 
+/** Oeuvre users don't go through the full KYC moderation pipeline — the
+ *  2% resale royalty payout just needs a bank account on the profile
+ *  (added via the .art profile page or the mobile profile screen). The
+ *  bank account is still stored in the same ProfileDoc; the difference
+ *  is Oeuvre skips the aadhaarStatus approval gate. */
+export async function hasOeuvreBankAccount(db: Firestore, uid: string): Promise<boolean> {
+  if (!uid) return false;
+  const snap = await db.collection(userProfileCol(uid)).doc("data").get();
+  const p = snap.data() as Partial<ProfileDoc> | undefined;
+  return Boolean(p?.bankAccountMasked?.trim()) && Boolean(p?.ifsc?.trim());
+}
+
 /**
  * An artist cannot send a new listing to review until EVERY piece of
  * infrastructure the platform needs to actually sell the piece is on file.

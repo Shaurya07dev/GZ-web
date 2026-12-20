@@ -9,14 +9,30 @@ import { meetsMinWithdrawal, withdrawalPayoutPostings, withdrawalStateMachine, t
 import { postLedgerEntriesInTx } from "./ledger-repository.ts";
 import { Collections, type LedgerAccountDoc, type WithdrawalRequestDoc } from "./collections.ts";
 import { DbError, isContentionError } from "./errors.ts";
-import { hasApprovedKyc } from "./profiles.ts";
+import { hasApprovedKyc, hasOeuvreBankAccount } from "./profiles.ts";
 import { getWalletBalance } from "./wallets.ts";
 
 export class WithdrawalError extends DbError {}
 
-export type WithdrawableAccountType = Extract<LedgerAccountDoc["type"], "artist_payable" | "aggregator_payable" | "customer_wallet">;
+export type WithdrawableAccountType = Extract<
+  LedgerAccountDoc["type"],
+  "artist_payable" | "aggregator_payable" | "customer_wallet" | "oeuvre_artist_payable"
+>;
 
 async function assertKycForPayout(db: Firestore, accountType: WithdrawableAccountType, userId: string): Promise<void> {
+  // Oeuvre uses a lighter payout eligibility check — no full KYC
+  // moderation, just a bank account on the user's profile (the 2%
+  // royalty destination). KYC for Aadhaar / PAN is .in-only. See
+  // settlement.ts comment on oeuvreResaleFeePostings for the split
+  // reasoning.
+  if (accountType === "oeuvre_artist_payable") {
+    if (!(await hasOeuvreBankAccount(db, userId))) {
+      throw new WithdrawalError(
+        "Add your bank account from the Profile page before requesting a payout.",
+      );
+    }
+    return;
+  }
   if (accountType !== "customer_wallet" && !(await hasApprovedKyc(db, userId))) {
     throw new WithdrawalError("Withdrawals open once your KYC is approved. Complete it from your profile.");
   }
@@ -51,9 +67,21 @@ function withPayoutLock<T>(db: Firestore, accountType: WithdrawableAccountType, 
  * artist with a ₹10,000 balance could file five ₹10,000 requests and an
  * admin approving them all would drive the account ₹40,000 negative.
  */
-async function pendingRequested(db: Firestore, userId: string, tx: Transaction): Promise<number> {
+async function pendingRequested(
+  db: Firestore,
+  userId: string,
+  accountType: WithdrawableAccountType,
+  tx: Transaction,
+): Promise<number> {
   const snap = await tx.get(db.collection(Collections.withdrawalRequests).where("userId", "==", userId).where("status", "==", "pending"));
-  return snap.docs.reduce((total, doc) => total + (doc.data() as WithdrawalRequestDoc).amountPaise, 0);
+  // Scope by accountType so a pending Oeuvre payout doesn't eat into a
+  // marketplace-artist balance (and vice versa). Pre-18 Dec 2026 docs
+  // lack the field entirely — they're all artist_payable from before
+  // Oeuvre existed. Same fallback for safety; serialising tests cover it.
+  return snap.docs
+    .map((d) => d.data() as WithdrawalRequestDoc)
+    .filter((w) => (w.accountType ?? "artist_payable") === accountType)
+    .reduce((total, w) => total + w.amountPaise, 0);
 }
 
 export async function requestWithdrawal({
@@ -81,9 +109,10 @@ export async function requestWithdrawal({
     status: "pending",
     requestedAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
     processedAt: null,
+    accountType,
   };
   await withPayoutLock(db, accountType, userId, async (tx) => {
-    const [{ balancePaise }, pending] = await Promise.all([getWalletBalance(db, accountType, userId, tx), pendingRequested(db, userId, tx)]);
+    const [{ balancePaise }, pending] = await Promise.all([getWalletBalance(db, accountType, userId, tx), pendingRequested(db, userId, accountType, tx)]);
     // Ledger balance minus anything already requested and not yet settled.
     const available = balancePaise - pending;
     if (amountPaise > available) {
@@ -100,24 +129,56 @@ export interface WithdrawalRequestView {
   status: WithdrawalRequestDoc["status"];
   requestedAt: Date;
   processedAt: Date | null;
+  accountType: WithdrawableAccountType;
 }
 
-/** The user's own withdrawal requests, newest first. */
-export async function listWithdrawalRequests(db: Firestore, userId: string): Promise<WithdrawalRequestView[]> {
+/** The user's own withdrawal requests, newest first. Pass [accountType]
+ *  to scope the list (e.g. Oeuvre earnings page only wants the resale
+ *  payouts, not marketplace ones a dual-role user might also have). */
+export async function listWithdrawalRequests(
+  db: Firestore,
+  userId: string,
+  accountType?: WithdrawableAccountType,
+): Promise<WithdrawalRequestView[]> {
   const snap = await db.collection(Collections.withdrawalRequests).where("userId", "==", userId).get();
   return snap.docs
     .map((d) => {
       const w = d.data() as WithdrawalRequestDoc;
-      return { id: d.id, amountPaise: w.amountPaise, status: w.status, requestedAt: w.requestedAt?.toDate() ?? new Date(0), processedAt: w.processedAt?.toDate() ?? null };
+      return {
+        id: d.id,
+        amountPaise: w.amountPaise,
+        status: w.status,
+        requestedAt: w.requestedAt?.toDate() ?? new Date(0),
+        processedAt: w.processedAt?.toDate() ?? null,
+        accountType: (w.accountType ?? "artist_payable") as WithdrawableAccountType,
+      };
     })
+    .filter((w) => accountType === undefined || w.accountType === accountType)
     .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
 }
 
-export async function approveWithdrawal(db: Firestore, withdrawalId: string, accountType: WithdrawableAccountType, adminId?: string): Promise<{ transactionId: string }> {
+export async function approveWithdrawal(
+  db: Firestore,
+  withdrawalId: string,
+  /** Explicit expected account type. The request's stored accountType
+   *  must match; a mismatch is a programming error (admin console wiring
+   *  the wrong route), not a user-recoverable failure, so it 409s rather
+   *  than silently resolving. Historical requests (pre-18 Dec 2026) have
+   *  no accountType field — they default to artist_payable. */
+  accountType: WithdrawableAccountType,
+  adminId?: string,
+): Promise<{ transactionId: string }> {
   const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
   const snap = await ref.get();
   if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
-  const { userId } = snap.data() as WithdrawalRequestDoc;
+  const requestDoc = snap.data() as WithdrawalRequestDoc;
+  const { userId } = requestDoc;
+  const storedAccountType = (requestDoc.accountType ?? "artist_payable") as WithdrawableAccountType;
+  if (storedAccountType !== accountType) {
+    throw new WithdrawalError(
+      `Withdrawal is for ${storedAccountType}, not ${accountType}. Approve from the right queue.`,
+    );
+  }
   // Again here: this is where money leaves, and KYC can have been rejected since the request.
   await assertKycForPayout(db, accountType, userId);
 
@@ -141,6 +202,19 @@ export async function approveWithdrawal(db: Firestore, withdrawalId: string, acc
       alsoInTransaction: () => tx.update(ref, { status: "completed", processedAt: FieldValue.serverTimestamp(), processedBy: adminId ?? null }),
     });
   });
+}
+
+/** Read the stored accountType off a pending request. Admin endpoints use
+ *  this to route approve/reject through the right code path without the
+ *  console needing to track which type each row is. */
+export async function withdrawalAccountType(
+  db: Firestore,
+  withdrawalId: string,
+): Promise<WithdrawableAccountType | null> {
+  const snap = await db.collection(Collections.withdrawalRequests).doc(withdrawalId).get();
+  if (!snap.exists) return null;
+  const doc = snap.data() as WithdrawalRequestDoc;
+  return (doc.accountType ?? "artist_payable") as WithdrawableAccountType;
 }
 
 export async function rejectWithdrawal(db: Firestore, withdrawalId: string, adminId?: string): Promise<void> {

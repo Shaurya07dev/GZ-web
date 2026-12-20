@@ -6,7 +6,12 @@
 import type { Firestore, Query, Transaction } from "firebase-admin/firestore";
 import { Collections, type LedgerEntryDoc } from "./collections.ts";
 
-export type WalletAccountType = "artist_payable" | "aggregator_payable" | "aggregator_held" | "customer_wallet";
+export type WalletAccountType =
+  | "artist_payable"
+  | "aggregator_payable"
+  | "aggregator_held"
+  | "customer_wallet"
+  | "oeuvre_artist_payable";
 
 export interface WalletBalance {
   accountType: WalletAccountType;

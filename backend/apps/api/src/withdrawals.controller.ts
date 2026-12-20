@@ -5,7 +5,7 @@
 
 import { Body, ConflictException, Controller, Inject, NotFoundException, Param, Post, Req } from "@nestjs/common";
 import { z } from "zod";
-import { Collections, requestWithdrawal, approveWithdrawal, rejectWithdrawal, FirestoreRateConfigStore, WithdrawalError, type Db, type WithdrawalRequestDoc } from "@galleryzone/db";
+import { Collections, requestWithdrawal, approveWithdrawal, rejectWithdrawal, withdrawalAccountType, FirestoreRateConfigStore, WithdrawalError, type Db, type WithdrawalRequestDoc } from "@galleryzone/db";
 import { IllegalTransitionError } from "@galleryzone/domain";
 import { loadActiveRates } from "@galleryzone/config";
 import { Roles } from "./auth/roles.decorator.ts";
@@ -65,29 +65,56 @@ export class AdminWithdrawalsController {
   @Roles("admin")
   @Post(":id/approve")
   async approve(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
-    // Only artists can request withdrawals today (aggregators are agents,
-    // customers' wallets are store credit), so the account type is fixed.
+    // Read the accountType off the request itself so the admin console
+    // doesn't have to carry it. Supports both marketplace artist payouts
+    // (artist_payable, the only variant pre-18 Dec 2026) and Oeuvre
+    // resale royalties (oeuvre_artist_payable) through the same URL.
+    const accountType = await withdrawalAccountType(this.db, id);
+    if (!accountType) {
+      throw new NotFoundException({ type: "about:blank", title: "Not found", status: 404, code: "not_found" });
+    }
     const request = await this.withdrawalOf(id);
     let result: { transactionId: string };
     try {
-      result = await approveWithdrawal(this.db, id, "artist_payable", req.authUser.uid);
+      result = await approveWithdrawal(this.db, id, accountType, req.authUser.uid);
     } catch (error) {
       rethrow(error);
     }
-    if (request) void this.emails.withdrawalDecided({ withdrawalId: id, userId: request.userId, amountPaise: request.amountPaise, approved: true }).catch(this.emails.swallow("withdrawal mail"));
+    if (request) {
+      if (accountType === "oeuvre_artist_payable") {
+        void this.emails
+          .oeuvreWithdrawalDecided({ withdrawalId: id, userId: request.userId, amountPaise: request.amountPaise, approved: true })
+          .catch(this.emails.swallow("oeuvre withdrawal mail"));
+      } else {
+        void this.emails
+          .withdrawalDecided({ withdrawalId: id, userId: request.userId, amountPaise: request.amountPaise, approved: true })
+          .catch(this.emails.swallow("withdrawal mail"));
+      }
+    }
     return result;
   }
 
   @Roles("admin")
   @Post(":id/reject")
   async reject(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
+    const accountType = await withdrawalAccountType(this.db, id);
     const request = await this.withdrawalOf(id);
     try {
       await rejectWithdrawal(this.db, id, req.authUser.uid);
     } catch (error) {
       rethrow(error);
     }
-    if (request) void this.emails.withdrawalDecided({ withdrawalId: id, userId: request.userId, amountPaise: request.amountPaise, approved: false }).catch(this.emails.swallow("withdrawal mail"));
+    if (request) {
+      if (accountType === "oeuvre_artist_payable") {
+        void this.emails
+          .oeuvreWithdrawalDecided({ withdrawalId: id, userId: request.userId, amountPaise: request.amountPaise, approved: false })
+          .catch(this.emails.swallow("oeuvre withdrawal mail"));
+      } else {
+        void this.emails
+          .withdrawalDecided({ withdrawalId: id, userId: request.userId, amountPaise: request.amountPaise, approved: false })
+          .catch(this.emails.swallow("withdrawal mail"));
+      }
+    }
     return { status: "rejected" };
   }
 

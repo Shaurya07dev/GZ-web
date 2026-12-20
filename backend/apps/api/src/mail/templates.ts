@@ -1713,6 +1713,65 @@ export function oeuvreTransferCancelled(
 }
 
 /** The 30-day window ran out before anyone decided. Both parties hear. */
+/** Oeuvre resale-royalty payout — request receipt (user side). */
+export function oeuvreWithdrawalRequested(
+  i: { amountPaise: number },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Oeuvre payout request received: ${inr(i.amountPaise)}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "We've received your Oeuvre payout request",
+      paragraphs: [
+        rich`${strong(inr(i.amountPaise))} from your Oeuvre artist-royalty balance. GalleryZone reviews and remits within 2 working days; the money lands in the bank account on your profile.`,
+      ],
+      cta: { label: "View my earnings", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre/earnings` },
+    },
+  };
+}
+
+export function oeuvreWithdrawalRequestedAdmin(
+  i: { name: string; amountPaise: number },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Oeuvre payout to approve: ${inr(i.amountPaise)} for ${q(i.name)}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "Oeuvre payout awaiting approval",
+      paragraphs: [
+        rich`${strong(i.name)} has requested a payout of ${strong(inr(i.amountPaise))} from their Oeuvre resale-royalty balance.`,
+      ],
+      cta: { label: "Open Oeuvre payouts", url: `${c.site}/admin/oeuvre/withdrawals` },
+    },
+  };
+}
+
+export function oeuvreWithdrawalDecided(
+  i: { amountPaise: number; approved: boolean },
+  c: Ctx,
+): Content {
+  return {
+    subject: i.approved
+      ? `Oeuvre payout sent: ${inr(i.amountPaise)}`
+      : `Oeuvre payout not approved: ${inr(i.amountPaise)}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: i.approved ? "Your Oeuvre payout has been sent" : "Your Oeuvre payout wasn't approved",
+      paragraphs: [
+        i.approved
+          ? "The money has been transferred to the bank account on your profile. Allow 1 to 2 working days to appear."
+          : "The amount is back in your Oeuvre earnings. Reply to this email if you'd like to know why.",
+      ],
+      cta: { label: "View my earnings", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre/earnings` },
+    },
+  };
+}
+
 export function oeuvreTransferExpired(
   i: { title: string; counterpartName: string; forSender: boolean },
   c: Ctx,

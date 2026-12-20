@@ -23,6 +23,8 @@
 
 import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, Logger, NotFoundException, Param, Patch, Post, Req } from "@nestjs/common";
 import { z } from "zod";
+import { loadActiveRates } from "@galleryzone/config";
+import { IllegalTransitionError } from "@galleryzone/domain";
 import {
   Collections,
   OeuvreError,
@@ -38,12 +40,17 @@ import {
   listMyOeuvreArtworks,
   listMyOeuvreTransfers,
   lockOeuvreNfc,
+  FirestoreRateConfigStore,
+  getWalletBalance,
+  listWithdrawalRequests,
   markOeuvreFeePaid,
   markOeuvreTransferFeePaid,
   oeuvreArtFormValues,
   readOeuvrePassport,
   recordOeuvreFeeOrder,
   recordOeuvreTransferFeeOrder,
+  requestWithdrawal,
+  WithdrawalError,
   rejectOeuvreTransfer,
   submitOeuvreArtworkForReview,
   updateOeuvreArtwork,
@@ -795,6 +802,93 @@ export class OeuvreController {
       return { ok: true };
     } catch (error) {
       rethrow(error);
+    }
+  }
+
+  // --- Earnings + payouts ---------------------------------------------
+  //
+  // Oeuvre users earn 2% artist royalty when a piece they registered is
+  // resold on .art (see passport.chain[0] / oeuvreResaleFeePostings).
+  // Balance accumulates in the oeuvre_artist_payable ledger account;
+  // payout is a request-then-admin-approve flow that discharges the
+  // balance to the user's registered bank account (Razorpay payout in
+  // production, manual UTR until RazorpayX integration lands — admin
+  // just marks approved and does the transfer out-of-band).
+
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @Get("v2/oeuvre/earnings")
+  async earnings(@Req() req: AuthenticatedRequest): Promise<{
+    balancePaise: number;
+    minWithdrawalPaise: number;
+    canWithdraw: boolean;
+    bankAccountOnFile: boolean;
+    withdrawals: Array<{
+      id: string;
+      amountPaise: number;
+      status: string;
+      requestedAt: string;
+      processedAt: string | null;
+    }>;
+  }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const [{ balancePaise }, requests, rates, bankOk] = await Promise.all([
+      getWalletBalance(this.db, "oeuvre_artist_payable", req.authUser.uid),
+      listWithdrawalRequests(this.db, req.authUser.uid, "oeuvre_artist_payable"),
+      loadActiveRates(new FirestoreRateConfigStore(this.db)),
+      import("@galleryzone/db").then((m) => m.hasOeuvreBankAccount(this.db, req.authUser.uid)),
+    ]);
+    // Subtract any pending withdrawal from the display balance so the
+    // user can see at a glance how much they can actually request now
+    // (matches the server-side decrement inside requestWithdrawal).
+    const pending = requests
+      .filter((w) => w.status === "pending")
+      .reduce((sum, w) => sum + w.amountPaise, 0);
+    const available = balancePaise - pending;
+    return {
+      balancePaise: available,
+      minWithdrawalPaise: rates.minWithdrawalPaise,
+      canWithdraw: bankOk && available >= rates.minWithdrawalPaise,
+      bankAccountOnFile: bankOk,
+      withdrawals: requests.map((w) => ({
+        id: w.id,
+        amountPaise: w.amountPaise,
+        status: w.status,
+        requestedAt: w.requestedAt.toISOString(),
+        processedAt: w.processedAt?.toISOString() ?? null,
+      })),
+    };
+  }
+
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @HttpCode(201)
+  @Post("v2/oeuvre/withdrawals")
+  async requestOeuvrePayout(
+    @Req() req: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(z.object({ amountPaise: z.number().int().positive() }).strict()))
+    body: { amountPaise: number },
+  ): Promise<{ withdrawalId: string }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const rates = await loadActiveRates(new FirestoreRateConfigStore(this.db));
+    try {
+      const result = await requestWithdrawal({
+        db: this.db,
+        userId: req.authUser.uid,
+        accountType: "oeuvre_artist_payable",
+        amountPaise: body.amountPaise,
+        rates,
+      });
+      void this.emails
+        .oeuvreWithdrawalRequested({ withdrawalId: result.withdrawalId, userId: req.authUser.uid, amountPaise: body.amountPaise })
+        .catch(this.emails.swallow("oeuvre withdrawal requested mail"));
+      return result;
+    } catch (error) {
+      if (error instanceof WithdrawalError) {
+        throw new ConflictException({ type: "about:blank", title: error.message, status: 409, code: "withdrawal_rejected" });
+      }
+      if (error instanceof IllegalTransitionError) {
+        throw new ConflictException({ type: "about:blank", title: error.message, status: 409, code: "illegal_transition" });
+      }
+      throw error;
     }
   }
 

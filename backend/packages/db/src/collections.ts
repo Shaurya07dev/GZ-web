@@ -1402,7 +1402,14 @@ export type LedgerAccountType =
   // migrate-escrow-account.ts repoints the old docs.
   | "razorpay_escrow"
   | "gst_payable"
-  | "tds_payable";
+  | "tds_payable"
+  // Oeuvre (galleryzone.art) artist royalty wallet. Kept SEPARATE from
+  // the marketplace `artist_payable` for two reasons: the audit trail
+  // for .in-artist settlements stays untouched by Oeuvre resale fees,
+  // and Oeuvre uses a lighter payout flow (bank-on-profile instead of
+  // the full .in KYC moderation). Added 18 Dec 2026 with the resale
+  // royalty rollout.
+  | "oeuvre_artist_payable";
 
 export interface LedgerAccountDoc {
   type: LedgerAccountType;
@@ -1450,6 +1457,13 @@ export interface WithdrawalRequestDoc {
   processedAt: FirebaseFirestore.Timestamp | null;
   /** The admin who approved or rejected it. Absent on requests decided before this was recorded. */
   processedBy?: string | null;
+  /** Which payable account this withdrawal discharges. Absent on docs
+   *  written before 18 Dec 2026 — those were all `artist_payable`,
+   *  which is what serialization/queries fall back to when the field
+   *  isn't set. Added for Oeuvre (oeuvre_artist_payable) so a user
+   *  with balances in multiple accounts gets separate pending-request
+   *  bookkeeping per account. */
+  accountType?: Extract<LedgerAccountType, "artist_payable" | "aggregator_payable" | "customer_wallet" | "oeuvre_artist_payable">;
 }
 
 export interface AggregatorHoldingDoc {
