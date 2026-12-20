@@ -51,6 +51,8 @@ export interface AdminOeuvreArtwork {
   } | null;
 }
 
+export type AdminOeuvreTransferFeeStatus = "unpaid" | "paid" | "not_applicable";
+
 export interface AdminOeuvreTransfer {
   id: string;
   artworkId: string;
@@ -67,6 +69,38 @@ export interface AdminOeuvreTransfer {
   decidedAt: string | null;
   reason: string | null;
   expiresAt: string;
+  givingPricePaise: number;
+  feeAmountPaise: number;
+  artistRoyaltyPaise: number;
+  platformFeePaise: number;
+  feeStatus: AdminOeuvreTransferFeeStatus;
+  feePaidAt: string | null;
+}
+
+export interface AdminOeuvreSettlement {
+  transferId: string;
+  artworkId: string;
+  artworkTitle: string;
+  fromDisplayName: string;
+  fromEmail: string;
+  toDisplayName: string | null;
+  toEmail: string | null;
+  artistDisplayName: string;
+  artistEmail: string;
+  givingPricePaise: number;
+  feeAmountPaise: number;
+  artistSharePaise: number;
+  platformSharePaise: number;
+  providerPaymentId: string;
+  capturedAt: string;
+}
+
+export interface AdminOeuvreArtistLiability {
+  artistUserId: string;
+  artistDisplayName: string;
+  artistEmail: string;
+  settlementCount: number;
+  totalArtistSharePaise: number;
 }
 
 export const adminOeuvreService = {
@@ -78,6 +112,11 @@ export const adminOeuvreService = {
 
   listTransfers: (): Promise<{ transfers: AdminOeuvreTransfer[] }> =>
     http.get("/v1/admin/oeuvre/transfers"),
+
+  listSettlements: (): Promise<{
+    settlements: AdminOeuvreSettlement[];
+    artistLiabilities: AdminOeuvreArtistLiability[];
+  }> => http.get("/v1/admin/oeuvre/settlements"),
 
   unlinkNfc: (artworkId: string, reason: string): Promise<{ ok: true }> =>
     http.post(`/v1/admin/oeuvre/artworks/${encodeURIComponent(artworkId)}/unlink-nfc`, { reason }),

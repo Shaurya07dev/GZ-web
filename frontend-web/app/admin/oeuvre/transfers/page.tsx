@@ -77,6 +77,47 @@ export default function AdminOeuvreTransfersPage() {
       sortValue: (r) => -new Date(r.initiatedAt).getTime(),
     },
     {
+      key: "price",
+      header: "Price",
+      render: (row) =>
+        row.givingPricePaise > 0 ? (
+          <span className="text-sm tabular-nums text-foreground">
+            {formatInr(row.givingPricePaise)}
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        ),
+      sortable: true,
+      sortValue: (r) => r.givingPricePaise,
+    },
+    {
+      key: "fee",
+      header: "Fee",
+      render: (row) => {
+        if (row.givingPricePaise <= 0) return <span className="text-xs text-muted-foreground">—</span>;
+        const paid = row.feeStatus === "paid";
+        return (
+          <div className="flex flex-col items-start">
+            <span className="text-sm tabular-nums text-foreground">{formatInr(row.feeAmountPaise)}</span>
+            <span
+              className={cn(
+                "inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium capitalize",
+                paid
+                  ? "border border-emerald-400/40 bg-emerald-400/10 text-emerald-300"
+                  : row.feeStatus === "unpaid"
+                  ? "border border-amber-400/40 bg-amber-400/10 text-amber-300"
+                  : "border border-muted-foreground/30 bg-muted/10 text-muted-foreground",
+              )}
+            >
+              {row.feeStatus.replace("_", " ")}
+            </span>
+          </div>
+        );
+      },
+      sortable: true,
+      sortValue: (r) => (r.feeStatus === "paid" ? 1 : 0),
+    },
+    {
       key: "decided",
       header: "Decided",
       render: (row) =>
@@ -92,7 +133,7 @@ export default function AdminOeuvreTransfersPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Oeuvre transfers"
-        description="Full audit log of every ownership transfer. Pending transfers expire after 30 days."
+        description="Full audit log of every ownership transfer. Pending transfers expire after 30 days. The 5% resale fee split is 2% artist royalty + 3% platform, captured before the recipient can accept."
       />
       <AdminDataTable
         rows={rows}
@@ -116,6 +157,15 @@ export default function AdminOeuvreTransfersPage() {
             ],
             matches: (r, value) => r.status === value,
           },
+          {
+            key: "fee",
+            label: "Fee",
+            options: [
+              { value: "unpaid", label: "Fee unpaid" },
+              { value: "paid", label: "Fee paid" },
+            ],
+            matches: (r, value) => r.feeStatus === value,
+          },
         ]}
         emptyTitle="No Oeuvre transfers yet"
         emptyDescription="Transfers appear here the first time a user passes a piece to someone else."
@@ -129,4 +179,11 @@ function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+}
+
+function formatInr(paise: number): string {
+  return `₹${(paise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 }

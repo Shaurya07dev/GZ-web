@@ -24,11 +24,13 @@ import {
   adminUnlinkOeuvreNfc,
   approveOeuvreArtwork,
   listOeuvreArtworksForAdmin,
+  listOeuvreSettlementsForAdmin,
   listOeuvreTransfersForAdmin,
   listOeuvreUsersForAdmin,
   OeuvreError,
   rejectOeuvreArtwork,
   setOeuvreArtworkCommission,
+  summariseOeuvreArtistLiabilities,
   type Db,
 } from "@galleryzone/db";
 import { Roles } from "./auth/roles.decorator.ts";
@@ -81,6 +83,18 @@ export class AdminOeuvreController {
   async transfers() {
     const transfers = await listOeuvreTransfersForAdmin(this.db);
     return { transfers };
+  }
+
+  /** The resale-fee settlement ledger — one row per captured transfer
+   *  fee, grouped by artist liability. Added 18 Dec 2026 so admin can
+   *  answer "what do we owe each Oeuvre artist for royalties" at a
+   *  glance. */
+  @Roles("admin")
+  @Get("settlements")
+  async settlements() {
+    const settlements = await listOeuvreSettlementsForAdmin(this.db);
+    const artistLiabilities = summariseOeuvreArtistLiabilities(settlements);
+    return { settlements, artistLiabilities };
   }
 
   /** Approve a submitted artwork — unlocks NFC + public passport. */

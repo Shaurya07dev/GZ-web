@@ -302,6 +302,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "GET", path: "/v1/admin/oeuvre/users", authRole: "admin", summary: "Every user with the oeuvre role (+ stats)", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/oeuvre/artworks", authRole: "admin", summary: "Every registered Oeuvre artwork, newest first", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/oeuvre/transfers", authRole: "admin", summary: "Full transfer audit log, newest first", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/oeuvre/settlements", authRole: "admin", summary: "Resale settlement ledger + artist liabilities", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/unlink-nfc", authRole: "admin", summary: "Admin force-unlinks an NFC tag (reason required; audit-logged)", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/approve", authRole: "admin", summary: "Approve a submitted Oeuvre piece — unlocks NFC + passport", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/oeuvre/artworks/:id/reject", authRole: "admin", summary: "Reject a submitted Oeuvre piece with a reason — owner can edit + resubmit", replaces: "n/a — new" },

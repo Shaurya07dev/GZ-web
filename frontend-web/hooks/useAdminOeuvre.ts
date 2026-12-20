@@ -22,6 +22,13 @@ export function useAdminOeuvreTransfers() {
   });
 }
 
+export function useAdminOeuvreSettlements() {
+  return useQuery({
+    queryKey: ["admin-oeuvre-settlements"],
+    queryFn: () => adminOeuvreService.listSettlements(),
+  });
+}
+
 export function useAdminOeuvreUnlinkNfcMutation() {
   const qc = useQueryClient();
   return useMutation({

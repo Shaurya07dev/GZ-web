@@ -216,6 +216,7 @@ const NAV_GROUPS: AdminNavGroup[] = [
       { label: "Users", href: "/admin/oeuvre/users", icon: Users },
       { label: "Artworks", href: "/admin/oeuvre/artworks", icon: Gem },
       { label: "Transfers", href: "/admin/oeuvre/transfers", icon: ScrollText },
+      { label: "Settlements", href: "/admin/oeuvre/settlements", icon: Receipt },
     ],
   },
   {

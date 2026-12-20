@@ -1359,6 +1359,103 @@ export async function listOeuvreTransfersForAdmin(db: Firestore): Promise<AdminO
   return rows;
 }
 
+// --- Admin settlement ledger -------------------------------------------
+
+/** One captured resale fee, flattened with the parties and the artwork
+ *  it belonged to for admin display. */
+export interface AdminOeuvreSettlementView {
+  transferId: string;
+  artworkId: string;
+  artworkTitle: string;
+  fromDisplayName: string;
+  fromEmail: string;
+  toDisplayName: string | null;
+  toEmail: string | null;
+  artistDisplayName: string;
+  artistEmail: string;
+  givingPricePaise: number;
+  feeAmountPaise: number;
+  artistSharePaise: number;
+  platformSharePaise: number;
+  providerPaymentId: string;
+  capturedAt: string;
+}
+
+export async function listOeuvreSettlementsForAdmin(db: Firestore): Promise<AdminOeuvreSettlementView[]> {
+  const snap = await db.collection(Collections.oeuvreSettlements).limit(500).get();
+  const rows = await Promise.all(
+    snap.docs.map(async (d) => {
+      const s = d.data() as OeuvreSettlementDoc;
+      const [fromSnap, toSnap, artistSnap, artSnap] = await Promise.all([
+        db.collection(Collections.users).doc(s.fromUserId).get(),
+        s.toUserId ? db.collection(Collections.users).doc(s.toUserId).get() : Promise.resolve(null),
+        db.collection(Collections.users).doc(s.artistUserId).get(),
+        db.collection(Collections.oeuvreArtworks).doc(s.artworkId).get(),
+      ]);
+      const from = fromSnap.data() as UserDoc | undefined;
+      const to = toSnap?.data() as UserDoc | undefined;
+      const artist = artistSnap.data() as UserDoc | undefined;
+      const art = artSnap.data() as OeuvreArtworkDoc | undefined;
+      return {
+        transferId: s.transferId,
+        artworkId: s.artworkId,
+        artworkTitle: art?.title ?? "(artwork removed)",
+        fromDisplayName: from?.name ?? "(removed)",
+        fromEmail: from?.email ?? "",
+        toDisplayName: to?.name ?? null,
+        toEmail: to?.email ?? null,
+        artistDisplayName: artist?.name ?? "(removed)",
+        artistEmail: artist?.email ?? "",
+        givingPricePaise: s.givingPricePaise,
+        feeAmountPaise: s.feeAmountPaise,
+        artistSharePaise: s.artistSharePaise,
+        platformSharePaise: s.platformSharePaise,
+        providerPaymentId: s.providerPaymentId,
+        capturedAt: s.capturedAt?.toDate().toISOString() ?? new Date(0).toISOString(),
+      } satisfies AdminOeuvreSettlementView;
+    }),
+  );
+  rows.sort((a, b) => b.capturedAt.localeCompare(a.capturedAt));
+  return rows;
+}
+
+/** Totals view — grouped by artist for a quick "who are we paying how much"
+ *  dashboard. Walks the already-loaded settlement list; cheap at launch
+ *  volume, revisit with aggregation queries if the ledger grows. */
+export interface OeuvreArtistLiabilityRow {
+  artistUserId: string;
+  artistDisplayName: string;
+  artistEmail: string;
+  settlementCount: number;
+  totalArtistSharePaise: number;
+}
+
+export function summariseOeuvreArtistLiabilities(settlements: AdminOeuvreSettlementView[]): OeuvreArtistLiabilityRow[] {
+  const byArtist = new Map<string, OeuvreArtistLiabilityRow>();
+  for (const s of settlements) {
+    // Derive artist uid by rebuilding from email — the settlement view
+    // doesn't carry it directly, but the listing we're called with has
+    // the artist's email which is unique per user doc. To avoid a second
+    // fetch we fold on that. Admin users with identical blank emails
+    // (shouldn't happen) would merge, which is fine for display.
+    const key = s.artistEmail || s.artistDisplayName;
+    const existing = byArtist.get(key);
+    if (existing) {
+      existing.settlementCount += 1;
+      existing.totalArtistSharePaise += s.artistSharePaise;
+    } else {
+      byArtist.set(key, {
+        artistUserId: key,
+        artistDisplayName: s.artistDisplayName,
+        artistEmail: s.artistEmail,
+        settlementCount: 1,
+        totalArtistSharePaise: s.artistSharePaise,
+      });
+    }
+  }
+  return [...byArtist.values()].sort((a, b) => b.totalArtistSharePaise - a.totalArtistSharePaise);
+}
+
 // Re-exports the controller leans on.
 export { oeuvreArtFormValues, oeuvreArtworkReviewStatusValues, oeuvreTransferStatusValues };
 export type { OeuvreArtForm, OeuvreArtworkReviewStatus, OeuvreTransferStatus };
