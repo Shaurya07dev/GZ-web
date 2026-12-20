@@ -219,7 +219,11 @@ class _OeuvreTransferDecideScreenState
         ),
         const SizedBox(height: 8),
         TextButton.icon(
-          onPressed: _submitting
+          // Backend refuses cancel once fee is paid; disable the button
+          // here too so the user doesn't get a scary snackbar — the
+          // right path once fee is captured is to wait for the recipient
+          // (or email support for a refund).
+          onPressed: _submitting || transfer.feeStatus == OeuvreTransferFeeStatus.paid
               ? null
               : () => _act(
                   () => ref
@@ -228,7 +232,11 @@ class _OeuvreTransferDecideScreenState
                   successMessage: 'Transfer cancelled',
                 ),
           icon: const Icon(LucideIcons.ban, size: 18),
-          label: const Text('Cancel (sender only)'),
+          label: Text(
+            transfer.feeStatus == OeuvreTransferFeeStatus.paid
+                ? 'Cancel unavailable (fee paid)'
+                : 'Cancel (sender only)',
+          ),
         ),
       ],
     );

@@ -421,6 +421,22 @@ export async function deleteOeuvreArtwork(
   ownerId: string,
 ): Promise<void> {
   const ref = db.collection(Collections.oeuvreArtworks).doc(artworkId);
+  // Pre-check the pending-transfer guard OUTSIDE the transaction — a
+  // where() query inside a Firestore txn would need a readOnly txn, and
+  // the inside work writes. The window between check and delete is
+  // acceptable: initiate also won't let a new transfer be created
+  // because the artwork row is gone by then.
+  const pendingSnap = await db
+    .collection(Collections.oeuvreTransfers)
+    .where("artworkId", "==", artworkId)
+    .where("status", "==", "pending")
+    .limit(1)
+    .get();
+  if (!pendingSnap.empty) {
+    throw new OeuvreError(
+      "A transfer is pending on this piece — cancel it before deleting (fee-paid transfers can't be cancelled; let the recipient decide or wait for expiry).",
+    );
+  }
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new OeuvreError(`No artwork ${artworkId}`);
@@ -890,6 +906,19 @@ export async function cancelOeuvreTransfer(
     const t = snap.data() as OeuvreTransferDoc;
     if (t.fromUserId !== senderId) throw new OeuvreError("This transfer isn't yours");
     if (t.status !== "pending") throw new OeuvreError(`Transfer is ${t.status}`);
+    // Refuse cancel after the fee is captured — the money has moved and
+    // a settlement row was written. Letting the sender cancel would
+    // leave the fee on GalleryZone's books with no artwork transfer to
+    // justify it (artist royalty + platform cut both captured for
+    // something that never happened). The right path is for the
+    // recipient to reject (which is why the recipient was notified the
+    // moment the fee cleared), or for 30-day expiry. Admin-handled
+    // refund if the sender has a real reason.
+    if (t.feeStatus === "paid") {
+      throw new OeuvreError(
+        "Fee has been paid — this transfer can no longer be cancelled by you. Ask the recipient to reject, or email support@galleryzone.in to request a refund.",
+      );
+    }
     tx.update(ref, { status: "cancelled", decidedAt: Timestamp.now() });
   });
 }

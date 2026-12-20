@@ -218,13 +218,23 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
           {status === "pending" && isSender && (
             <>
               <div className="rule" />
-              <button
-                className="btn btn-destructive btn-block"
-                onClick={() => cancel.mutate()}
-                disabled={cancel.isPending}
-              >
-                {cancel.isPending ? "Cancelling…" : "Cancel this transfer"}
-              </button>
+              {transfer.feeStatus === "paid" ? (
+                <>
+                  <p className="muted" style={{ fontSize: "0.9rem", marginTop: 0 }}>
+                    The 5% fee has been paid, so you can no longer cancel this transfer.
+                    Wait for the recipient to accept or reject — or email
+                    support@galleryzone.in if you need a refund.
+                  </p>
+                </>
+              ) : (
+                <button
+                  className="btn btn-destructive btn-block"
+                  onClick={() => cancel.mutate()}
+                  disabled={cancel.isPending}
+                >
+                  {cancel.isPending ? "Cancelling…" : "Cancel this transfer"}
+                </button>
+              )}
             </>
           )}
         </div>
