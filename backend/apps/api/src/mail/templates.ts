@@ -1535,7 +1535,10 @@ export function oeuvreEnabled(i: { name: string }, c: Ctx): Content {
   };
 }
 
-/** Someone has initiated a transfer TO you — recipient copy. */
+/** Sent to the recipient AFTER the sender has captured the 5% resale
+ *  fee — that's the point at which they can actually accept. Before the
+ *  fee, we don't email the recipient at all; a confusing "accept this"
+ *  that 409s on click is worse than silence. */
 export function oeuvreTransferReceived(
   i: { title: string; senderName: string; expiresAt: Date; transferId: string },
   c: Ctx,
@@ -1548,7 +1551,7 @@ export function oeuvreTransferReceived(
       preheader: `Accept or reject by ${longDate(i.expiresAt)}.`,
       heading: "An artwork is on its way to your collection",
       paragraphs: [
-        rich`${strong(i.senderName)} has started a transfer of ${q(i.title)} to you on Oeuvre. Review the piece and accept to take ownership, or reject to decline.`,
+        rich`${strong(i.senderName)} has transferred ${q(i.title)} to you on Oeuvre. The sender has already paid the 5% transfer fee, so you can accept the piece into your collection right now.`,
         rich`This transfer expires on ${strong(longDate(i.expiresAt))}; after that you'll need a new one from the sender.`,
       ],
       cta: { label: "Review the transfer", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre/transfers/${i.transferId}` },
@@ -1556,28 +1559,36 @@ export function oeuvreTransferReceived(
   };
 }
 
-/** You just initiated a transfer — sender confirmation. */
+/** Sender's receipt when a transfer is initiated. Spells out the fee
+ *  that's now due — the recipient is NOT told anything until that fee
+ *  is paid, so the sender needs to know this is the next step and
+ *  nothing happens for the other party until they complete it. */
 export function oeuvreTransferSent(
-  i: { title: string; recipientContact: string; expiresAt: Date },
+  i: { title: string; recipientContact: string; expiresAt: Date; transferId: string; feeAmountPaise: number; givingPricePaise: number },
   c: Ctx,
 ): Content {
+  const fee = `₹${(i.feeAmountPaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const price = `₹${(i.givingPricePaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return {
-    subject: `You sent ${q(short(i.title))} to ${q(i.recipientContact)}`,
+    subject: `Pay ${fee} to complete your transfer of ${q(short(i.title))}`,
     category: "transactional",
     layout: {
       audience: "collector",
-      preheader: `Pending until ${longDate(i.expiresAt)}.`,
-      heading: "Transfer initiated",
+      preheader: `${fee} fee due. Recipient is notified once you pay.`,
+      heading: "One step left — pay the transfer fee",
       paragraphs: [
-        rich`We've notified ${strong(i.recipientContact)} that you'd like to transfer ${q(i.title)} to them on Oeuvre. They have until ${strong(longDate(i.expiresAt))} to accept.`,
-        "You'll get another email the moment they accept, reject, or the window expires. You can also cancel the transfer from your dashboard before then.",
+        rich`You've started a transfer of ${q(i.title)} to ${strong(i.recipientContact)} at ${strong(price)}. We won't notify them to accept until you've paid the ${strong(fee)} transfer fee — that way they never see an invitation they can't act on.`,
+        rich`The fee breaks down as 2% artist royalty (back to you as the registered artist of this piece) and 3% GalleryZone platform. You have until ${strong(longDate(i.expiresAt))} to complete payment before the transfer expires.`,
       ],
-      cta: { label: "View my transfers", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
+      cta: { label: `Pay ${fee} now`, url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre/transfers/${i.transferId}/pay-fee` },
     },
   };
 }
 
-/** Invitation copy sent when the recipient doesn't have an Oeuvre account yet. */
+/** Invitation copy sent to a recipient without an account AFTER the
+ *  sender has paid the fee. Pre-fee-paid, we don't email the invitee
+ *  for the same reason we don't email a signed-in recipient: there's
+ *  nothing they can do yet. */
 export function oeuvreTransferInvite(
   i: { title: string; senderName: string; expiresAt: Date },
   c: Ctx,
@@ -1590,10 +1601,35 @@ export function oeuvreTransferInvite(
       preheader: "Create a free Oeuvre account to accept.",
       heading: "You've been offered a transfer of ownership",
       paragraphs: [
-        rich`${strong(i.senderName)} wants to transfer ${q(i.title)} to you on Oeuvre, GalleryZone's self-custody collector platform.`,
-        rich`To accept, create a free account with this email address — the transfer will be waiting for you. The invitation expires on ${strong(longDate(i.expiresAt))}.`,
+        rich`${strong(i.senderName)} has transferred ${q(i.title)} to you on Oeuvre, GalleryZone's self-custody collector platform. The sender has already paid the transfer fee, so the piece is waiting for you to accept.`,
+        rich`To accept, create a free account with this email address — the transfer will be linked to it automatically. The invitation expires on ${strong(longDate(i.expiresAt))}.`,
       ],
       cta: { label: "Create my account", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/sign-up` },
+    },
+  };
+}
+
+/** Sender's receipt when the 5% resale fee is captured — confirms the
+ *  split and tells them the recipient has now been notified. Separate
+ *  from the initiated-sent email so a resumed checkout (where the
+ *  initiated email already fired days ago) still gets a close-out. */
+export function oeuvreTransferFeePaidSender(
+  i: { title: string; recipientContact: string; feeAmountPaise: number; artistRoyaltyPaise: number; platformFeePaise: number; givingPricePaise: number },
+  c: Ctx,
+): Content {
+  const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return {
+    subject: `Transfer fee paid — ${q(i.recipientContact)} can accept ${q(short(i.title))} now`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      preheader: `${inr(i.feeAmountPaise)} captured. Waiting for recipient.`,
+      heading: "Fee received — waiting on the recipient",
+      paragraphs: [
+        rich`Thanks — we've captured the ${strong(inr(i.feeAmountPaise))} transfer fee on your resale of ${q(i.title)} at ${strong(inr(i.givingPricePaise))}. ${strong(i.recipientContact)} has been notified and can accept ownership now.`,
+        rich`For your records: ${strong(inr(i.artistRoyaltyPaise))} of the fee is credited to you as the registered artist of this piece (2% royalty), and ${strong(inr(i.platformFeePaise))} to GalleryZone (3% platform). The artist share will be included in your next Oeuvre payout.`,
+      ],
+      cta: { label: "View my transfers", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre` },
     },
   };
 }

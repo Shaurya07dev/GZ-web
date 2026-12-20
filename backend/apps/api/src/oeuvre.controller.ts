@@ -737,6 +737,11 @@ export class OeuvreController {
     } catch (error) {
       rethrow(error);
     }
+    // Now (and only now) tell the recipient — see the dispatcher comment
+    // for the earlier "don't invite them to accept while they can't" bug.
+    void this.emails
+      .oeuvreTransferFeePaid({ transferId: id })
+      .catch(this.emails.swallow("oeuvre transfer fee paid mail"));
     const fresh = (await this.db.collection(Collections.oeuvreTransfers).doc(id).get()).data() as OeuvreTransferDoc;
     return { paid: true, feePaidAt: fresh.feePaidAt?.toDate().toISOString() ?? new Date().toISOString() };
   }

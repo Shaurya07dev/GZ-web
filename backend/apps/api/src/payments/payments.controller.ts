@@ -735,6 +735,11 @@ export class PaymentsController {
     // TransferFeePaid is idempotent on transferId and writes the one-row
     // OeuvreSettlement ledger entry inside the same transaction; a webhook
     // racing with the browser verify will no-op the second time.
+    //
+    // Also fire the oeuvreTransferFeePaid email dispatcher — on the webhook
+    // path (late capture, browser closed) this is the ONLY way the recipient
+    // gets told they can accept now. Keyed idempotency in deliver() means
+    // a verify+webhook race won't double-send.
     const oeuvreTransferId =
       payment?.notes?.gzOeuvreTransferId ?? orderEntity?.notes?.gzOeuvreTransferId ?? null;
     if (oeuvreTransferId) {
@@ -742,6 +747,9 @@ export class PaymentsController {
         try {
           const { markOeuvreTransferFeePaid } = await import("@galleryzone/db");
           await markOeuvreTransferFeePaid(this.db, oeuvreTransferId, payment?.id ?? "unknown");
+          void this.emails
+            .oeuvreTransferFeePaid({ transferId: oeuvreTransferId })
+            .catch(this.emails.swallow("oeuvre transfer fee paid mail (webhook)"));
           return { received: true, matched: true };
         } catch (error) {
           console.warn(`oeuvre transfer fee webhook failed for ${oeuvreTransferId}: ${String(error)}`);

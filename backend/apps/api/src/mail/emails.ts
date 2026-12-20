@@ -969,10 +969,16 @@ export class Emails {
     await this.deliver(`oeuvre-enabled/${input.uid}`, user.email, T.oeuvreEnabled({ name: user.name ?? "" }, this.ctx));
   }
 
-  /** Sender initiated a transfer. Both the sender and the recipient
-   *  get an email. If the recipient doesn't have an account yet
-   *  (toUserId is null), they get the invitation copy instead of
-   *  the "accept this" copy — we route by whether toUserId is set. */
+  /** Sender initiated a transfer. Only the SENDER is emailed at this
+   *  point — a "ready to accept" notice to the recipient doesn't go out
+   *  until the sender has paid the 5% resale fee (fired from
+   *  `oeuvreTransferFeePaid` below, triggered by the fee-verify
+   *  endpoint + the Razorpay webhook).
+   *
+   *  Earlier, this dispatcher emailed the recipient with a "review and
+   *  accept" CTA that pointed to a page where accept would 409 with
+   *  "fee unpaid". That was a bad UX bug — surfaced 18 Dec 2026 by
+   *  the resale royalty rollout. */
   async oeuvreTransferInitiated(input: { transferId: string }) {
     const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
       Collections.oeuvreTransfers,
@@ -983,15 +989,61 @@ export class Emails {
       this.user(t.fromUserId),
       this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
     ]);
+    if (!sender) return;
     const title = art?.title ?? "your piece";
+    const expiresAt = t.expiresAt.toDate();
+    const recipientContact = t.toContact.email ?? t.toContact.phone ?? "the recipient";
+
+    await this.deliver(
+      `oeuvre-transfer-sent/${input.transferId}`,
+      sender.email,
+      T.oeuvreTransferSent({
+        title,
+        recipientContact,
+        expiresAt,
+        transferId: input.transferId,
+        feeAmountPaise: t.feeAmountPaise ?? 0,
+        givingPricePaise: t.givingPricePaise ?? 0,
+      }, this.ctx),
+    );
+  }
+
+  /** Sender captured the 5% resale fee. Now (and only now) do we loop
+   *  the recipient in — ready-to-accept email, with an invite variant
+   *  for someone without an Oeuvre account yet. Sender also gets a
+   *  receipt confirming the split.
+   *
+   *  Fired from both the verify endpoint and the Razorpay webhook; the
+   *  deliver() helper's keyed idempotency means a double-fire doesn't
+   *  double-send. Safe to call even if the transfer has already moved
+   *  past pending — deliver() scopes by the key per-address and the
+   *  template isn't stage-sensitive. */
+  async oeuvreTransferFeePaid(input: { transferId: string }) {
+    const t = await this.read<import("@galleryzone/db").OeuvreTransferDoc>(
+      Collections.oeuvreTransfers,
+      input.transferId,
+    );
+    if (!t) return;
+    const [sender, art] = await Promise.all([
+      this.user(t.fromUserId),
+      this.read<import("@galleryzone/db").OeuvreArtworkDoc>(Collections.oeuvreArtworks, t.artworkId),
+    ]);
+    const title = art?.title ?? "the artwork";
     const expiresAt = t.expiresAt.toDate();
     const recipientContact = t.toContact.email ?? t.toContact.phone ?? "the recipient";
 
     if (sender) {
       await this.deliver(
-        `oeuvre-transfer-sent/${input.transferId}`,
+        `oeuvre-transfer-fee-paid-sender/${input.transferId}`,
         sender.email,
-        T.oeuvreTransferSent({ title, recipientContact, expiresAt }, this.ctx),
+        T.oeuvreTransferFeePaidSender({
+          title,
+          recipientContact,
+          feeAmountPaise: t.feeAmountPaise ?? 0,
+          artistRoyaltyPaise: t.artistRoyaltyPaise ?? 0,
+          platformFeePaise: t.platformFeePaise ?? 0,
+          givingPricePaise: t.givingPricePaise ?? 0,
+        }, this.ctx),
       );
     }
 
@@ -1010,7 +1062,6 @@ export class Emails {
         );
       }
     } else if (t.toContact.email) {
-      // No account yet — invite them to sign up.
       await this.deliver(
         `oeuvre-transfer-invite/${input.transferId}`,
         t.toContact.email,
