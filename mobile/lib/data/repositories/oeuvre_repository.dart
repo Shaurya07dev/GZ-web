@@ -69,13 +69,31 @@ abstract class OeuvreRepository {
   Future<List<OeuvreTransfer>> myTransfers();
 
   /// Owner initiates an ownership transfer to someone identified by email
-  /// (and optional phone). If the recipient already has a GalleryZone
-  /// account the server links them immediately; otherwise it stays pending
-  /// and auto-matches when they sign up with the matching email.
+  /// (and optional phone) at a declared [givingPricePaise]. The sender's
+  /// 5% resale fee is computed server-side from this (2% artist royalty
+  /// to the original registrant, 3% platform). The recipient CANNOT
+  /// accept until the sender captures the fee — see
+  /// [createTransferFeeIntent] + [verifyTransferFee].
   Future<OeuvreTransfer> initiateTransfer({
     required String artworkId,
     required String toEmail,
+    required int givingPricePaise,
     String? toPhone,
+  });
+
+  /// Create (or resume) a Razorpay order for the sender's 5% resale fee
+  /// on a pending transfer. Idempotent server-side.
+  Future<OeuvreTransferFeeIntent> createTransferFeeIntent(String transferId);
+
+  /// Verify the resale-fee capture with Razorpay and mark the transfer
+  /// fee-paid. The server re-reads the gateway (never trusts the browser
+  /// callback) and writes the OeuvreSettlement ledger row in the same
+  /// transaction. Returns the updated transfer.
+  Future<OeuvreTransfer> verifyTransferFee(
+    String transferId, {
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
   });
 
   /// The recipient accepts. Ownership shifts atomically.

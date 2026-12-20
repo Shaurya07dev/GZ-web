@@ -142,14 +142,73 @@ class RemoteOeuvreRepository implements OeuvreRepository {
   Future<OeuvreTransfer> initiateTransfer({
     required String artworkId,
     required String toEmail,
+    required int givingPricePaise,
     String? toPhone,
   }) async {
     final json = asMap(await api.post('/v2/oeuvre/transfers', body: {
       'artworkId': artworkId,
       'toEmail': toEmail.trim(),
+      'givingPricePaise': givingPricePaise,
       if (toPhone != null && toPhone.trim().isNotEmpty) 'toPhone': toPhone.trim(),
     }));
-    return OeuvreTransfer.fromJson(json);
+    // Initiate currently returns {transferId, toUserId} not the full view;
+    // the mobile list screen refreshes right after, so we fetch the row by
+    // id from listMy ... actually, simpler: return a lightweight stub
+    // and let the caller re-fetch via the provider. But the method
+    // signature promises an OeuvreTransfer, and the UI uses the returned
+    // id to navigate to the fee-pay screen. Treat the returned map as the
+    // transfer when it looks full; otherwise reconstruct from the id.
+    if (json.containsKey('artworkId')) {
+      return OeuvreTransfer.fromJson(json);
+    }
+    final transferId = json['transferId'] as String? ?? '';
+    final rows = await myTransfers();
+    final match = rows.where((t) => t.id == transferId).toList();
+    if (match.isEmpty) {
+      throw ApiError(
+        status: 500,
+        code: 'post_initiate_missing',
+        message: 'Transfer was initiated but could not be read back',
+      );
+    }
+    return match.first;
+  }
+
+  @override
+  Future<OeuvreTransferFeeIntent> createTransferFeeIntent(String transferId) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/fee/intent',
+    ));
+    return OeuvreTransferFeeIntent.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreTransfer> verifyTransferFee(
+    String transferId, {
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
+  }) async {
+    await api.post(
+      '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/fee/verify',
+      body: {
+        'razorpayOrderId': razorpayOrderId,
+        'razorpayPaymentId': razorpayPaymentId,
+        'razorpaySignature': razorpaySignature,
+      },
+    );
+    // The verify endpoint returns {paid, feePaidAt}, not the transfer row.
+    // Pull the fresh row for callers who want it.
+    final rows = await myTransfers();
+    final match = rows.where((t) => t.id == transferId).toList();
+    if (match.isEmpty) {
+      throw ApiError(
+        status: 500,
+        code: 'post_verify_missing',
+        message: 'Fee verified but the transfer could not be read back',
+      );
+    }
+    return match.first;
   }
 
   @override

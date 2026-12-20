@@ -130,6 +130,8 @@ class _OeuvreTransferDecideScreenState
         ),
         const SizedBox(height: 20),
         _TransferParties(transfer: transfer),
+        const SizedBox(height: 16),
+        if (transfer.givingPricePaise > 0) _FeeSummary(transfer: transfer),
         const SizedBox(height: 20),
         if (transfer.reason != null && transfer.reason!.isNotEmpty) ...[
           Container(
@@ -154,42 +156,131 @@ class _OeuvreTransferDecideScreenState
     );
   }
 
-  Widget _actionButtons(OeuvreTransfer transfer) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      FilledButton.icon(
-        onPressed: _submitting
-            ? null
-            : () => _act(
-                () => ref
-                    .read(oeuvreRepositoryProvider)
-                    .acceptTransfer(widget.transferId),
-                successMessage: 'Transfer accepted — ownership moved',
+  Widget _actionButtons(OeuvreTransfer transfer) {
+    final feeUnpaid = transfer.feeStatus == OeuvreTransferFeeStatus.unpaid;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (feeUnpaid) ...[
+          // Show the fee-pay CTA at the top for the sender. We can't tell
+          // from the client alone whether this account is sender or
+          // recipient without the caller's uid; both buttons are shown
+          // and the server rejects the wrong-party call. See the fee
+          // explanation note just below so a recipient doesn't tap by
+          // mistake.
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(LucideIcons.triangleAlert, size: 16, color: theme.colorScheme.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'The sender\'s 5% fee is unpaid — the recipient cannot accept until it clears.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            onPressed: _submitting
+                ? null
+                : () => context.push('/oeuvre/transfers/${widget.transferId}/pay-fee'),
+            icon: const Icon(LucideIcons.creditCard, size: 18),
+            label: Text('Pay ₹${(transfer.feeAmountPaise / 100).toStringAsFixed(2)} fee (sender only)'),
+          ),
+          const SizedBox(height: 16),
+        ],
+        FilledButton.icon(
+          onPressed: _submitting || feeUnpaid
+              ? null
+              : () => _act(
+                  () => ref
+                      .read(oeuvreRepositoryProvider)
+                      .acceptTransfer(widget.transferId),
+                  successMessage: 'Transfer accepted — ownership moved',
+                ),
+          icon: const Icon(LucideIcons.check, size: 18),
+          label: const Text('Accept (recipient only)'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _submitting ? null : _reject,
+          icon: const Icon(LucideIcons.x, size: 18),
+          label: const Text('Reject with a reason (recipient only)'),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: _submitting
+              ? null
+              : () => _act(
+                  () => ref
+                      .read(oeuvreRepositoryProvider)
+                      .cancelTransfer(widget.transferId),
+                  successMessage: 'Transfer cancelled',
+                ),
+          icon: const Icon(LucideIcons.ban, size: 18),
+          label: const Text('Cancel (sender only)'),
+        ),
+      ],
+    );
+  }
+}
+
+class _FeeSummary extends StatelessWidget {
+  const _FeeSummary({required this.transfer});
+
+  final OeuvreTransfer transfer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final paid = transfer.feeStatus == OeuvreTransferFeeStatus.paid;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text('Transfer price',
+                    style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.tertiary)),
               ),
-        icon: const Icon(LucideIcons.check, size: 18),
-        label: const Text('Accept'),
-      ),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: _submitting ? null : _reject,
-        icon: const Icon(LucideIcons.x, size: 18),
-        label: const Text('Reject with a reason'),
-      ),
-      const SizedBox(height: 8),
-      TextButton.icon(
-        onPressed: _submitting
-            ? null
-            : () => _act(
-                () => ref
-                    .read(oeuvreRepositoryProvider)
-                    .cancelTransfer(widget.transferId),
-                successMessage: 'Transfer cancelled',
+              Text('₹${(transfer.givingPricePaise / 100).toStringAsFixed(2)}',
+                  style: theme.textTheme.bodyMedium),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: Text('5% fee (${paid ? "paid" : "unpaid"})',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: paid ? Colors.green.shade700 : theme.colorScheme.error,
+                      fontWeight: FontWeight.w600,
+                    )),
               ),
-        icon: const Icon(LucideIcons.ban, size: 18),
-        label: const Text('Cancel (sender only)'),
+              Text('₹${(transfer.feeAmountPaise / 100).toStringAsFixed(2)}',
+                  style: theme.textTheme.bodyMedium),
+            ],
+          ),
+        ],
       ),
-    ],
-  );
+    );
+  }
 }
 
 class _TransferParties extends StatelessWidget {

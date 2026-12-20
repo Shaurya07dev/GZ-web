@@ -75,6 +75,7 @@ import '../../features/oeuvre/screens/oeuvre_dashboard_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_fee_pay_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_nfc_link_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_decide_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_transfer_fee_pay_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_initiate_screen.dart';
 import '../../features/ownership/screens/transfer_accept_screen.dart';
 import '../../features/ownership/screens/transfer_pay_fee_screen.dart';
@@ -378,6 +379,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => OeuvreTransferDecideScreen(
               transferId: state.pathParameters['transferId']!,
             ),
+            routes: [
+              GoRoute(
+                path: 'pay-fee',
+                builder: (context, state) => OeuvreTransferFeePayScreen(
+                  transferId: state.pathParameters['transferId']!,
+                ),
+              ),
+            ],
           ),
           GoRoute(
             path: ':artworkId',

@@ -180,6 +180,14 @@ class OeuvreTransferContact {
       );
 }
 
+enum OeuvreTransferFeeStatus { unpaid, paid, notApplicable }
+
+OeuvreTransferFeeStatus oeuvreTransferFeeStatusFromWire(String? wire) => switch (wire) {
+  'paid' => OeuvreTransferFeeStatus.paid,
+  'not_applicable' => OeuvreTransferFeeStatus.notApplicable,
+  _ => OeuvreTransferFeeStatus.unpaid,
+};
+
 class OeuvreTransfer {
   const OeuvreTransfer({
     required this.id,
@@ -191,8 +199,14 @@ class OeuvreTransfer {
     required this.status,
     required this.initiatedAt,
     required this.expiresAt,
+    required this.givingPricePaise,
+    required this.feeAmountPaise,
+    required this.artistRoyaltyPaise,
+    required this.platformFeePaise,
+    required this.feeStatus,
     this.decidedAt,
     this.reason,
+    this.feePaidAt,
   });
 
   final String id;
@@ -206,6 +220,12 @@ class OeuvreTransfer {
   final DateTime? decidedAt;
   final String? reason;
   final DateTime expiresAt;
+  final int givingPricePaise;
+  final int feeAmountPaise;
+  final int artistRoyaltyPaise;
+  final int platformFeePaise;
+  final OeuvreTransferFeeStatus feeStatus;
+  final DateTime? feePaidAt;
 
   factory OeuvreTransfer.fromJson(Map<String, dynamic> json) => OeuvreTransfer(
     id: json['id'] as String,
@@ -221,7 +241,46 @@ class OeuvreTransfer {
     decidedAt: _parseDate(json['decidedAt']),
     reason: json['reason'] as String?,
     expiresAt: _parseDate(json['expiresAt']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+    givingPricePaise: (json['givingPricePaise'] as num?)?.toInt() ?? 0,
+    feeAmountPaise: (json['feeAmountPaise'] as num?)?.toInt() ?? 0,
+    artistRoyaltyPaise: (json['artistRoyaltyPaise'] as num?)?.toInt() ?? 0,
+    platformFeePaise: (json['platformFeePaise'] as num?)?.toInt() ?? 0,
+    feeStatus: oeuvreTransferFeeStatusFromWire(json['feeStatus'] as String?),
+    feePaidAt: _parseDate(json['feePaidAt']),
   );
+}
+
+/// The fee-intent response for a resale transfer — shape of
+/// /v2/oeuvre/transfers/:id/fee/intent.
+class OeuvreTransferFeeIntent {
+  const OeuvreTransferFeeIntent({
+    required this.razorpayOrderId,
+    required this.razorpayKeyId,
+    required this.amountPaise,
+    required this.givingPricePaise,
+    required this.artistRoyaltyPaise,
+    required this.platformFeePaise,
+    required this.displayAmount,
+  });
+
+  final String razorpayOrderId;
+  final String razorpayKeyId;
+  final int amountPaise;
+  final int givingPricePaise;
+  final int artistRoyaltyPaise;
+  final int platformFeePaise;
+  final String displayAmount;
+
+  factory OeuvreTransferFeeIntent.fromJson(Map<String, dynamic> json) =>
+      OeuvreTransferFeeIntent(
+        razorpayOrderId: json['razorpayOrderId'] as String? ?? '',
+        razorpayKeyId: json['razorpayKeyId'] as String? ?? '',
+        amountPaise: (json['amountPaise'] as num?)?.toInt() ?? 0,
+        givingPricePaise: (json['givingPricePaise'] as num?)?.toInt() ?? 0,
+        artistRoyaltyPaise: (json['artistRoyaltyPaise'] as num?)?.toInt() ?? 0,
+        platformFeePaise: (json['platformFeePaise'] as num?)?.toInt() ?? 0,
+        displayAmount: json['displayAmount'] as String? ?? '',
+      );
 }
 
 class OeuvrePassportChain {

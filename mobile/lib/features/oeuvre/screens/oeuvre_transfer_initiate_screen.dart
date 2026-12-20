@@ -27,34 +27,49 @@ class _OeuvreTransferInitiateScreenState
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _phone = TextEditingController();
+  final _price = TextEditingController();
   bool _submitting = false;
 
   @override
   void dispose() {
     _email.dispose();
     _phone.dispose();
+    _price.dispose();
     super.dispose();
+  }
+
+  int get _givingPricePaise {
+    final rupees = double.tryParse(_price.text.trim().replaceAll(',', ''));
+    if (rupees == null || rupees <= 0) return 0;
+    return (rupees * 100).round();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    if (_givingPricePaise < 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter the price this piece is changing hands at')),
+      );
+      return;
+    }
     setState(() => _submitting = true);
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
     try {
       final phone = _phone.text.trim();
-      await ref.read(oeuvreRepositoryProvider).initiateTransfer(
+      final transfer = await ref.read(oeuvreRepositoryProvider).initiateTransfer(
             artworkId: widget.artworkId,
             toEmail: _email.text,
+            givingPricePaise: _givingPricePaise,
             toPhone: phone.isEmpty ? null : phone,
           );
       ref.invalidate(oeuvreTransfersProvider);
       ref.invalidate(oeuvreArtworkProvider(widget.artworkId));
       if (!mounted) return;
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Transfer invite sent')),
-      );
-      router.pop();
+      // Send the sender straight to pay the 5% fee — the recipient can't
+      // accept until it's captured, so landing them anywhere else is an
+      // extra hop. The dashboard will show the pending transfer anyway.
+      router.pushReplacement('/oeuvre/transfers/${transfer.id}/pay-fee');
     } catch (error) {
       if (!mounted) return;
       messenger.showSnackBar(
@@ -123,6 +138,31 @@ class _OeuvreTransferInitiateScreenState
                   border: OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _price,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Transfer price (₹)',
+                  hintText: 'e.g. 25000',
+                  helperText:
+                      'The price this piece is changing hands at. GalleryZone '
+                      'collects 5% — 2% back to you as the registered artist, '
+                      '3% to the platform. You pay before the recipient can accept.',
+                  helperMaxLines: 3,
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() {}),
+                validator: (value) {
+                  final price = _givingPricePaise;
+                  if (price < 1) return 'Enter a valid price in rupees';
+                  return null;
+                },
+              ),
+              if (_givingPricePaise > 0) ...[
+                const SizedBox(height: 12),
+                _FeePreview(givingPricePaise: _givingPricePaise),
+              ],
               const SizedBox(height: 20),
               FilledButton.icon(
                 onPressed: _submitting ? null : _submit,
@@ -133,12 +173,65 @@ class _OeuvreTransferInitiateScreenState
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(LucideIcons.send, size: 18),
-                label: const Text('Send transfer invite'),
+                label: const Text('Continue to fee payment'),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+class _FeePreview extends StatelessWidget {
+  const _FeePreview({required this.givingPricePaise});
+
+  final int givingPricePaise;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fee = (givingPricePaise * 5 / 100).round();
+    final artist = (givingPricePaise * 2 / 100).round();
+    final platform = fee - artist;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Column(
+        children: [
+          _row(theme, 'You pay (5% fee)', fee, bold: true),
+          const SizedBox(height: 4),
+          _row(theme, 'of which artist royalty (2%)', artist, muted: true),
+          _row(theme, 'of which platform (3%)', platform, muted: true),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(ThemeData theme, String label, int paise, {bool bold = false, bool muted = false}) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: muted ? theme.colorScheme.tertiary : null,
+              fontWeight: bold ? FontWeight.w600 : null,
+            ),
+          ),
+        ),
+        Text(
+          '₹${(paise / 100).toStringAsFixed(2)}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: muted ? theme.colorScheme.tertiary : null,
+            fontWeight: bold ? FontWeight.w600 : null,
+          ),
+        ),
+      ],
     );
   }
 }

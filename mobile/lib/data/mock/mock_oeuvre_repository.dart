@@ -71,7 +71,19 @@ class MockOeuvreRepository implements OeuvreRepository {
   Future<OeuvreTransfer> initiateTransfer({
     required String artworkId,
     required String toEmail,
+    required int givingPricePaise,
     String? toPhone,
+  }) async => _mockOnly();
+
+  @override
+  Future<OeuvreTransferFeeIntent> createTransferFeeIntent(String transferId) async => _mockOnly();
+
+  @override
+  Future<OeuvreTransfer> verifyTransferFee(
+    String transferId, {
+    required String razorpayOrderId,
+    required String razorpayPaymentId,
+    required String razorpaySignature,
   }) async => _mockOnly();
 
   @override
