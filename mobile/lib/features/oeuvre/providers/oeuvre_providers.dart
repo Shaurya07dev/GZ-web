@@ -36,3 +36,17 @@ final oeuvrePassportProvider =
     FutureProvider.autoDispose.family<OeuvrePassport?, String>((ref, passportId) {
   return ref.watch(oeuvreRepositoryProvider).getPassport(passportId);
 });
+
+/// The Oeuvre user's profile (name, phone, bank). Backed by the shared
+/// /v1/me/profile endpoint — autoDispose so switching accounts doesn't
+/// leak a stale profile.
+final oeuvreProfileProvider =
+    FutureProvider.autoDispose<OeuvreProfile>((ref) {
+  return ref.watch(oeuvreRepositoryProvider).getProfile();
+});
+
+/// Oeuvre artist-royalty balance + withdrawal history.
+final oeuvreEarningsProvider =
+    FutureProvider.autoDispose<OeuvreEarnings>((ref) {
+  return ref.watch(oeuvreRepositoryProvider).getEarnings();
+});

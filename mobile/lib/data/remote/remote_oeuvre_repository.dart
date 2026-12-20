@@ -99,6 +99,26 @@ class RemoteOeuvreRepository implements OeuvreRepository {
   }
 
   @override
+  Future<OeuvreArtwork> linkNfc({
+    required String artworkId,
+    required String tagUid,
+  }) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(artworkId)}/nfc/link',
+      body: {'tagUid': tagUid},
+    ));
+    return OeuvreArtwork.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreArtwork> lockNfc(String artworkId) async {
+    final json = asMap(await api.post(
+      '/v2/oeuvre/artworks/${Uri.encodeComponent(artworkId)}/nfc/lock',
+    ));
+    return OeuvreArtwork.fromJson(json);
+  }
+
+  @override
   Future<OeuvreArtwork> uploadPhoto({
     required String artworkId,
     required List<int> bytes,
@@ -284,5 +304,42 @@ class RemoteOeuvreRepository implements OeuvreRepository {
       if (error.isNotFound) return null;
       rethrow;
     }
+  }
+
+  @override
+  Future<OeuvreProfile> getProfile() async {
+    final json = await api.getMap('/v1/me/profile');
+    return OeuvreProfile.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreProfile> updateProfile({
+    String? fullName,
+    String? phone,
+    String? bankAccountNumber,
+    String? ifsc,
+    String? bankHolderName,
+  }) async {
+    final body = <String, dynamic>{};
+    if (fullName != null) body['fullName'] = fullName.trim();
+    if (phone != null) body['phone'] = phone.trim();
+    if (bankAccountNumber != null) {
+      body['bankAccountNumber'] = bankAccountNumber.trim();
+    }
+    if (ifsc != null) body['ifsc'] = ifsc.trim().toUpperCase();
+    if (bankHolderName != null) body['bankHolderName'] = bankHolderName.trim();
+    final json = asMap(await api.patch('/v1/me/profile', body: body));
+    return OeuvreProfile.fromJson(json);
+  }
+
+  @override
+  Future<OeuvreEarnings> getEarnings() async {
+    final json = await api.getMap('/v2/oeuvre/earnings');
+    return OeuvreEarnings.fromJson(json);
+  }
+
+  @override
+  Future<void> requestPayout(int amountPaise) async {
+    await api.post('/v2/oeuvre/withdrawals', body: {'amountPaise': amountPaise});
   }
 }

@@ -107,4 +107,31 @@ class MockOeuvreRepository implements OeuvreRepository {
 
   @override
   Future<OeuvrePassport?> getPassport(String passportId) async => null;
+
+  @override
+  Future<OeuvreArtwork> linkNfc({
+    required String artworkId,
+    required String tagUid,
+  }) async => _mockOnly();
+
+  @override
+  Future<OeuvreArtwork> lockNfc(String artworkId) async => _mockOnly();
+
+  @override
+  Future<OeuvreProfile> getProfile() async => _mockOnly();
+
+  @override
+  Future<OeuvreProfile> updateProfile({
+    String? fullName,
+    String? phone,
+    String? bankAccountNumber,
+    String? ifsc,
+    String? bankHolderName,
+  }) async => _mockOnly();
+
+  @override
+  Future<OeuvreEarnings> getEarnings() async => _mockOnly();
+
+  @override
+  Future<void> requestPayout(int amountPaise) async => _mockOnly();
 }

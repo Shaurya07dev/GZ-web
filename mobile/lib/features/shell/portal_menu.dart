@@ -364,6 +364,12 @@ final oeuvreMenu = <PortalMenuSection>[
         subtitle: 'Name, phone, and where resale royalties land',
         route: '/oeuvre/profile',
       ),
+      PortalMenuItem(
+        icon: LucideIcons.wallet,
+        label: 'Earnings',
+        subtitle: '2% artist royalties on Oeuvre resales',
+        route: '/oeuvre/earnings',
+      ),
     ],
   ),
   PortalMenuSection(

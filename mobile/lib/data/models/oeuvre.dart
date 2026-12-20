@@ -418,3 +418,103 @@ DateTime? _parseDate(Object? value) {
   if (value is String && value.isNotEmpty) return DateTime.tryParse(value);
   return null;
 }
+
+/// What the /v1/me/profile endpoint returns for an Oeuvre user. Only the
+/// fields the mobile profile page edits are typed; the server sends more
+/// but the extras are opaque to this client.
+class OeuvreProfile {
+  const OeuvreProfile({
+    required this.uid,
+    required this.email,
+    this.fullName,
+    this.phone,
+    this.bankAccountMasked,
+    this.ifsc,
+    this.bankHolderName,
+  });
+
+  final String uid;
+  final String email;
+  final String? fullName;
+  final String? phone;
+  final String? bankAccountMasked;
+  final String? ifsc;
+  final String? bankHolderName;
+
+  bool get hasBankAccount =>
+      (bankAccountMasked?.isNotEmpty ?? false) && (ifsc?.isNotEmpty ?? false);
+
+  factory OeuvreProfile.fromJson(Map<String, dynamic> json) => OeuvreProfile(
+    uid: (json['uid'] as String?) ?? '',
+    email: (json['email'] as String?) ?? '',
+    fullName: json['fullName'] as String?,
+    phone: json['phone'] as String?,
+    bankAccountMasked: json['bankAccountMasked'] as String?,
+    ifsc: json['ifsc'] as String?,
+    bankHolderName: json['bankHolderName'] as String?,
+  );
+}
+
+/// The /v2/oeuvre/earnings response.
+class OeuvreEarnings {
+  const OeuvreEarnings({
+    required this.balancePaise,
+    required this.minWithdrawalPaise,
+    required this.canWithdraw,
+    required this.bankAccountOnFile,
+    required this.withdrawals,
+  });
+
+  final int balancePaise;
+  final int minWithdrawalPaise;
+  final bool canWithdraw;
+  final bool bankAccountOnFile;
+  final List<OeuvreWithdrawal> withdrawals;
+
+  factory OeuvreEarnings.fromJson(Map<String, dynamic> json) => OeuvreEarnings(
+    balancePaise: (json['balancePaise'] as num?)?.toInt() ?? 0,
+    minWithdrawalPaise: (json['minWithdrawalPaise'] as num?)?.toInt() ?? 100000,
+    canWithdraw: json['canWithdraw'] as bool? ?? false,
+    bankAccountOnFile: json['bankAccountOnFile'] as bool? ?? false,
+    withdrawals: ((json['withdrawals'] as List?) ?? const [])
+        .map((row) =>
+            OeuvreWithdrawal.fromJson((row as Map).cast<String, dynamic>()))
+        .toList(),
+  );
+}
+
+enum OeuvreWithdrawalStatus { pending, completed, rejected, failed }
+
+OeuvreWithdrawalStatus oeuvreWithdrawalStatusFromWire(String? wire) =>
+    switch (wire) {
+      'completed' => OeuvreWithdrawalStatus.completed,
+      'rejected' => OeuvreWithdrawalStatus.rejected,
+      'failed' => OeuvreWithdrawalStatus.failed,
+      _ => OeuvreWithdrawalStatus.pending,
+    };
+
+class OeuvreWithdrawal {
+  const OeuvreWithdrawal({
+    required this.id,
+    required this.amountPaise,
+    required this.status,
+    required this.requestedAt,
+    this.processedAt,
+  });
+
+  final String id;
+  final int amountPaise;
+  final OeuvreWithdrawalStatus status;
+  final DateTime requestedAt;
+  final DateTime? processedAt;
+
+  factory OeuvreWithdrawal.fromJson(Map<String, dynamic> json) =>
+      OeuvreWithdrawal(
+        id: (json['id'] as String?) ?? '',
+        amountPaise: (json['amountPaise'] as num?)?.toInt() ?? 0,
+        status: oeuvreWithdrawalStatusFromWire(json['status'] as String?),
+        requestedAt: _parseDate(json['requestedAt']) ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+        processedAt: _parseDate(json['processedAt']),
+      );
+}

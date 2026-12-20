@@ -72,8 +72,10 @@ import '../../features/marketplace/data/passport_topics.dart';
 import '../../features/oeuvre/screens/oeuvre_add_artwork_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_artwork_detail_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_dashboard_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_earnings_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_fee_pay_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_nfc_link_screen.dart';
+import '../../features/oeuvre/screens/oeuvre_profile_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_decide_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_fee_pay_screen.dart';
 import '../../features/oeuvre/screens/oeuvre_transfer_initiate_screen.dart';
@@ -369,10 +371,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           // The 'new' route must be registered BEFORE ':artworkId' so
           // /oeuvre/new doesn't match the wildcard and land in the
-          // detail screen looking for an artwork called "new".
+          // detail screen looking for an artwork called "new". Same
+          // ordering reason for 'profile', 'earnings', 'transfers'.
           GoRoute(
             path: 'new',
             builder: (context, state) => const OeuvreAddArtworkScreen(),
+          ),
+          GoRoute(
+            path: 'profile',
+            builder: (context, state) => const OeuvreProfileScreen(),
+          ),
+          GoRoute(
+            path: 'earnings',
+            builder: (context, state) => const OeuvreEarningsScreen(),
           ),
           GoRoute(
             path: 'transfers/:transferId',

@@ -34,6 +34,14 @@ class AppConfig {
     defaultValue: 'https://www.galleryzone.in',
   );
 
+  /// The Oeuvre public site (galleryzone.art). Same split as the backend's
+  /// PUBLIC_OEUVRE_SITE_URL — used for NFC URLs written to Oeuvre tags, the
+  /// in-app "open the web app to finish" fallback, and any share links.
+  static const oeuvreSiteUrl = String.fromEnvironment(
+    'GZ_OEUVRE_SITE_URL',
+    defaultValue: 'https://galleryzone.art',
+  );
+
   /// Local demo stack: host:port of the Firebase Auth emulator as the phone sees it
   /// (Android emulator: 10.0.2.2:9099). Empty in every real build.
   static const authEmulatorHost = String.fromEnvironment('GZ_AUTH_EMULATOR');
