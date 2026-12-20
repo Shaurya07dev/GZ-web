@@ -113,6 +113,12 @@ const transferInitiateSchema = z
     artworkId: z.string().min(1),
     toEmail: z.string().trim().email().nullable().optional(),
     toPhone: z.string().trim().regex(/^\+?[0-9]{10,15}$/).nullable().optional(),
+    // Resale price in paise — min 1 (zero is a gift, which doesn't
+    // flow through this endpoint today). Max is 10 crore paise (= 10 lakh
+    // rupees) for sanity; Razorpay itself caps single orders at 15 crore
+    // paise so we're well under. A higher-value piece needs a manual
+    // process anyway (TDS + GST compliance beyond Oeuvre's scope).
+    givingPricePaise: z.number().int().min(1).max(10_000_000_00),
   })
   .strict()
   .refine((v) => !!v.toEmail || !!v.toPhone, {
@@ -596,6 +602,7 @@ export class OeuvreController {
         fromUserId: req.authUser.uid,
         toEmail: body.toEmail ?? null,
         toPhone: body.toPhone ?? null,
+        givingPricePaise: body.givingPricePaise,
       });
       void this.emails
         .oeuvreTransferInitiated({ transferId: result.transferId })

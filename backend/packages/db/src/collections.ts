@@ -249,6 +249,12 @@ export const Collections = {
    * expiry; status moves pending → accepted|rejected|expired|cancelled.
    */
   oeuvreTransfers: "oeuvre_transfers",
+  /**
+   * Oeuvre resale settlement ledger. One row per captured resale fee —
+   * the 5% split into 2% artist royalty + 3% platform, pinned at
+   * capture time so a later rate change doesn't rewrite history.
+   */
+  oeuvreSettlements: "oeuvre_settlements",
 } as const;
 
 // Subcollection path helpers — Firestore subcollections are addressed as
@@ -2314,11 +2320,27 @@ export interface OeuvreNfcDoc {
 export const oeuvreTransferStatusValues = ["pending", "accepted", "rejected", "expired", "cancelled"] as const;
 export type OeuvreTransferStatus = (typeof oeuvreTransferStatusValues)[number];
 
+/** Resale fee state — sender must pay before the recipient can accept.
+ *  `not_applicable` is only used for the very first transfer initiated
+ *  by the registrant themselves if we ever mark one as a gift / internal
+ *  move; today every transfer is priced. */
+export const oeuvreTransferFeeStatusValues = ["unpaid", "paid", "not_applicable"] as const;
+export type OeuvreTransferFeeStatus = (typeof oeuvreTransferFeeStatusValues)[number];
+
 /**
  * A pending or decided ownership transfer between two oeuvre users.
  * 30-day expiry; the recipient may not exist as an oeuvre user yet
  * (invite-by-email/phone flow), in which case toUserId stays null
  * until they sign up and we match the invite.
+ *
+ * Resale fee (added 18 Dec 2026): sender pays 5% of `givingPricePaise`
+ * when initiating, mirroring the .in COA/NFC resale model. That 5%
+ * splits as 2% artist royalty to the ORIGINAL registrant (passport's
+ * `chain[0].userId` — on .art, the Oeuvre user who first registered
+ * the piece IS the artist) and 3% platform. The transfer stays
+ * `pending` + `feeStatus: "unpaid"` until the sender captures the fee;
+ * `acceptOeuvreTransfer` refuses with a 409 while unpaid, so ownership
+ * can never move on a fee that hasn't been collected.
  */
 export interface OeuvreTransferDoc {
   artworkId: string;
@@ -2335,4 +2357,55 @@ export interface OeuvreTransferDoc {
   /** 30-day window from initiatedAt. The expiry sweep flips
    *  still-pending transfers to "expired" at this time. */
   expiresAt: FirebaseFirestore.Timestamp;
+
+  /** Price the piece is changing hands at, as the sender declared.
+   *  The 5% resale fee is computed from this. In paise so no float
+   *  drift; min 1 (0 is a gift and uses `not_applicable`). */
+  givingPricePaise: number;
+  /** 5% of givingPricePaise, rounded to the nearest paise. The
+   *  source of truth once the transfer is written — recomputing
+   *  on display would be wrong if the rate ever changes. */
+  feeAmountPaise: number;
+  /** 2% artist royalty inside that 5%, destined for the original
+   *  registrant's wallet / bank. Also stored to pin the split at
+   *  the time of the transfer, not at the time of settlement. */
+  artistRoyaltyPaise: number;
+  /** 3% platform margin inside that 5%. */
+  platformFeePaise: number;
+  feeStatus: OeuvreTransferFeeStatus;
+  /** Razorpay order id for the sender's fee capture. Null until
+   *  the sender hits /fee/intent. */
+  feeRazorpayOrderId: string | null;
+  /** Razorpay payment id once captured. Webhook-safe. */
+  feeRazorpayPaymentId: string | null;
+  feePaidAt: FirebaseFirestore.Timestamp | null;
+}
+
+// --- Oeuvre resale settlement ---------------------------------------------
+
+/**
+ * Ledger entry written when an Oeuvre resale fee is captured. One row
+ * per transfer — a .find by transferId gives you the split without
+ * recomputing from the Razorpay webhook.
+ *
+ * The 2% artistShare accumulates against the artist's user id until
+ * paid out (same deferred-payout model the .in artist earnings use).
+ * If the sender IS the artist (first transfer by the registrant) the
+ * artistUserId matches fromUserId and the 2% effectively loops back to
+ * them at payout time — not a bug, just the mechanics of a first-hand
+ * sale where the registrant is both parties to the royalty.
+ */
+export interface OeuvreSettlementDoc {
+  transferId: string;
+  artworkId: string;
+  fromUserId: string;
+  toUserId: string | null;
+  artistUserId: string;
+  givingPricePaise: number;
+  feeAmountPaise: number;
+  artistSharePaise: number;
+  platformSharePaise: number;
+  providerOrderId: string;
+  providerPaymentId: string;
+  capturedAt: FirebaseFirestore.Timestamp;
 }

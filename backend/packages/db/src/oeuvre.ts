@@ -17,7 +17,9 @@ import {
   type OeuvreArtworkReviewStatus,
   type OeuvreNfcDoc,
   type OeuvrePassportDoc,
+  type OeuvreSettlementDoc,
   type OeuvreTransferDoc,
+  type OeuvreTransferFeeStatus,
   type OeuvreTransferStatus,
   type UserDoc,
 } from "./collections.ts";
@@ -75,6 +77,14 @@ export interface OeuvreTransferView {
   decidedAt: string | null;
   reason: string | null;
   expiresAt: string;
+  /** Resale fee state. See `OeuvreTransferDoc` for the full story on
+   *  how the 5% splits (2% artist royalty, 3% platform). */
+  givingPricePaise: number;
+  feeAmountPaise: number;
+  artistRoyaltyPaise: number;
+  platformFeePaise: number;
+  feeStatus: OeuvreTransferFeeStatus;
+  feePaidAt: string | null;
 }
 
 export interface OeuvrePassportChainEntry {
@@ -156,6 +166,15 @@ function serializeTransfer(id: string, doc: OeuvreTransferDoc, artworkTitle: str
     decidedAt: tsToIso(doc.decidedAt),
     reason: doc.reason,
     expiresAt: tsToIso(doc.expiresAt) ?? new Date(0).toISOString(),
+    // Pre-fee-schema transfers (written before 18 Dec 2026) have no
+    // fee fields — serialise them as "not_applicable" rather than
+    // throwing, so the admin + owner UIs render the historical rows.
+    givingPricePaise: doc.givingPricePaise ?? 0,
+    feeAmountPaise: doc.feeAmountPaise ?? 0,
+    artistRoyaltyPaise: doc.artistRoyaltyPaise ?? 0,
+    platformFeePaise: doc.platformFeePaise ?? 0,
+    feeStatus: doc.feeStatus ?? "not_applicable",
+    feePaidAt: tsToIso(doc.feePaidAt),
   };
 }
 
@@ -617,13 +636,46 @@ export interface InitiateOeuvreTransferInput {
   fromUserId: string;
   toEmail: string | null;
   toPhone: string | null;
+  /** Price the piece is changing hands at, in paise. Minimum 1 paise
+   *  (a 0 price is a gift / internal move; today the UI doesn't offer
+   *  that path so the server treats it as a validation error). */
+  givingPricePaise: number;
 }
+
+/** Resale fee rate on an Oeuvre transfer — 5% of the giving price.
+ *  Lives in code (not config) because a change isn't a routine knob;
+ *  it needs a migration pass over pending transfers. */
+export const OEUVRE_RESALE_FEE_PERCENT = 5;
+/** Of that 5%, 2% is the artist royalty. The remaining 3% is the
+ *  platform margin. Both expressed as a percent of the giving price,
+ *  not a share of the 5%, so the arithmetic reads the same way as
+ *  the owner-facing copy. */
+export const OEUVRE_ARTIST_ROYALTY_PERCENT = 2;
+export const OEUVRE_PLATFORM_FEE_PERCENT = 3;
+
+/** Split the fee from a giving price. Round each share independently
+ *  then let the platform share absorb any rounding delta so the pieces
+ *  always add up to `feeAmountPaise` exactly. */
+export function computeOeuvreResaleSplit(givingPricePaise: number): {
+  feeAmountPaise: number;
+  artistRoyaltyPaise: number;
+  platformFeePaise: number;
+} {
+  const feeAmountPaise = Math.round((givingPricePaise * OEUVRE_RESALE_FEE_PERCENT) / 100);
+  const artistRoyaltyPaise = Math.round((givingPricePaise * OEUVRE_ARTIST_ROYALTY_PERCENT) / 100);
+  const platformFeePaise = feeAmountPaise - artistRoyaltyPaise;
+  return { feeAmountPaise, artistRoyaltyPaise, platformFeePaise };
+}
+
 export async function initiateOeuvreTransfer(
   db: Firestore,
   input: InitiateOeuvreTransferInput,
 ): Promise<{ transferId: string; toUserId: string | null }> {
   if (!input.toEmail && !input.toPhone) {
     throw new OeuvreError("Provide the recipient's email or phone");
+  }
+  if (!Number.isFinite(input.givingPricePaise) || input.givingPricePaise < 1) {
+    throw new OeuvreError("Enter the price the piece is changing hands at");
   }
   const artRef = db.collection(Collections.oeuvreArtworks).doc(input.artworkId);
   const artSnap = await artRef.get();
@@ -662,6 +714,7 @@ export async function initiateOeuvreTransfer(
     throw new OeuvreError("Can't transfer a piece to yourself");
   }
 
+  const split = computeOeuvreResaleSplit(input.givingPricePaise);
   const now = Timestamp.now();
   const expiresAt = Timestamp.fromMillis(now.toMillis() + TRANSFER_EXPIRY_DAYS * 86_400_000);
   const ref = db.collection(Collections.oeuvreTransfers).doc();
@@ -678,6 +731,14 @@ export async function initiateOeuvreTransfer(
     decidedAt: null,
     reason: null,
     expiresAt,
+    givingPricePaise: input.givingPricePaise,
+    feeAmountPaise: split.feeAmountPaise,
+    artistRoyaltyPaise: split.artistRoyaltyPaise,
+    platformFeePaise: split.platformFeePaise,
+    feeStatus: "unpaid",
+    feeRazorpayOrderId: null,
+    feeRazorpayPaymentId: null,
+    feePaidAt: null,
   };
   await ref.set(doc);
   return { transferId: ref.id, toUserId };
@@ -729,6 +790,16 @@ export async function acceptOeuvreTransfer(
     // user. Match-on-accept covers the invite flow.
     if (t.toUserId && t.toUserId !== recipientId) {
       throw new OeuvreError("This transfer isn't for you");
+    }
+    // The sender's 5% resale fee must be captured before the recipient
+    // can accept — the whole point of the gate is that ownership never
+    // moves on an unpaid transfer. "not_applicable" is reserved for
+    // pre-fee-schema historical rows (serialised as such) and gifts;
+    // for a live transfer, "unpaid" means "block".
+    if (t.feeStatus === "unpaid") {
+      throw new OeuvreError(
+        "The sender hasn't paid the 5% transfer fee yet — ask them to complete it before you accept.",
+      );
     }
     if (t.expiresAt.toMillis() < Date.now()) {
       tx.update(transferRef, {
