@@ -731,6 +731,25 @@ export class PaymentsController {
       return { received: true, matched: true };
     }
 
+    // An Oeuvre RESALE transfer fee carries gzOeuvreTransferId. markOeuvre
+    // TransferFeePaid is idempotent on transferId and writes the one-row
+    // OeuvreSettlement ledger entry inside the same transaction; a webhook
+    // racing with the browser verify will no-op the second time.
+    const oeuvreTransferId =
+      payment?.notes?.gzOeuvreTransferId ?? orderEntity?.notes?.gzOeuvreTransferId ?? null;
+    if (oeuvreTransferId) {
+      if (event.event === "payment.captured" || event.event === "order.paid") {
+        try {
+          const { markOeuvreTransferFeePaid } = await import("@galleryzone/db");
+          await markOeuvreTransferFeePaid(this.db, oeuvreTransferId, payment?.id ?? "unknown");
+          return { received: true, matched: true };
+        } catch (error) {
+          console.warn(`oeuvre transfer fee webhook failed for ${oeuvreTransferId}: ${String(error)}`);
+        }
+      }
+      return { received: true, matched: true };
+    }
+
     // An aggregator-reservation payment intent (notes.gzIntentId). The finalize
     // transaction is idempotent — a late webhook after the browser already
     // verified safely becomes a no-op.

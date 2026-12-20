@@ -112,6 +112,18 @@ export class Razorpay {
     });
   }
 
+  /** The Oeuvre resale fee — 5% of the sender-declared price, split
+   *  2% artist royalty + 3% platform. Collected from the sender before
+   *  the recipient can accept the transfer. Notes carry the transfer id
+   *  so the webhook can route to markOeuvreTransferFeePaid. */
+  createOeuvreResaleFeeOrder(input: { transferId: string; amountPaise: number; senderId: string }): Promise<RazorpayOrder> {
+    return this.post({
+      receipt: `oeuvre-resale-${input.transferId}`.slice(0, 40),
+      amountPaise: input.amountPaise,
+      notes: { gzOeuvreTransferId: input.transferId, gzSenderId: input.senderId },
+    });
+  }
+
   /**
    * POST /v1/payments/{id}/refund — refund the captured amount back to the
    * original payment source. Called when a reservation payment captures but

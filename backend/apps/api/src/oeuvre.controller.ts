@@ -39,14 +39,17 @@ import {
   listMyOeuvreTransfers,
   lockOeuvreNfc,
   markOeuvreFeePaid,
+  markOeuvreTransferFeePaid,
   oeuvreArtFormValues,
   readOeuvrePassport,
   recordOeuvreFeeOrder,
+  recordOeuvreTransferFeeOrder,
   rejectOeuvreTransfer,
   submitOeuvreArtworkForReview,
   updateOeuvreArtwork,
   type Db,
   type OeuvreArtworkDoc,
+  type OeuvreTransferDoc,
   type UserDoc,
   type UserRole,
 } from "@galleryzone/db";
@@ -611,6 +614,131 @@ export class OeuvreController {
     } catch (error) {
       rethrow(error);
     }
+  }
+
+  /** Start a Razorpay payment for the sender's 5% resale fee. Returns
+   *  the gateway order + key + amount for the browser's checkout. Idempotent:
+   *  a resumed checkout reuses the existing order id when it's still valid
+   *  (not captured and the amount still matches), otherwise a fresh order
+   *  is created and recorded against the transfer. */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @HttpCode(200)
+  @Post("v2/oeuvre/transfers/:id/fee/intent")
+  async createTransferFeeIntent(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+  ): Promise<{
+    razorpayOrderId: string;
+    razorpayKeyId: string;
+    amountPaise: number;
+    currency: "INR";
+    displayAmount: string;
+    givingPricePaise: number;
+    artistRoyaltyPaise: number;
+    platformFeePaise: number;
+  }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const snap = await this.db.collection(Collections.oeuvreTransfers).doc(id).get();
+    if (!snap.exists) {
+      throw new NotFoundException({ type: "about:blank", title: `No transfer ${id}`, status: 404, code: "not_found" });
+    }
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.fromUserId !== req.authUser.uid) {
+      throw new BadRequestException({ type: "about:blank", title: "This transfer isn't yours", status: 400, code: "not_sender" });
+    }
+    if (t.status !== "pending") {
+      throw new ConflictException({ type: "about:blank", title: `Transfer is ${t.status}`, status: 409, code: "not_pending" });
+    }
+    if (t.feeStatus === "paid") {
+      throw new ConflictException({ type: "about:blank", title: "Fee already paid", status: 409, code: "fee_already_paid" });
+    }
+    const keyId = this.razorpay.keyId;
+    if (!keyId) {
+      throw new BadRequestException({ type: "about:blank", title: "Payments are not configured", status: 503, code: "payments_unavailable" });
+    }
+
+    let razorpayOrderId = t.feeRazorpayOrderId;
+    let needsNew = !razorpayOrderId;
+    if (razorpayOrderId) {
+      try {
+        const existing = await this.razorpay.fetchOrder(razorpayOrderId);
+        // Reuse while the order is still open AND the amount still matches
+        // what we'd ask for today (defensive against anyone editing the
+        // transfer doc out from under us).
+        if (existing.status === "paid" || existing.amount !== t.feeAmountPaise) needsNew = true;
+      } catch {
+        needsNew = true;
+      }
+    }
+    if (needsNew) {
+      const gateway = await this.razorpay.createOeuvreResaleFeeOrder({
+        transferId: id,
+        amountPaise: t.feeAmountPaise,
+        senderId: req.authUser.uid,
+      });
+      razorpayOrderId = gateway.id;
+      try {
+        await recordOeuvreTransferFeeOrder(this.db, id, req.authUser.uid, razorpayOrderId);
+      } catch (error) {
+        rethrow(error);
+      }
+    }
+
+    return {
+      razorpayOrderId: razorpayOrderId!,
+      razorpayKeyId: keyId,
+      amountPaise: t.feeAmountPaise,
+      currency: "INR",
+      displayAmount: `₹${(t.feeAmountPaise / 100).toFixed(2)}`,
+      givingPricePaise: t.givingPricePaise,
+      artistRoyaltyPaise: t.artistRoyaltyPaise,
+      platformFeePaise: t.platformFeePaise,
+    };
+  }
+
+  /** Verify a transfer fee capture with Razorpay and mark it paid on
+   *  our side. Writes the one-row OeuvreSettlement ledger entry. Same
+   *  "re-read from the gateway, never trust the browser" discipline
+   *  the registration-fee verify uses. */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @HttpCode(200)
+  @Post("v2/oeuvre/transfers/:id/fee/verify")
+  async verifyTransferFee(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(verifyFeeSchema)) body: VerifyFeeBody,
+  ): Promise<{ paid: true; feePaidAt: string }> {
+    await requireOeuvreRole(this.db, req.authUser.uid);
+    const snap = await this.db.collection(Collections.oeuvreTransfers).doc(id).get();
+    if (!snap.exists) {
+      throw new NotFoundException({ type: "about:blank", title: `No transfer ${id}`, status: 404, code: "not_found" });
+    }
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.fromUserId !== req.authUser.uid) {
+      throw new BadRequestException({ type: "about:blank", title: "This transfer isn't yours", status: 400, code: "not_sender" });
+    }
+    if (t.feeStatus === "paid") {
+      return { paid: true, feePaidAt: t.feePaidAt?.toDate().toISOString() ?? new Date().toISOString() };
+    }
+    if (!t.feeRazorpayOrderId || t.feeRazorpayOrderId !== body.razorpayOrderId) {
+      throw new BadRequestException({ type: "about:blank", title: "Order id doesn't match our record", status: 400, code: "bad_order" });
+    }
+    const gateway = await this.razorpay.fetchOrder(body.razorpayOrderId);
+    if (gateway.amount !== t.feeAmountPaise) {
+      throw new BadRequestException({ type: "about:blank", title: "Amount mismatch", status: 400, code: "amount_mismatch" });
+    }
+    const payments = await this.razorpay.fetchPayments(body.razorpayOrderId);
+    const captured = payments.find((p) => p.status === "captured");
+    if (!captured) {
+      throw new BadRequestException({ type: "about:blank", title: "No captured payment for this order yet", status: 400, code: "no_capture" });
+    }
+    try {
+      await markOeuvreTransferFeePaid(this.db, id, captured.id);
+    } catch (error) {
+      rethrow(error);
+    }
+    const fresh = (await this.db.collection(Collections.oeuvreTransfers).doc(id).get()).data() as OeuvreTransferDoc;
+    return { paid: true, feePaidAt: fresh.feePaidAt?.toDate().toISOString() ?? new Date().toISOString() };
   }
 
   @Roles("customer", "artist", "aggregator", "oeuvre", "admin")

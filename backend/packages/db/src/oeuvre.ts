@@ -1102,6 +1102,93 @@ export async function markOeuvreFeePaid(
   });
 }
 
+// --- Resale transfer fee ------------------------------------------------
+
+/** Record an in-flight Razorpay order for a transfer's resale fee.
+ *  Idempotent on `transferId + razorpayOrderId`; a repeated call with the
+ *  same order id is a no-op so a browser refresh doesn't duplicate rows. */
+export async function recordOeuvreTransferFeeOrder(
+  db: Firestore,
+  transferId: string,
+  senderId: string,
+  razorpayOrderId: string,
+): Promise<void> {
+  const ref = db.collection(Collections.oeuvreTransfers).doc(transferId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new OeuvreError(`No transfer ${transferId}`);
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.fromUserId !== senderId) throw new OeuvreError("This transfer isn't yours");
+    if (t.feeStatus === "paid") return;
+    tx.update(ref, { feeRazorpayOrderId: razorpayOrderId });
+  });
+}
+
+/** Mark a transfer's resale fee paid after Razorpay confirms capture, and
+ *  write the one-row OeuvreSettlement ledger entry that pins the 2% / 3%
+ *  split at capture time. Idempotent — a second call returns without
+ *  writing again, and settlement ids are keyed by transferId so a webhook
+ *  racing with the manual verify can't produce two settlements.
+ *
+ *  Resolves the artist (= original registrant) from the passport's chain
+ *  rather than taking it on input: the chain is the source of truth for
+ *  provenance and we want the ledger to carry what the chain said at
+ *  capture time, not what a call site remembered. */
+export async function markOeuvreTransferFeePaid(
+  db: Firestore,
+  transferId: string,
+  razorpayPaymentId: string,
+): Promise<void> {
+  const transferRef = db.collection(Collections.oeuvreTransfers).doc(transferId);
+  const settlementRef = db.collection(Collections.oeuvreSettlements).doc(transferId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(transferRef);
+    if (!snap.exists) throw new OeuvreError(`No transfer ${transferId}`);
+    const t = snap.data() as OeuvreTransferDoc;
+    if (t.feeStatus === "paid") return;
+
+    const artSnap = await tx.get(
+      db.collection(Collections.oeuvreArtworks).doc(t.artworkId),
+    );
+    if (!artSnap.exists) throw new OeuvreError(`No artwork ${t.artworkId}`);
+    const art = artSnap.data() as OeuvreArtworkDoc;
+
+    const passportSnap = await tx.get(
+      db.collection(Collections.oeuvrePassports).doc(art.passportId),
+    );
+    if (!passportSnap.exists) throw new OeuvreError(`No passport ${art.passportId}`);
+    const passport = passportSnap.data() as OeuvrePassportDoc;
+    // chain[0] is the original registrant — on .art, that's "the artist"
+    // in GalleryZone's eyes (confirmed by owner 18 Dec 2026). If the
+    // chain is somehow empty, fall back to the current sender so the
+    // ledger still balances (should never happen — passport writes
+    // always append the registrant first).
+    const artistUserId = passport.chain[0]?.userId ?? t.fromUserId;
+
+    const now = Timestamp.now();
+    tx.update(transferRef, {
+      feeStatus: "paid" as OeuvreTransferFeeStatus,
+      feeRazorpayPaymentId: razorpayPaymentId,
+      feePaidAt: now,
+    });
+    const settlement: OeuvreSettlementDoc = {
+      transferId,
+      artworkId: t.artworkId,
+      fromUserId: t.fromUserId,
+      toUserId: t.toUserId,
+      artistUserId,
+      givingPricePaise: t.givingPricePaise,
+      feeAmountPaise: t.feeAmountPaise,
+      artistSharePaise: t.artistRoyaltyPaise,
+      platformSharePaise: t.platformFeePaise,
+      providerOrderId: t.feeRazorpayOrderId ?? "",
+      providerPaymentId: razorpayPaymentId,
+      capturedAt: now,
+    };
+    tx.set(settlementRef, settlement);
+  });
+}
+
 // --- Invite auto-match --------------------------------------------------
 
 /**
