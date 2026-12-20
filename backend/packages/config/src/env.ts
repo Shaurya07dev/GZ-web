@@ -23,6 +23,26 @@ export interface AppEnv {
   razorpayKeySecret: string | null;
   razorpayWebhookSecret: string | null;
   /**
+   * RazorpayX — Razorpay's business banking product, SEPARATE from the
+   * regular Razorpay payments API. It's what sends money OUT: artist
+   * payouts, Oeuvre royalty payouts. The regular Razorpay key pair above
+   * is for collecting money (the sender's 5% resale fee); these are the
+   * complementary send-money credentials.
+   *
+   * `razorpayxAccountNumber` is the virtual account the money leaves
+   * from — Razorpay assigns this when you enable RazorpayX on the
+   * dashboard. It's a 13-14 digit "2323…" or similar number, NOT your
+   * real bank account.
+   *
+   * All three optional: a missing credential turns automated payouts
+   * off, and the admin flow falls back to the old manual "I'll do the
+   * NEFT and reconcile" path. 18 Dec 2026.
+   */
+  razorpayxKeyId: string | null;
+  razorpayxKeySecret: string | null;
+  razorpayxAccountNumber: string | null;
+  razorpayxWebhookSecret: string | null;
+  /**
    * Cashfree Secure ID — Aadhaar/GSTIN verification, and nothing else. The
    * payment gateway is Razorpay (client decision, 5 Oct 2026), so the Cashfree
    * gateway credentials are gone; these are Secure ID's own key pair, issued
@@ -335,6 +355,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     razorpayKeyId: optional(source.RAZORPAY_KEY_ID),
     razorpayKeySecret: optional(source.RAZORPAY_KEY_SECRET),
     razorpayWebhookSecret: optional(source.RAZORPAY_WEBHOOK_SECRET),
+    razorpayxKeyId: optional(source.RAZORPAYX_KEY_ID),
+    razorpayxKeySecret: optional(source.RAZORPAYX_KEY_SECRET),
+    razorpayxAccountNumber: optional(source.RAZORPAYX_ACCOUNT_NUMBER),
+    razorpayxWebhookSecret: optional(source.RAZORPAYX_WEBHOOK_SECRET),
     cashfreeEnv: source.CASHFREE_ENV?.toLowerCase() === "production" ? "production" : "sandbox",
     cashfreeVerificationAppId: optional(source.CASHFREE_VERIFICATION_APP_ID),
     cashfreeVerificationSecretKey: optional(source.CASHFREE_VERIFICATION_SECRET_KEY),

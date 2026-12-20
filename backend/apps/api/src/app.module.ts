@@ -76,6 +76,7 @@ import { BlogsController } from "./blogs.controller.ts";
 import { HoldingReportsController } from "./holding-reports.controller.ts";
 import { AggregatorReservationIntentsController } from "./aggregator-reservation-intents.controller.ts";
 import { Razorpay } from "./payments/razorpay.ts";
+import { RazorpayX } from "./payments/razorpayx.ts";
 import { CashfreeVerification } from "./verification/cashfree-verification.ts";
 import { VerificationController } from "./verification/verification.controller.ts";
 import { RolesGuard } from "./auth/roles.guard.ts";
@@ -184,6 +185,7 @@ import { DbModule } from "./db.module.ts";
     WhatsAppSender,
     EwayBillService,
     Razorpay,
+    RazorpayX,
     CashfreeVerification,
     AdminSeed,
   ],
