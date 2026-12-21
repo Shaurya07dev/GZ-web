@@ -49,10 +49,10 @@ export default function SignInPage() {
     <>
       <SiteHeader />
       <main className="container-narrow">
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Welcome back</p>
+        <div className="page-intro">
+          <p className="eyebrow">Welcome back</p>
           <h1 className="wordmark">Sign in</h1>
-          <p className="muted" style={{ marginTop: 6 }}>
+          <p className="page-intro-sub">
             Your GalleryZone account works here too.
           </p>
         </div>
@@ -62,22 +62,7 @@ export default function SignInPage() {
             Continue with Google
           </button>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              margin: "var(--sp-5) 0",
-              color: "var(--muted)",
-              fontSize: "0.78rem",
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-            }}
-          >
-            <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-            or
-            <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-          </div>
+          <div className="or-rule">or</div>
 
           <form onSubmit={submit}>
             <div className="field">
@@ -113,26 +98,17 @@ export default function SignInPage() {
 
             <button
               type="submit"
-              className="btn btn-primary btn-block"
+              className="btn btn-primary btn-block btn-lg"
               disabled={pending}
-              style={{ marginTop: "var(--sp-4)" }}
             >
               {pending ? "Signing in…" : "Sign in"}
             </button>
           </form>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginTop: "var(--sp-5)",
-            fontSize: "0.9rem",
-          }}
-        >
+        <div className="auth-footer">
           <Link href="/forgot-password">Forgot password?</Link>
-          <span className="muted">
+          <span>
             New here? <Link href="/sign-up">Create an account</Link>
           </span>
         </div>

@@ -250,9 +250,11 @@ button:disabled { cursor: not-allowed; }
   color: var(--destructive);
 }
 
+/* Larger button variant — ~40px tall, matches shadcn Button `lg`. */
 .btn-lg {
-  padding: 14px 24px;
-  font-size: 1rem;
+  min-height: 40px;
+  padding: 10px 18px;
+  font-size: 0.925rem;
 }
 
 .btn-block { width: 100%; }
@@ -813,6 +815,50 @@ button:disabled { cursor: not-allowed; }
 .list-item-sub {
   margin: 2px 0 0;
   font-size: 0.82rem;
+  color: var(--muted-foreground);
+}
+
+/* "or" divider between two auth methods (Google + email).
+   Same visual as .in's auth form separator. */
+.or-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: var(--sp-5) 0;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+.or-rule::before,
+.or-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Page header section used on sign-in, sign-up, profile, earnings
+   etc. — eyebrow + display title + muted sub. */
+.page-intro {
+  margin-bottom: var(--sp-6);
+}
+.page-intro h1 {
+  margin-top: 0;
+}
+.page-intro-sub {
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
+}
+
+/* Auth footer: link to forgot-password + "no account?" split row. */
+.auth-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: var(--sp-5);
+  font-size: 0.9rem;
   color: var(--muted-foreground);
 }
 

@@ -58,10 +58,10 @@ export default function SignUpPage() {
     <>
       <SiteHeader />
       <main className="container-narrow">
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Start your archive</p>
+        <div className="page-intro">
+          <p className="eyebrow">Start your archive</p>
           <h1 className="wordmark">Create an account</h1>
-          <p className="muted" style={{ marginTop: 6 }}>
+          <p className="page-intro-sub">
             Free. One account works on both galleryzone.in and here.
           </p>
         </div>
@@ -71,22 +71,7 @@ export default function SignUpPage() {
             Continue with Google
           </button>
 
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              margin: "var(--sp-5) 0",
-              color: "var(--muted)",
-              fontSize: "0.78rem",
-              letterSpacing: "0.1em",
-              textTransform: "uppercase",
-            }}
-          >
-            <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-            or
-            <div style={{ flex: 1, height: 1, background: "var(--border)" }} />
-          </div>
+          <div className="or-rule">or</div>
 
           <form onSubmit={submit}>
             <div className="field">
@@ -139,17 +124,16 @@ export default function SignUpPage() {
 
             <button
               type="submit"
-              className="btn btn-primary btn-block"
+              className="btn btn-primary btn-block btn-lg"
               disabled={pending}
-              style={{ marginTop: "var(--sp-4)" }}
             >
               {pending ? "Creating account…" : "Create account"}
             </button>
           </form>
         </div>
 
-        <p className="muted" style={{ textAlign: "center", marginTop: "var(--sp-5)", fontSize: "0.9rem" }}>
-          Already have one? <Link href="/sign-in">Sign in</Link>
+        <p className="auth-footer" style={{ justifyContent: "center" }}>
+          Already have one?&nbsp;<Link href="/sign-in">Sign in</Link>
         </p>
       </main>
     </>
