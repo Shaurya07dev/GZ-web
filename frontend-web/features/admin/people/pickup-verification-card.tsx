@@ -24,13 +24,17 @@ import type { AdminUser } from "@/types/admin";
 //      where the pickup address changed on Shiprocket and needs
 //      re-verification).
 export function PickupVerificationCard({ user }: { user: AdminUser }) {
+  // Hooks MUST come before any early return — rules-of-hooks. The
+  // early-return for customer/admin happens below, after every hook
+  // has been called in the same order every render.
+  const mutation = useSetUserPickupVerifiedMutation();
+  const [pending, setPending] = useState(false);
+
   // Hide entirely for customers — no pickup address concept applies.
   if (user.role === "customer" || user.role === "admin") return null;
 
   const registered = user.shiprocketPickupRegisteredAt ?? null;
   const verified = user.shiprocketPickupVerifiedAt ?? null;
-  const mutation = useSetUserPickupVerifiedMutation();
-  const [pending, setPending] = useState(false);
 
   return (
     <section className="rounded-xl border border-border bg-card p-5">

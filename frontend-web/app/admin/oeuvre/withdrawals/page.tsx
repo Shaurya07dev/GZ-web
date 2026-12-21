@@ -371,13 +371,13 @@ export default function AdminOeuvreWithdrawalsPage() {
             {active.status === "processing" && isStaleProcessing(active) && (
               <p className="mt-3 flex items-start gap-1.5 text-xs text-amber-400">
                 <TriangleAlert className="mt-0.5 size-3.5" />
-                This payout has been "processing" for more than {STALE_PROCESSING_HOURS} hours. Check the Razorpay dashboard — if it's settled there, a webhook likely got dropped. You may need to mark this row completed manually (support ticket).
+                This payout has been &ldquo;processing&rdquo; for more than {STALE_PROCESSING_HOURS} hours. Check the Razorpay dashboard &mdash; if it&rsquo;s settled there, a webhook likely got dropped. You may need to mark this row completed manually (support ticket).
               </p>
             )}
             {active.amount > active.walletBalance && (
               <p className="mt-3 flex items-start gap-1.5 text-xs text-destructive">
                 <TriangleAlert className="mt-0.5 size-3.5" />
-                This request is above the artist's current royalty balance. Reject
+                This request is above the artist&rsquo;s current royalty balance. Reject
                 it or wait until the balance catches up before approving.
               </p>
             )}

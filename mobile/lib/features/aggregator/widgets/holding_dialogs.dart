@@ -5,13 +5,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/format.dart';
 import '../../../core/pricing.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../data/models/aggregator.dart';
 import '../../../data/repositories/aggregator_repository.dart';
 import '../../account/providers/account_providers.dart'
     show customerRepositoryProvider;
 import '../../auth/providers/auth_providers.dart';
-import '../../marketplace/widgets/artwork_card.dart';
 import '../../shell/payee_details.dart';
 import '../../shell/portal_widgets.dart';
 import '../providers/aggregator_providers.dart';
@@ -125,56 +123,6 @@ class _InlineError extends StatelessWidget {
       icon: LucideIcons.circleAlert,
       destructive: true,
       body: message,
-    );
-  }
-}
-
-class _PieceRow extends StatelessWidget {
-  const _PieceRow({required this.view});
-
-  final AggregatorHoldingView view;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Row(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          child: SizedBox(
-            width: 52,
-            height: 52,
-            child: ArtworkImageView(url: view.artwork.thumbnailUrl),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                view.artwork.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              Text(
-                view.artwork.artistName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall,
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        PriceTag(
-          amount: view.holding.displayPrice,
-          style: theme.textTheme.bodyMedium,
-        ),
-      ],
     );
   }
 }
@@ -329,6 +277,7 @@ class _MoneyLine extends StatelessWidget {
     required this.label,
     required this.value,
     this.hint,
+    // ignore: unused_element_parameter
     this.destructive = false,
   });
 
