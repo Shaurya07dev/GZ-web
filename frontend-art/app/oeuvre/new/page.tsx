@@ -103,10 +103,10 @@ export default function NewArtworkPage() {
       <SiteHeader />
       <main className="container-narrow">
         <Link href="/oeuvre" className="back-link">← Back to collection</Link>
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Register a new piece</p>
+        <div className="page-intro">
+          <p className="eyebrow">Register a new piece</p>
           <h1 className="wordmark">Add to your collection</h1>
-          <p className="muted" style={{ marginTop: 6 }}>
+          <p className="page-intro-sub">
             Save creates a draft. You&rsquo;ll add photos next, then submit for
             review — once approved you can link an NTAG 213 chip and the
             public passport goes live.
@@ -238,13 +238,12 @@ export default function NewArtworkPage() {
 
           <button
             type="submit"
-            className="btn btn-primary btn-block btn-lg"
+            className="btn btn-primary btn-block btn-lg mt-5"
             disabled={createMutation.isPending}
-            style={{ marginTop: "var(--sp-5)" }}
           >
             {createMutation.isPending ? "Saving…" : "Save as draft"}
           </button>
-          <p className="hint" style={{ textAlign: "center", marginTop: 12 }}>
+          <p className="hint hint-centered">
             Saved as a draft. You&rsquo;ll add photos + submit for review on the next screen.
           </p>
         </form>

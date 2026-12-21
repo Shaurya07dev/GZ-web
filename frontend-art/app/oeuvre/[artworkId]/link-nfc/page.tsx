@@ -77,12 +77,12 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
         <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="back-link">
           ← Back to piece
         </Link>
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Link an NFC tag</p>
+        <div className="page-intro">
+          <p className="eyebrow">Link an NFC tag</p>
           <h1 className="wordmark">Pair the chip</h1>
           {artwork.data && (
-            <p className="muted" style={{ marginTop: 6 }}>
-              Pairing with <strong style={{ color: "var(--fg)" }}>{artwork.data.title}</strong>
+            <p className="page-intro-sub">
+              Pairing with <strong className="accent">{artwork.data.title}</strong>
             </p>
           )}
         </div>
@@ -92,7 +92,7 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
             <p className="muted">Checking NFC support…</p>
           ) : supported === false ? (
             <>
-              <h3 style={{ marginTop: 0 }}>This browser can&rsquo;t read NFC tags</h3>
+              <h3 className="card-h2">This browser can&rsquo;t read NFC tags</h3>
               <p className="muted">
                 NFC pairing needs Android Chrome or Edge. On iPhone or
                 desktop, open this page in the GalleryZone mobile app — the
@@ -105,17 +105,7 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
             </>
           ) : (
             <>
-              <ol
-                style={{
-                  margin: 0,
-                  paddingLeft: "var(--sp-5)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "var(--sp-2)",
-                  color: "var(--fg-dim)",
-                  fontSize: "0.92rem",
-                }}
-              >
+              <ol className="nfc-steps">
                 <li>Hold your NTAG 213 chip against the back of this phone.</li>
                 <li>The browser will ask for NFC permission the first time.</li>
                 <li>Once the tag writes, the piece becomes locked to that specific chip.</li>
@@ -128,7 +118,7 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
               >
                 {link.isPending ? "Linking…" : "Start NFC scan"}
               </button>
-              {status && <p className="muted" style={{ fontSize: "0.88rem", marginTop: "var(--sp-3)" }}>{status}</p>}
+              {status && <p className="nfc-status">{status}</p>}
               {error && <p className="error">{error}</p>}
             </>
           )}

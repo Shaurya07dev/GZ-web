@@ -276,6 +276,10 @@ button:disabled { cursor: not-allowed; }
   color: var(--muted-foreground);
   margin-top: 4px;
 }
+.hint-centered {
+  text-align: center;
+  margin-top: 12px;
+}
 
 /* Matches shadcn Input — bg-transparent + border + rounded-md (~10px),
    h-9 (36px), focus ring in gold. The light tint on hover + focus comes
@@ -341,6 +345,15 @@ button:disabled { cursor: not-allowed; }
 .card-highlight {
   border-color: var(--gold);
   background: linear-gradient(180deg, var(--gold-soft), transparent 50%), var(--bg-elev-1);
+}
+.card-highlight h3 {
+  margin: 6px 0 4px;
+  color: var(--gold-bright);
+}
+.card-highlight-sub {
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  margin: 0;
 }
 .card-warning {
   border-color: rgba(201, 164, 107, 0.4);
@@ -588,6 +601,9 @@ button:disabled { cursor: not-allowed; }
       color-mix(in oklab, var(--card), var(--foreground) 4%),
       var(--card));
 }
+.tile-img > img {
+  object-fit: cover;
+}
 .tile-nfc {
   position: absolute;
   top: var(--sp-3);
@@ -675,6 +691,19 @@ button:disabled { cursor: not-allowed; }
   border-top: 1px solid var(--border);
 }
 .band-title { text-align: center; margin-bottom: var(--sp-8); }
+/* Narrow centered prose wrapper used inside a full-width .band — same
+   max-width as .in's "What a scan reveals" closing section. */
+.band-narrow {
+  max-width: 780px;
+  text-align: center;
+}
+.band-narrow h2 { margin-top: 16px; }
+.band-lead {
+  color: var(--muted-foreground);
+  font-size: 1rem;
+  margin-top: 16px;
+}
+.band-cta { margin-top: 32px; }
 .feature {
   padding: var(--sp-6);
   background: var(--card);
@@ -1319,11 +1348,86 @@ strong.accent {
   text-align: center;
 }
 
+/* --- Passport public page — byline, badge row, two-column grid,
+   passport-id code block, footer. Paired with .passport-page /
+   .passport-header / .passport-section / .passport-gallery /
+   .passport-photo / .passport-chain above. --- */
+.passport-byline {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  color: var(--muted-foreground);
+}
+.passport-byline strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.passport-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  margin-top: 10px;
+}
+.passport-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--sp-5);
+}
+@media (min-width: 720px) {
+  .passport-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.passport-chain-row--current {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold) inset;
+}
+.passport-id-code {
+  display: block;
+  padding: 8px 12px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  color: var(--muted-foreground);
+  word-break: break-all;
+}
+.passport-foot {
+  text-align: center;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  margin: var(--sp-12) 0 var(--sp-6);
+}
+.passport-foot a {
+  color: var(--gold-bright);
+  text-decoration: none;
+}
+.passport-foot a:hover {
+  text-decoration: underline;
+}
+
 /* --- Payee block with gold eyebrow on earnings/profile pages. --- */
 .payee-hint {
   color: var(--muted-foreground);
   font-size: 0.9rem;
   margin: 0 0 var(--sp-3);
+}
+
+/* --- NFC-link page steps + inline status line. --- */
+.nfc-steps {
+  margin: 0;
+  padding-left: var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  color: var(--muted-foreground);
+  font-size: 0.92rem;
+}
+.nfc-status {
+  color: var(--muted-foreground);
+  font-size: 0.88rem;
+  margin-top: var(--sp-3);
 }
 
 /* --- NFC code block wrapper (artwork detail page) --- */
@@ -1405,6 +1509,9 @@ strong.accent {
   margin-top: var(--sp-5);
   font-size: 0.9rem;
   color: var(--muted-foreground);
+}
+.auth-footer--centered {
+  justify-content: center;
 }
 
 .list-item-body {

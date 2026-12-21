@@ -66,10 +66,10 @@ export default function OeuvreDashboardPage() {
       <>
         <SiteHeader />
         <main className="container-narrow">
-          <div style={{ marginBottom: "var(--sp-5)" }}>
-            <p className="eyebrow" style={{ marginBottom: 8 }}>Almost there</p>
+          <div className="page-intro">
+            <p className="eyebrow">Almost there</p>
             <h1 className="wordmark">Enable Oeuvre</h1>
-            <p className="muted" style={{ marginTop: 6 }}>
+            <p className="page-intro-sub">
               One click adds self-custody to your account. It doesn&rsquo;t
               change anything else about your existing GalleryZone login.
             </p>
@@ -97,7 +97,7 @@ export default function OeuvreDashboardPage() {
       <main className="container-wide">
         <div className="page-head">
           <div>
-            <p className="eyebrow" style={{ marginBottom: 8 }}>
+            <p className="eyebrow">
               {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
             </p>
             <h1 className="wordmark">Your collection</h1>
@@ -157,12 +157,12 @@ export default function OeuvreDashboardPage() {
         )}
 
         {incomingPending.length > 0 && (
-          <div className="card card-highlight" style={{ marginBottom: "var(--sp-5)" }}>
+          <div className="card card-highlight mb-5">
             <p className="eyebrow">Action needed</p>
-            <h3 style={{ margin: "6px 0 4px", color: "var(--gold-bright)" }}>
+            <h3>
               {incomingPending.length} {incomingPending.length === 1 ? "piece is" : "pieces are"} waiting for you
             </h3>
-            <p className="muted" style={{ fontSize: "0.9rem" }}>
+            <p className="card-highlight-sub">
               Review each incoming transfer to accept or reject it.
             </p>
             <ul className="transfer-list">
@@ -223,7 +223,6 @@ function ArtworkCard({ artwork }: { artwork: OeuvreArtwork }) {
             alt={artwork.title}
             fill
             sizes="(max-width: 600px) 90vw, 260px"
-            style={{ objectFit: "cover" }}
             unoptimized
           />
         ) : (

@@ -132,7 +132,7 @@ export default function SignUpPage() {
           </form>
         </div>
 
-        <p className="auth-footer" style={{ justifyContent: "center" }}>
+        <p className="auth-footer auth-footer--centered">
           Already have one?&nbsp;<Link href="/sign-in">Sign in</Link>
         </p>
       </main>

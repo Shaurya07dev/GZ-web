@@ -75,19 +75,17 @@ export default function LandingPage() {
         </section>
 
         <section className="band">
-          <div className="container-wide" style={{ maxWidth: 780, textAlign: "center" }}>
+          <div className="container-wide band-narrow">
             <p className="eyebrow">What a scan reveals</p>
-            <h2 className="wordmark" style={{ marginTop: 16 }}>
-              A permanent, verifiable story
-            </h2>
-            <p className="dim" style={{ fontSize: "1rem", marginTop: 16 }}>
+            <h2 className="wordmark">A permanent, verifiable story</h2>
+            <p className="band-lead">
               Every piece you register gets a public passport. A buyer, a
               gallery, or the next generation can scan the NFC tag and see
               every hand it&rsquo;s passed through — nothing more, nothing
               less. No marketplace, no clutter, no personal data except the
               owner&rsquo;s display name.
             </p>
-            <div style={{ marginTop: 32 }}>
+            <div className="band-cta">
               {!user && !loading && (
                 <Link href="/sign-up" className="btn btn-primary btn-lg">
                   Start your archive

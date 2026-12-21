@@ -73,10 +73,10 @@ export default function OeuvreEarningsPage() {
           ← Back to collection
         </Link>
 
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Earnings</p>
+        <div className="page-intro">
+          <p className="eyebrow">Earnings</p>
           <h1 className="wordmark">Artist royalties</h1>
-          <p className="muted" style={{ marginTop: 6 }}>
+          <p className="page-intro-sub">
             You earn 2% of the sale price every time a piece you originally
             registered is resold on Oeuvre. Request a payout to your registered
             bank account — admin approval, remitted within 2 working days.
@@ -118,7 +118,7 @@ export default function OeuvreEarningsPage() {
 
             <div className="card">
               <h2 className="card-h2">Request a payout</h2>
-              <form onSubmit={submit} style={{ marginTop: "var(--sp-4)" }}>
+              <form onSubmit={submit} className="mt-4">
                 <div className="field">
                   <label className="label" htmlFor="payout-amount">
                     Amount (₹)
@@ -158,7 +158,7 @@ export default function OeuvreEarningsPage() {
                   {request.isPending ? "Requesting…" : "Request payout"}
                 </button>
                 {!data.canWithdraw && data.bankAccountOnFile && (
-                  <p className="hint" style={{ marginTop: "var(--sp-2)" }}>
+                  <p className="hint mt-2">
                     {data.balancePaise < data.minWithdrawalPaise
                       ? `You need at least ${formatInr(data.minWithdrawalPaise)} in your balance to request a payout. Earn more royalties by registering and reselling more pieces.`
                       : "Payout is unavailable right now. Please try again later."}
@@ -170,7 +170,7 @@ export default function OeuvreEarningsPage() {
             {data.withdrawals.length > 0 && (
               <div className="card">
                 <h2 className="card-h2">History</h2>
-                <div style={{ marginTop: "var(--sp-4)" }}>
+                <div className="mt-4">
                   {data.withdrawals.map((w) => (
                     <WithdrawalRow key={w.id} withdrawal={w} />
                   ))}

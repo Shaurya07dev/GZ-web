@@ -31,10 +31,10 @@ export default function ForgotPasswordPage() {
     <>
       <SiteHeader />
       <main className="container-narrow">
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Account</p>
+        <div className="page-intro">
+          <p className="eyebrow">Account</p>
           <h1 className="wordmark">Reset your password</h1>
-          <p className="muted" style={{ marginTop: 6 }}>
+          <p className="page-intro-sub">
             We&rsquo;ll send a reset link if an account exists at that email.
           </p>
         </div>
@@ -42,9 +42,9 @@ export default function ForgotPasswordPage() {
         <div className="card">
           {sent ? (
             <>
-              <h3 style={{ marginTop: 0 }}>Check your inbox</h3>
+              <h3 className="card-h2">Check your inbox</h3>
               <p className="muted">
-                A reset link is on its way to <strong style={{ color: "var(--fg)" }}>{email}</strong>.
+                A reset link is on its way to <strong className="accent">{email}</strong>.
                 It&rsquo;s valid for one hour. Not seeing it? Check your spam folder.
               </p>
               <div className="sp-24" />
@@ -70,9 +70,8 @@ export default function ForgotPasswordPage() {
               {error && <p className="error">{error}</p>}
               <button
                 type="submit"
-                className="btn btn-primary btn-block"
+                className="btn btn-primary btn-block mt-4"
                 disabled={pending}
-                style={{ marginTop: "var(--sp-4)" }}
               >
                 {pending ? "Sending…" : "Send reset link"}
               </button>
@@ -80,7 +79,7 @@ export default function ForgotPasswordPage() {
           )}
         </div>
 
-        <p style={{ textAlign: "center", marginTop: "var(--sp-5)", fontSize: "0.9rem" }}>
+        <p className="auth-footer">
           <Link href="/sign-in">Back to sign in</Link>
         </p>
       </main>

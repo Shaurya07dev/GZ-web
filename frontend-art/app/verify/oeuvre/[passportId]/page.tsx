@@ -58,33 +58,28 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
   const passportUrl = typeof window !== "undefined" ? window.location.href : "";
 
   return (
-    <article style={{ maxWidth: 920, margin: "0 auto" }}>
-      <header style={{ textAlign: "center", marginBottom: "var(--sp-8)" }}>
+    <article className="passport-page">
+      <header className="passport-header">
         <p className="eyebrow">Oeuvre passport</p>
-        <h1 className="wordmark" style={{ marginTop: 12, marginBottom: 8 }}>
-          {art?.title ?? "(artwork removed)"}
-        </h1>
+        <h1 className="wordmark">{art?.title ?? "(artwork removed)"}</h1>
         {art?.artistName && (
-          <p className="dim" style={{ fontSize: "1.05rem", margin: "0 0 6px" }}>
-            by <strong style={{ color: "var(--fg)" }}>{art.artistName}</strong>
+          <p className="passport-byline">
+            by <strong>{art.artistName}</strong>
           </p>
         )}
-        <span className="badge badge-gold" style={{ marginTop: 10 }}>
-          Current owner · {passport.currentOwnerDisplayName}
-        </span>
-        {art?.isCommission && (
-          <>
-            {" "}
-            <span className="badge badge-gold" style={{ marginTop: 10 }}>
-              Commissioned work
-            </span>
-          </>
-        )}
+        <div className="passport-badges">
+          <span className="badge badge-gold">
+            Current owner · {passport.currentOwnerDisplayName}
+          </span>
+          {art?.isCommission && (
+            <span className="badge badge-gold">Commissioned work</span>
+          )}
+        </div>
       </header>
 
       {/* Display card — the ceremonial snapshot */}
       {art && (
-        <section style={{ marginBottom: "var(--sp-10)" }}>
+        <section className="passport-section">
           <DisplayCard
             title={art.title}
             artistName={art.artistName}
@@ -103,32 +98,15 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
 
       {/* Extra photos */}
       {art && art.photoPaths.length > 1 && (
-        <section
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-            gap: "var(--sp-3)",
-            marginBottom: "var(--sp-10)",
-          }}
-        >
+        <section className="passport-section passport-gallery">
           {art.photoPaths.slice(1).map((p, i) => (
-            <div
-              key={p}
-              style={{
-                position: "relative",
-                aspectRatio: "4 / 3",
-                background: "var(--bg-elev-2)",
-                borderRadius: "var(--radius-lg)",
-                overflow: "hidden",
-                border: "1px solid var(--border)",
-              }}
-            >
+            <div key={p} className="passport-photo">
               <Image
                 src={oeuvrePhotoUrl(p)}
                 alt={`${art.title} — photo ${i + 2}`}
                 fill
                 sizes="(max-width: 700px) 90vw, 360px"
-                style={{ objectFit: "cover" }}
+                className="photo-tile-img"
                 unoptimized
               />
             </div>
@@ -136,49 +114,36 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
         </section>
       )}
 
-      <section
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))",
-          gap: "var(--sp-5)",
-        }}
-      >
+      <section className="passport-grid">
         <div className="card">
           <p className="eyebrow">Chain of ownership</p>
-          <h3 className="wordmark" style={{ margin: "6px 0 var(--sp-4)" }}>
+          <h3 className="card-h2">
             {totalOwners === 1 ? "First and only owner" : `${totalOwners} owners, newest first`}
           </h3>
-          <ol
-            style={{
-              margin: 0,
-              padding: 0,
-              listStyle: "none",
-              display: "flex",
-              flexDirection: "column",
-              gap: "var(--sp-4)",
-            }}
-          >
+          <ol className="passport-chain">
             {chainNewestFirst.map((row, i) => (
               <li
                 key={`${row.userId}-${row.sinceAt}`}
-                style={{
-                  position: "relative",
-                  paddingLeft: "var(--sp-5)",
-                  borderLeft: `2px solid ${i === 0 ? "var(--gold)" : "var(--border-strong)"}`,
-                }}
+                className={`passport-chain-row${i === 0 ? " passport-chain-row--current" : ""}`}
               >
-                <p style={{ margin: 0, fontWeight: 500 }}>
-                  {row.displayName}
-                  {i === 0 && (
-                    <span style={{ marginLeft: 8 }}>
-                      <span className="badge badge-gold" style={{ fontSize: "0.65rem" }}>Current</span>
-                    </span>
-                  )}
-                </p>
-                <p className="muted" style={{ fontSize: "0.82rem", marginTop: 4 }}>
-                  {formatDate(row.sinceAt)}
-                  {row.untilAt ? ` → ${formatDate(row.untilAt)}` : " → present"}
-                </p>
+                <span className="passport-chain-step">
+                  {String(totalOwners - i).padStart(2, "0")}
+                </span>
+                <div>
+                  <div className="passport-chain-name">
+                    {row.displayName}
+                    {i === 0 && (
+                      <>
+                        {" "}
+                        <span className="badge badge-gold badge-sm">Current</span>
+                      </>
+                    )}
+                  </div>
+                  <div className="passport-chain-date">
+                    {formatDate(row.sinceAt)}
+                    {row.untilAt ? ` → ${formatDate(row.untilAt)}` : " → present"}
+                  </div>
+                </div>
               </li>
             ))}
           </ol>
@@ -186,42 +151,20 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
 
         <div className="card">
           <p className="eyebrow">Verified by</p>
-          <h3 className="wordmark" style={{ margin: "6px 0 var(--sp-3)" }}>
-            GalleryZone Oeuvre
-          </h3>
-          <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
-            This passport is tied to an NFC tag on the artwork. Every
-            transfer was accepted by the receiving party on this
-            platform. Admins approve every piece before it reaches a
-            passport, and the chain of custody can only be appended to,
-            not rewritten.
+          <h3 className="card-h2">GalleryZone Oeuvre</h3>
+          <p className="payee-hint">
+            This passport is tied to an NFC tag on the artwork. Every transfer was
+            accepted by the receiving party on this platform. Admins approve every
+            piece before it reaches a passport, and the chain of custody can only
+            be appended to, not rewritten.
           </p>
           <div className="rule" />
-          <p className="eyebrow" style={{ marginBottom: 6 }}>Passport ID</p>
-          <code
-            style={{
-              display: "block",
-              padding: "8px 12px",
-              background: "var(--bg-elev-2)",
-              borderRadius: "var(--radius-sm)",
-              fontSize: "0.82rem",
-              color: "var(--fg-dim)",
-              wordBreak: "break-all",
-            }}
-          >
-            {passport.passportId}
-          </code>
+          <p className="eyebrow">Passport ID</p>
+          <code className="passport-id-code">{passport.passportId}</code>
         </div>
       </section>
 
-      <footer
-        style={{
-          textAlign: "center",
-          color: "var(--muted)",
-          fontSize: "0.85rem",
-          margin: "var(--sp-12) 0 var(--sp-6)",
-        }}
-      >
+      <footer className="passport-foot">
         Registered on Oeuvre, by{" "}
         <a href="https://galleryzone.in" target="_blank" rel="noreferrer">
           GalleryZone
