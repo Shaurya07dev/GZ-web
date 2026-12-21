@@ -214,6 +214,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/orders/:id/payment/session", authRole: "customer", summary: "Open a gateway checkout session (Razorpay order id + public key id) or learn payments are simulated", replaces: "n/a — new" },
   { method: "POST", path: "/v1/orders/:id/payment/verify", authRole: "customer", summary: "Re-read the order from Razorpay and mark it paid if it is paid", replaces: "n/a — new" },
   { method: "POST", path: "/v1/payments/razorpay/webhook", authRole: "public", summary: "Razorpay payment webhook (signature-verified, amount-checked, idempotent)", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/payments/razorpayx/webhook", authRole: "public", summary: "RazorpayX payout webhook: drives processing → completed / failed. Reversed payouts credit the ledger back.", replaces: "n/a — new" },
   { method: "POST", path: "/v1/profile/gstin/verify", authRole: "artist", summary: "Verify the saved GSTIN against the GST registry via Cashfree Secure ID", replaces: "n/a — new" },
   { method: "POST", path: "/v1/profile/aadhaar/digilocker", authRole: "artist", summary: "Open a DigiLocker consent URL to verify Aadhaar identity", replaces: "n/a — new" },
   { method: "POST", path: "/v1/verification/cashfree/webhook", authRole: "public", summary: "Cashfree Secure ID webhook: DigiLocker outcome (signature-verified)", replaces: "n/a — new" },

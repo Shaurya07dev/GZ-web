@@ -1750,6 +1750,47 @@ export function oeuvreWithdrawalRequestedAdmin(
   };
 }
 
+export function oeuvreWithdrawalPaid(
+  i: { amountPaise: number; utr: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Oeuvre payout sent: ${inr(i.amountPaise)}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      preheader: `UTR ${i.utr || "(not provided)"}`,
+      heading: "Your Oeuvre payout has been sent",
+      paragraphs: [
+        rich`${strong(inr(i.amountPaise))} has been transferred to the bank account on your profile. It usually appears within 1 working day.`,
+        i.utr
+          ? rich`Bank reference (UTR): ${strong(i.utr)}`
+          : "We didn't receive a UTR from Razorpay — if the money doesn't appear within 2 working days, reply to this email with a screenshot of your bank statement for the day.",
+      ],
+      cta: { label: "View my earnings", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/oeuvre/earnings` },
+    },
+  };
+}
+
+export function oeuvreWithdrawalFailed(
+  i: { amountPaise: number; reason: string },
+  c: Ctx,
+): Content {
+  return {
+    subject: `Oeuvre payout couldn't be sent: ${inr(i.amountPaise)}`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "We couldn't send your Oeuvre payout",
+      paragraphs: [
+        rich`${strong(inr(i.amountPaise))} couldn't be transferred to your bank account. Razorpay reported: ${strong(i.reason)}.`,
+        "The amount is back in your Oeuvre earnings. Check the bank account on your profile (account number + IFSC + holder name match what your bank has on file) and request the payout again.",
+      ],
+      cta: { label: "Check my profile", url: `${c.oeuvreSite ?? "https://galleryzone.art"}/profile` },
+    },
+  };
+}
+
 export function oeuvreWithdrawalDecided(
   i: { amountPaise: number; approved: boolean },
   c: Ctx,

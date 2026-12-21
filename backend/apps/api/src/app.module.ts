@@ -68,6 +68,7 @@ import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { AdminEwayBillsController } from "./admin-eway-bills.controller.ts";
 import { AdminReservationsController } from "./admin-reservations.controller.ts";
 import { PaymentsController } from "./payments/payments.controller.ts";
+import { RazorpayxWebhookController } from "./payments/razorpayx-webhook.controller.ts";
 import { ProfileController } from "./profile.controller.ts";
 import { CollectionController } from "./collection.controller.ts";
 import { AffiliateProductsController, AdminAffiliateProductsController } from "./affiliate-products.controller.ts";
@@ -152,6 +153,7 @@ import { DbModule } from "./db.module.ts";
     ImagesController,
     KycDocumentsController,
     PaymentsController,
+    RazorpayxWebhookController,
     VerificationController,
     ProfileController,
     CollectionController,

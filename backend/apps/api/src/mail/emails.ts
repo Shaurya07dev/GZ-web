@@ -901,6 +901,32 @@ export class Emails {
     );
   }
 
+  /** RazorpayX reported the payout reached the beneficiary. Includes
+   *  the UTR for the user's records. Keyed deliver() so a RazorpayX
+   *  retry of the processed webhook doesn't double-send. */
+  async oeuvreWithdrawalPaid(input: { withdrawalId: string; userId: string; amountPaise: number; utr: string }) {
+    const user = await this.user(input.userId);
+    if (!user) return;
+    await this.deliver(
+      `oeuvre-withdrawal-paid/${input.withdrawalId}`,
+      user.email,
+      T.oeuvreWithdrawalPaid({ amountPaise: input.amountPaise, utr: input.utr }, this.ctx),
+    );
+  }
+
+  /** RazorpayX reported the payout failed (reversed by the beneficiary
+   *  bank, rejected outright, or cancelled). The row has already been
+   *  reversed in the ledger by markWithdrawalFailed. */
+  async oeuvreWithdrawalFailed(input: { withdrawalId: string; userId: string; amountPaise: number; reason: string }) {
+    const user = await this.user(input.userId);
+    if (!user) return;
+    await this.deliver(
+      `oeuvre-withdrawal-failed/${input.withdrawalId}`,
+      user.email,
+      T.oeuvreWithdrawalFailed({ amountPaise: input.amountPaise, reason: input.reason }, this.ctx),
+    );
+  }
+
   // ── Support ───────────────────────────────────────────────────────────
 
   /**
