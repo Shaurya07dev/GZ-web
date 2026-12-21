@@ -94,46 +94,30 @@ export default function OeuvreEarningsPage() {
         )}
 
         {data && (
-          <>
-            <div className="card" style={{ marginBottom: "var(--sp-5)" }}>
+          <div className="stack-cards">
+            <div className="card">
               <p className="eyebrow">Available to withdraw</p>
-              <p
-                className="wordmark"
-                style={{ fontSize: "2.4rem", marginTop: 4, marginBottom: 4 }}
-              >
-                {formatInr(data.balancePaise)}
-              </p>
-              <p className="muted" style={{ fontSize: "0.85rem" }}>
+              <p className="earnings-headline">{formatInr(data.balancePaise)}</p>
+              <p className="hint">
                 Pending requests already subtracted. Minimum payout{" "}
                 {formatInr(data.minWithdrawalPaise)}.
               </p>
             </div>
 
             {!data.bankAccountOnFile && (
-              <div
-                className="card"
-                style={{
-                  borderColor: "var(--gold)",
-                  background: "var(--bg-elev-2)",
-                  marginBottom: "var(--sp-5)",
-                }}
-              >
-                <p style={{ margin: 0, fontSize: "0.95rem" }}>
+              <div className="card card-nudge">
+                <p>
                   <strong>Add your bank account first.</strong> We need an
                   account number + IFSC on your profile to send the payout to.
                 </p>
-                <Link
-                  href="/profile"
-                  className="btn btn-primary"
-                  style={{ marginTop: "var(--sp-3)" }}
-                >
+                <Link href="/profile" className="btn btn-primary">
                   Open profile
                 </Link>
               </div>
             )}
 
-            <div className="card" style={{ marginBottom: "var(--sp-5)" }}>
-              <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Request a payout</h2>
+            <div className="card">
+              <h2 className="card-h2">Request a payout</h2>
               <form onSubmit={submit} style={{ marginTop: "var(--sp-4)" }}>
                 <div className="field">
                   <label className="label" htmlFor="payout-amount">
@@ -159,11 +143,7 @@ export default function OeuvreEarningsPage() {
                 </div>
 
                 {error && <p className="error">{error}</p>}
-                {notice && (
-                  <p style={{ color: "var(--success)", fontSize: "0.9rem" }}>
-                    {notice}
-                  </p>
-                )}
+                {notice && <p className="notice">{notice}</p>}
 
                 <button
                   type="submit"
@@ -174,7 +154,6 @@ export default function OeuvreEarningsPage() {
                     amountPaise < data.minWithdrawalPaise ||
                     amountPaise > data.balancePaise
                   }
-                  style={{ marginTop: "var(--sp-3)" }}
                 >
                   {request.isPending ? "Requesting…" : "Request payout"}
                 </button>
@@ -190,7 +169,7 @@ export default function OeuvreEarningsPage() {
 
             {data.withdrawals.length > 0 && (
               <div className="card">
-                <h2 style={{ margin: 0, fontSize: "1.05rem" }}>History</h2>
+                <h2 className="card-h2">History</h2>
                 <div style={{ marginTop: "var(--sp-4)" }}>
                   {data.withdrawals.map((w) => (
                     <WithdrawalRow key={w.id} withdrawal={w} />
@@ -198,7 +177,7 @@ export default function OeuvreEarningsPage() {
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </main>
     </>
@@ -210,41 +189,18 @@ function WithdrawalRow({
 }: {
   withdrawal: OeuvreEarnings["withdrawals"][number];
 }) {
-  const color =
-    withdrawal.status === "completed"
-      ? "var(--success)"
-      : withdrawal.status === "rejected"
-      ? "var(--destructive)"
-      : "var(--gold)";
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        padding: "var(--sp-3) 0",
-        borderBottom: "1px solid var(--border)",
-      }}
-    >
+    <div className="history-row">
       <div>
-        <p style={{ margin: 0, fontSize: "0.95rem", fontWeight: 500 }}>
-          {formatInr(withdrawal.amountPaise)}
-        </p>
-        <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
+        <p className="history-amount">{formatInr(withdrawal.amountPaise)}</p>
+        <p className="history-meta">
           Requested {formatDate(withdrawal.requestedAt)}
           {withdrawal.processedAt
             ? ` · ${withdrawal.status === "completed" ? "Paid" : "Decided"} ${formatDate(withdrawal.processedAt)}`
             : ""}
         </p>
       </div>
-      <span
-        style={{
-          color,
-          fontSize: "0.85rem",
-          textTransform: "capitalize",
-          fontWeight: 500,
-        }}
-      >
+      <span className={`history-status history-status--${withdrawal.status}`}>
         {withdrawal.status}
       </span>
     </div>

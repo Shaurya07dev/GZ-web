@@ -818,6 +818,92 @@ button:disabled { cursor: not-allowed; }
   color: var(--muted-foreground);
 }
 
+/* Spacing helpers used by stacked card sections (earnings, transfer
+   flows, profile). Shadcn uses Tailwind `space-y-4` for this; .art
+   gets it as a container class. */
+.stack-cards > * + * {
+  margin-top: var(--sp-5);
+}
+.card-h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.05rem;
+  letter-spacing: -0.005em;
+}
+
+/* Earnings headline (big number in Playfair). */
+.earnings-headline {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: clamp(2rem, 5vw, 2.5rem);
+  letter-spacing: -0.015em;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+  color: var(--foreground);
+}
+
+/* Gold-bordered banner card used for "add your bank" nudge.
+   Replaces the ad-hoc `{ borderColor: var(--gold), background: var
+   (--bg-elev-2) }` inline. */
+.card-nudge {
+  background: color-mix(in oklab, var(--gold-soft) 75%, var(--card));
+  border-color: color-mix(in oklab, var(--gold) 45%, var(--border));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+.card-nudge p {
+  margin: 0;
+  font-size: 0.95rem;
+  flex: 1;
+  min-width: 220px;
+}
+
+/* Success inline message (e.g. "Payout requested"). */
+.notice {
+  color: var(--success);
+  font-size: 0.9rem;
+  margin-top: var(--sp-2);
+}
+
+/* Withdrawal history row. Hairline divider between, left-aligned
+   title + sub, right-aligned status pill tinted by state. */
+.history-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.history-row:last-child {
+  border-bottom: none;
+}
+.history-amount {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.history-meta {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+}
+.history-status {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.history-status--completed { color: var(--success); }
+.history-status--pending { color: var(--gold); }
+.history-status--rejected { color: var(--destructive); }
+.history-status--failed { color: var(--destructive); }
+
 /* "or" divider between two auth methods (Google + email).
    Same visual as .in's auth form separator. */
 .or-rule {
