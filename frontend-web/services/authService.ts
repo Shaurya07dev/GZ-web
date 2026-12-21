@@ -90,8 +90,47 @@ function friendlyAuthError(error: unknown): Error {
       return new Error(
         "Your browser blocked the sign-in window. Allow pop-ups and try again.",
       );
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return new Error("Google sign-in was cancelled.");
     case "auth/network-request-failed":
       return new Error("Network error. Check your connection and try again.");
+    case "auth/account-exists-with-different-credential":
+      // Firebase refuses to link two providers to the same email by
+      // default. A friendly message beats the stock one for the common
+      // case: the user previously signed up with email+password and is
+      // now trying Google, or vice versa.
+      return new Error(
+        "An account already exists with this email, but was created with a different sign-in method. Sign in with your password, or use the 'Forgot password?' link if you don't remember it.",
+      );
+    case "auth/operation-not-allowed":
+      // Google sign-in is disabled in the Firebase Console. Not a user
+      // error — an ops/config problem — but the user needs a sentence
+      // they can act on (email instead).
+      return new Error(
+        "Google sign-in isn't available right now. Please sign in with your email and password.",
+      );
+    case "auth/unauthorized-domain":
+      // The current host isn't in Firebase Auth's Authorized domains
+      // list. Usually means the site was deployed to a URL nobody told
+      // Firebase about.
+      return new Error(
+        "Sign-in isn't configured for this address. Please contact support@galleryzone.in.",
+      );
+    case "auth/internal-error":
+      // This is Firebase's catch-all when identitytoolkit returns a
+      // 500 or a response it couldn't parse. In practice it fires when
+      // Google sign-in is MISCONFIGURED on the project side:
+      //   1. Google provider disabled in Firebase Console
+      //   2. Web client id missing from the Google Cloud OAuth consent
+      //      screen, or
+      //   3. Redirect URI not set in the Cloud Console OAuth client
+      //      (should be https://galleryzone-prod.firebaseapp.com/__/auth/handler).
+      // The user can't fix any of those; tell them to use email
+      // sign-in and ask them to let us know so we can fix the config.
+      return new Error(
+        "Google sign-in isn't working right now. Please use email + password, and let us know at support@galleryzone.in so we can fix it.",
+      );
     default:
       return error instanceof Error ? error : new Error("Something went wrong.");
   }
