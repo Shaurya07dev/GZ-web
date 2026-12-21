@@ -976,6 +976,21 @@ button:disabled { cursor: not-allowed; }
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* Variant without the top margin — used inside .card.card-tight where
+   the card already supplies the spacing. */
+.def-list-flush {
+  margin-top: 0;
+}
+
+/* Wrapped-text description body — used for `about this piece` on the
+   artwork detail page. Pre-wrap preserves line breaks the user typed. */
+.description-body {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: 0.92rem;
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
 
 /* --- Inline action group — a row of equal-weight buttons. --- */
 .actions-row {
@@ -997,6 +1012,10 @@ button:disabled { cursor: not-allowed; }
 .mt-4 { margin-top: var(--sp-4); }
 .mt-5 { margin-top: var(--sp-5); }
 .mt-2 { margin-top: var(--sp-2); }
+.mb-2 { margin-bottom: var(--sp-2); }
+.mb-3 { margin-bottom: var(--sp-3); }
+.mb-4 { margin-bottom: var(--sp-4); }
+.mb-5 { margin-bottom: var(--sp-5); }
 
 /* --- Centered helper for page footers etc. --- */
 .text-center { text-align: center; }
@@ -1040,9 +1059,176 @@ strong.accent {
   background: color-mix(in oklab, var(--destructive-soft) 60%, var(--card));
 }
 .status-banner--rejected h3 { color: var(--destructive); }
+.status-banner--rejected .eyebrow { color: var(--destructive); }
+.status-banner .reject-reason {
+  margin: 8px 0 var(--sp-3);
+  font-size: 0.92rem;
+  color: var(--foreground);
+}
 .status-banner--draft {
   border-color: var(--border);
   background: var(--card);
+}
+
+/* --- Artwork detail layout (2-col grid on desktop, stacked on mobile) --- */
+.artwork-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(280px, 1fr);
+  gap: var(--sp-6);
+  align-items: flex-start;
+  margin-top: var(--sp-5);
+}
+@media (max-width: 860px) {
+  .artwork-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.artwork-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* Head on the artwork detail page: eyebrow / title / byline and then
+   an action slot on the right. */
+.artwork-head {
+  align-items: flex-start;
+}
+.passport-id-line {
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.page-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Small-badge modifier for tighter chips inside dense lines. */
+.badge-sm {
+  font-size: 0.65rem;
+  padding: 2px 8px;
+}
+
+/* --- Photo grid (artwork detail, add page thumbnails) --- */
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--sp-2);
+}
+.photo-tile {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  background: var(--secondary);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.photo-tile-img {
+  object-fit: cover;
+}
+.photo-tile-cover-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  background: color-mix(in oklab, var(--background) 65%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--gold-bright);
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  font-weight: 500;
+}
+.photo-empty-state {
+  aspect-ratio: 4 / 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: var(--sp-3);
+  text-align: center;
+}
+.photo-empty-state h3 { margin: 0; }
+.photo-empty-state p { margin: 0; color: var(--muted-foreground); }
+
+/* The file input is visually hidden but keyboard-reachable via its
+   label/button — preferred over inline style={{ display: "none" }}. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Align a button to the start of its container (used under the photo
+   grid for "Add another photo"). */
+.self-start { align-self: flex-start; }
+
+/* Flex column with gap — replaces the ad-hoc .flex-col gap-4 variant. */
+.stack-4 {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+/* --- Numbered steps strip (DraftBanner's Fee + Info rows). --- */
+.steps-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0 0 var(--sp-3);
+}
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--secondary);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+}
+.step-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.step-marker--done {
+  border: none;
+  background: var(--success);
+  color: var(--primary-foreground);
+}
+.step-body {
+  flex: 1;
+  min-width: 0;
+}
+.step-title {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+.step-sub {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
 }
 
 /* --- Code chip (tag UID, passport id etc.). --- */

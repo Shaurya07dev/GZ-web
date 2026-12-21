@@ -75,41 +75,28 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
       <main className="container-wide">
         <Link href="/oeuvre" className="back-link">← Back to collection</Link>
 
-        <header className="page-head">
+        <header className="page-head artwork-head">
           <div>
-            <p className="eyebrow" style={{ marginBottom: 8 }}>
+            <p className="eyebrow">
               {capitalize(artwork.artForm.replace("_", " "))}
               {artwork.medium && ` · ${artwork.medium}`}
               {artwork.yearCreated ? ` · ${artwork.yearCreated}` : ""}
             </p>
             <h1 className="wordmark">{artwork.title}</h1>
             {artwork.artistName && (
-              <p style={{ marginTop: 6 }}>
+              <p className="mt-2">
                 <span className="muted">by</span>{" "}
-                <strong style={{ color: "var(--fg)" }}>{artwork.artistName}</strong>
+                <strong className="accent">{artwork.artistName}</strong>
               </p>
             )}
-            <p className="muted" style={{ marginTop: 6, fontSize: "0.85rem" }}>
-              Passport{" "}
-              <code
-                style={{
-                  background: "var(--bg-elev-2)",
-                  padding: "2px 8px",
-                  borderRadius: 6,
-                  fontSize: "0.82rem",
-                  color: "var(--fg-dim)",
-                }}
-              >
-                {artwork.passportId.slice(0, 12)}…
-              </code>
+            <p className="muted mt-2 passport-id-line">
+              Passport <code className="code-chip">{artwork.passportId.slice(0, 12)}…</code>
               {artwork.isCommission && (
-                <span className="badge badge-gold" style={{ marginLeft: 10, fontSize: "0.65rem" }}>
-                  Commissioned
-                </span>
+                <span className="badge badge-gold badge-sm">Commissioned</span>
               )}
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div className="page-head-actions">
             {isApproved && (
               <a
                 className="btn"
@@ -125,17 +112,9 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
 
         <ReviewStatusBanner artwork={artwork} />
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1.4fr) minmax(280px, 1fr)",
-            gap: "var(--sp-6)",
-            alignItems: "flex-start",
-            marginTop: "var(--sp-5)",
-          }}
-        >
+        <div className="artwork-grid">
           <PhotoSection artwork={artwork} />
-          <aside className="flex-col gap-4">
+          <aside className="artwork-aside">
             <MetadataCard artwork={artwork} />
             <NfcCard artwork={artwork} />
             {isApproved && <TransferCard artwork={artwork} />}
@@ -168,13 +147,6 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
           </aside>
         </div>
       </main>
-      <style jsx>{`
-        @media (max-width: 860px) {
-          main > div[style*="grid-template-columns"] {
-            grid-template-columns: 1fr !important;
-          }
-        }
-      `}</style>
     </>
   );
 }
@@ -192,12 +164,10 @@ function ReviewStatusBanner({ artwork }: { artwork: OeuvreArtwork }) {
 
   if (status === "approved") {
     return (
-      <div className="card card-highlight" style={{ marginTop: "var(--sp-4)" }}>
+      <div className="card status-banner status-banner--approved">
         <p className="eyebrow">Approved</p>
-        <h3 style={{ margin: "6px 0 4px", color: "var(--gold-bright)" }}>
-          Your piece is live on Oeuvre
-        </h3>
-        <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
+        <h3>Your piece is live on Oeuvre</h3>
+        <p>
           The public passport is viewable. You can now link an NTAG 213 chip so
           a tap on the artwork opens its passport.
         </p>
@@ -207,10 +177,10 @@ function ReviewStatusBanner({ artwork }: { artwork: OeuvreArtwork }) {
 
   if (status === "submitted") {
     return (
-      <div className="card card-warning" style={{ marginTop: "var(--sp-4)" }}>
+      <div className="card status-banner status-banner--review">
         <p className="eyebrow">In review</p>
-        <h3 style={{ margin: "6px 0 4px" }}>Waiting for admin approval</h3>
-        <p className="muted" style={{ fontSize: "0.9rem", margin: 0 }}>
+        <h3>Waiting for admin approval</h3>
+        <p>
           We&rsquo;ll email you the moment the piece is approved — usually
           within a business day. Metadata is locked while under review.
         </p>
@@ -220,27 +190,18 @@ function ReviewStatusBanner({ artwork }: { artwork: OeuvreArtwork }) {
 
   if (status === "rejected") {
     return (
-      <div
-        className="card"
-        style={{
-          marginTop: "var(--sp-4)",
-          borderColor: "var(--destructive)",
-          background: "var(--destructive-soft)",
-        }}
-      >
-        <p className="eyebrow" style={{ color: "var(--destructive)" }}>Changes needed</p>
-        <h3 style={{ margin: "6px 0 4px" }}>Admin asked for a change</h3>
+      <div className="card status-banner status-banner--rejected">
+        <p className="eyebrow">Changes needed</p>
+        <h3>Admin asked for a change</h3>
         {artwork.rejectReason && (
-          <p style={{ margin: "8px 0 var(--sp-3)", fontSize: "0.92rem" }}>
+          <p className="reject-reason">
             <span className="muted">Reason: </span>
-            <strong style={{ color: "var(--fg)" }}>{artwork.rejectReason}</strong>
+            <strong className="accent">{artwork.rejectReason}</strong>
           </p>
         )}
-        <p className="muted" style={{ fontSize: "0.88rem", margin: "0 0 var(--sp-3)" }}>
-          Edit the details or photos below, then resubmit.
-        </p>
+        <p>Edit the details or photos below, then resubmit.</p>
         <button
-          className="btn btn-primary"
+          className="btn btn-primary mt-3"
           onClick={() => submit.mutate()}
           disabled={submit.isPending}
         >
@@ -315,17 +276,15 @@ function DraftBanner({
   }
 
   return (
-    <div className="card card-warning" style={{ marginTop: "var(--sp-4)" }}>
+    <div className="card status-banner status-banner--review">
       <p className="eyebrow">Draft</p>
-      <h3 style={{ margin: "6px 0 4px" }}>
-        {feePaid ? "Ready when you are" : "Two small steps before review"}
-      </h3>
-      <p className="muted" style={{ fontSize: "0.9rem", margin: "0 0 var(--sp-3)" }}>
+      <h3>{feePaid ? "Ready when you are" : "Two small steps before review"}</h3>
+      <p className="mb-3">
         Pay the one-time registration fee, then submit for review. Approval
         unlocks NFC link + public passport.
       </p>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", margin: "0 0 var(--sp-3)" }}>
+      <div className="steps-strip">
         <FeeStep paid={feePaid} />
         <InfoStep ok={infoComplete} missing={missing} />
       </div>
@@ -364,39 +323,13 @@ function DraftBanner({
 
 function FeeStep({ paid }: { paid: boolean }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--sp-3)",
-        padding: "var(--sp-2) var(--sp-3)",
-        background: "var(--bg-elev-2)",
-        borderRadius: "var(--radius-md)",
-        border: "1px solid var(--border)",
-      }}
-    >
-      <span
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 22,
-          height: 22,
-          borderRadius: "50%",
-          border: paid ? "none" : "1px solid var(--muted-soft)",
-          background: paid ? "var(--success)" : "transparent",
-          color: paid ? "#0a0807" : "var(--muted)",
-          fontSize: "0.75rem",
-          fontWeight: 700,
-        }}
-      >
+    <div className="step-row">
+      <span className={`step-marker ${paid ? "step-marker--done" : ""}`}>
         {paid ? "✓" : "1"}
       </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: 500 }}>
-          Registration fee {paid ? "paid" : "pending"}
-        </p>
-        <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
+      <div className="step-body">
+        <p className="step-title">Registration fee {paid ? "paid" : "pending"}</p>
+        <p className="step-sub">
           ₹100 + 18% GST in India · $5 for RoW · one-time, per piece
         </p>
       </div>
@@ -406,39 +339,13 @@ function FeeStep({ paid }: { paid: boolean }) {
 
 function InfoStep({ ok, missing }: { ok: boolean; missing: string[] }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--sp-3)",
-        padding: "var(--sp-2) var(--sp-3)",
-        background: "var(--bg-elev-2)",
-        borderRadius: "var(--radius-md)",
-        border: "1px solid var(--border)",
-      }}
-    >
-      <span
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: 22,
-          height: 22,
-          borderRadius: "50%",
-          border: ok ? "none" : "1px solid var(--muted-soft)",
-          background: ok ? "var(--success)" : "transparent",
-          color: ok ? "#0a0807" : "var(--muted)",
-          fontSize: "0.75rem",
-          fontWeight: 700,
-        }}
-      >
+    <div className="step-row">
+      <span className={`step-marker ${ok ? "step-marker--done" : ""}`}>
         {ok ? "✓" : "2"}
       </span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <p style={{ margin: 0, fontSize: "0.9rem", fontWeight: 500 }}>
-          Details {ok ? "ready" : "missing"}
-        </p>
-        <p className="muted" style={{ margin: 0, fontSize: "0.78rem" }}>
+      <div className="step-body">
+        <p className="step-title">Details {ok ? "ready" : "missing"}</p>
+        <p className="step-sub">
           {ok ? "Title, artist, and at least one photo." : `Still needed: ${missing.join(", ")}.`}
         </p>
       </div>
@@ -486,13 +393,10 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
   }
 
   return (
-    <section className="flex-col gap-4">
+    <section className="stack-4">
       {artwork.photoPaths.length === 0 ? (
-        <div
-          className="empty"
-          style={{ aspectRatio: "4 / 3", display: "flex", flexDirection: "column", justifyContent: "center" }}
-        >
-          <h3 className="wordmark" style={{ margin: 0 }}>Add photos</h3>
+        <div className="empty photo-empty-state">
+          <h3 className="wordmark">Add photos</h3>
           <p>Up to eight. The first one becomes the cover on your passport.</p>
           <button
             className="btn btn-primary"
@@ -504,59 +408,25 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
         </div>
       ) : (
         <>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
-              gap: "var(--sp-2)",
-            }}
-          >
+          <div className="photo-grid">
             {artwork.photoPaths.map((p, i) => (
-              <div
-                key={p}
-                style={{
-                  position: "relative",
-                  aspectRatio: "1 / 1",
-                  background: "var(--bg-elev-2)",
-                  borderRadius: "var(--radius-md)",
-                  overflow: "hidden",
-                  border: "1px solid var(--border)",
-                }}
-              >
+              <div key={p} className="photo-tile">
                 <Image
                   src={oeuvrePhotoUrl(p)}
                   alt={`${artwork.title} — photo ${i + 1}`}
                   fill
                   sizes="180px"
-                  style={{ objectFit: "cover" }}
+                  className="photo-tile-img"
                   unoptimized
                 />
-                {i === 0 && (
-                  <span
-                    style={{
-                      position: "absolute",
-                      top: 8,
-                      left: 8,
-                      padding: "2px 8px",
-                      background: "rgba(0,0,0,0.65)",
-                      color: "var(--gold-bright)",
-                      fontSize: "0.68rem",
-                      letterSpacing: "0.12em",
-                      textTransform: "uppercase",
-                      borderRadius: 4,
-                    }}
-                  >
-                    Cover
-                  </span>
-                )}
+                {i === 0 && <span className="photo-tile-cover-badge">Cover</span>}
               </div>
             ))}
           </div>
           <button
-            className="btn"
+            className="btn self-start"
             disabled={uploading || artwork.photoPaths.length >= 8}
             onClick={() => inputRef.current?.click()}
-            style={{ alignSelf: "flex-start" }}
           >
             {uploading
               ? "Uploading…"
@@ -571,7 +441,7 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
-        style={{ display: "none" }}
+        className="visually-hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void handleFile(f);
@@ -588,8 +458,8 @@ function PhotoSection({ artwork }: { artwork: OeuvreArtwork }) {
 function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
   return (
     <div className="card card-tight">
-      <h3 style={{ marginTop: 0 }}>Details</h3>
-      <dl style={{ margin: 0, display: "grid", gap: "var(--sp-3)" }}>
+      <h3 className="card-h2">Details</h3>
+      <dl className="def-list def-list-flush">
         <Row label="Art form" value={capitalize(artwork.artForm.replace("_", " "))} />
         {artwork.medium && <Row label="Medium" value={artwork.medium} />}
         {artwork.dimensions && <Row label="Dimensions" value={artwork.dimensions} />}
@@ -601,14 +471,12 @@ function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
       {artwork.description && (
         <>
           <div className="rule" />
-          <p className="eyebrow" style={{ marginBottom: 8 }}>About this piece</p>
-          <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: "0.92rem", color: "var(--fg-dim)" }}>
-            {artwork.description}
-          </p>
+          <p className="eyebrow mb-2">About this piece</p>
+          <p className="description-body">{artwork.description}</p>
         </>
       )}
       {artwork.hasNfc && (
-        <p className="hint" style={{ marginTop: "var(--sp-4)" }}>
+        <p className="hint mt-4">
           Metadata is locked — the NFC tag is linked. Contact support to unlink
           if details need to change.
         </p>
@@ -619,9 +487,9 @@ function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-      <dt className="muted text-sm">{label}</dt>
-      <dd style={{ margin: 0, fontSize: "0.88rem", textAlign: "right" }}>{value}</dd>
+    <div className="def-list-row">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }
@@ -632,24 +500,23 @@ function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
   const isApproved = artwork.reviewStatus === "approved";
   return (
     <div className="card card-tight">
-      <h3 style={{ marginTop: 0 }}>NFC tag</h3>
+      <h3 className="card-h2">NFC tag</h3>
       {artwork.hasNfc ? (
         <>
           <span className="badge badge-success">Linked</span>
-          <p className="muted" style={{ fontSize: "0.9rem", marginTop: "var(--sp-3)" }}>
+          <p className="payee-hint mt-3">
             Scanning the tag resolves to this piece&rsquo;s public passport.
           </p>
         </>
       ) : isApproved ? (
         <>
-          <p className="muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
+          <p className="payee-hint">
             Pair an NTAG 213 chip so a scan resolves to this piece&rsquo;s
             passport. Android Chrome needed for the one-tap write.
           </p>
-          <div className="sp-16" />
           <Link
             href={`/oeuvre/${encodeURIComponent(artwork.id)}/link-nfc`}
-            className="btn btn-block"
+            className="btn btn-block mt-4"
           >
             Link a tag
           </Link>
@@ -657,7 +524,7 @@ function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
       ) : (
         <>
           <span className="badge badge-muted">Locked</span>
-          <p className="muted" style={{ marginTop: "var(--sp-3)", fontSize: "0.9rem" }}>
+          <p className="payee-hint mt-3">
             NFC pairing unlocks after this piece is approved. Finish the
             details + photos above and submit for review.
           </p>
@@ -672,15 +539,14 @@ function NfcCard({ artwork }: { artwork: OeuvreArtwork }) {
 function TransferCard({ artwork }: { artwork: OeuvreArtwork }) {
   return (
     <div className="card card-tight">
-      <h3 style={{ marginTop: 0 }}>Transfer ownership</h3>
-      <p className="muted" style={{ marginTop: 0, fontSize: "0.9rem" }}>
+      <h3 className="card-h2">Transfer ownership</h3>
+      <p className="payee-hint">
         Sell, lend, or gift the piece. The new owner accepts in their Oeuvre
         account; the chain updates on the public passport.
       </p>
-      <div className="sp-16" />
       <Link
         href={`/oeuvre/${encodeURIComponent(artwork.id)}/transfer`}
-        className="btn btn-block"
+        className="btn btn-block mt-4"
       >
         Initiate transfer
       </Link>
