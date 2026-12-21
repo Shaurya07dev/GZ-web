@@ -77,7 +77,7 @@ export interface AdminUser {
   review?: ReviewStamp | null;
 }
 
-export type WithdrawalStatus = "pending" | "completed" | "rejected" | "failed";
+export type WithdrawalStatus = "pending" | "processing" | "completed" | "rejected" | "failed";
 
 export interface WithdrawalRequest {
   id: string;
@@ -101,6 +101,16 @@ export interface WithdrawalRequest {
   processedAt: string | null;
   /** The admin who approved or rejected it. Null while pending and on requests decided before this was recorded. */
   processedByName?: string | null;
+  /** RazorpayX payout id (automated path only). Surfaces in the admin
+   *  detail dialog so a human can match against the Razorpay dashboard. */
+  providerPayoutId?: string | null;
+  /** Bank reference number from a processed automated payout. */
+  providerUtr?: string | null;
+  /** Why RazorpayX refused (bank bounce, invalid IFSC, etc.) — shown
+   *  on a failed row so the admin knows what to fix before retrying. */
+  providerFailureReason?: string | null;
+  /** Timestamp of the last RazorpayX API response we persisted. */
+  providerStatusUpdatedAt?: string | null;
 }
 
 export type SettlementStatus = "pending" | "processed" | "failed";

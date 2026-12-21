@@ -370,6 +370,36 @@ export async function markWithdrawalFailed(
 }
 
 /**
+ * Admin-side: move a failed withdrawal back to pending so Approve can
+ * re-run (and re-trigger the automated payout). Clears the previous
+ * payout id — otherwise the next attachPayoutId would overwrite it
+ * mid-flight and the webhook for the old payout would land on the
+ * wrong row. Leaves the ledger alone: markWithdrawalFailed already
+ * posted the compensating entries, so the balance is intact.
+ */
+export async function retryFailedWithdrawal(
+  db: Firestore,
+  withdrawalId: string,
+  adminId?: string,
+): Promise<void> {
+  const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
+    const doc = snap.data() as WithdrawalRequestDoc;
+    withdrawalStateMachine.assertTransition(doc.status, "pending");
+    tx.update(ref, {
+      status: "pending",
+      processedAt: null,
+      processedBy: adminId ?? null,
+      providerPayoutId: null,
+      providerUtr: null,
+      providerStatusUpdatedAt: null,
+    });
+  });
+}
+
+/**
  * Look up a withdrawal row by its RazorpayX payout id. Used by the
  * webhook to find which request a status update belongs to (the body
  * only carries the payout id, not our withdrawal id; the reference_id

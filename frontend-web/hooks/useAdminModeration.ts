@@ -221,6 +221,20 @@ export function useRejectWithdrawalMutation() {
   });
 }
 
+/** Move a failed automated payout back to pending so Approve can re-run.
+ *  The ledger is already intact (markWithdrawalFailed reversed the
+ *  discharge), so the retry starts from the real balance. */
+export function useRetryWithdrawalMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (withdrawalId: string) => adminService.retryWithdrawal(withdrawalId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-withdrawals"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-kpis"] });
+    },
+  });
+}
+
 // --- Account deactivation ---------------------------------------------------
 
 export function useAdminDeactivationRequests() {

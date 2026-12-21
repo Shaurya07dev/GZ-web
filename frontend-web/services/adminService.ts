@@ -250,12 +250,20 @@ export const adminService = {
 
   listWithdrawals: (): Promise<WithdrawalRequest[]> => adminApi.listWithdrawals(),
 
-  approveWithdrawal: (id: string): Promise<{ id: string; status: "completed" }> => adminApi.approveWithdrawal(id),
+  // Approve returns "completed" on the manual path, "processing" when
+  // RazorpayX automation kicks in (Oeuvre payouts). The caller's
+  // optimistic state uses whatever's in the response; the admin list
+  // query is also invalidated so the true status comes from the server.
+  approveWithdrawal: (id: string): Promise<{ id: string; status: "completed" | "processing" }> =>
+    adminApi.approveWithdrawal(id),
 
   rejectWithdrawal: (id: string, reason: string): Promise<{ id: string; status: "rejected"; reason: string }> => {
     if (!reason.trim()) return Promise.reject(new Error("A rejection reason is required"));
     return adminApi.rejectWithdrawal(id, reason);
   },
+
+  retryWithdrawal: (id: string): Promise<{ id: string; status: "pending" }> =>
+    adminApi.retryWithdrawal(id),
 
   listExternalSaleFees: async (): Promise<ExternalSalePenalty[]> => {
     const rows = await http.get<PenaltyDto[] | { fees: PenaltyDto[] }>("/v1/admin/external-fees");

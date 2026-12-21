@@ -15,6 +15,7 @@ import {
   markWithdrawalFailed,
   markWithdrawalProcessing,
   rejectWithdrawal,
+  retryFailedWithdrawal,
   withdrawalAccountType,
   FirestoreRateConfigStore,
   WithdrawalError,
@@ -279,6 +280,24 @@ export class AdminWithdrawalsController {
       }
     }
     return { status: "rejected" };
+  }
+
+  /**
+   * Move a failed automated payout back to pending so Approve can
+   * re-trigger RazorpayX against the (presumably-fixed) fund account.
+   * Does NOT touch the ledger — markWithdrawalFailed already reversed
+   * the discharge, so the balance is intact and the retry draws from
+   * the real available amount.
+   */
+  @Roles("admin")
+  @Post(":id/retry")
+  async retry(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
+    try {
+      await retryFailedWithdrawal(this.db, id, req.authUser.uid);
+    } catch (error) {
+      rethrow(error);
+    }
+    return { status: "pending" };
   }
 
   private async withdrawalOf(id: string): Promise<WithdrawalRequestDoc | null> {

@@ -92,6 +92,18 @@ interface AdminWithdrawalDto {
   requestedAt: string;
   processedAt: string | null;
   processedByName?: string | null;
+  /** RazorpayX payout id. Surfaces on automated-payout rows so the
+   *  admin can cross-reference with the Razorpay dashboard. */
+  providerPayoutId?: string | null;
+  /** Bank reference number from a processed payout. Shown in the
+   *  dialog + the completed row. */
+  providerUtr?: string | null;
+  /** RazorpayX failure reason on a failed payout. Shown inline so the
+   *  admin knows why without opening the Razorpay dashboard. */
+  providerFailureReason?: string | null;
+  /** Timestamp of the last RazorpayX API response we persisted. Used
+   *  to flag "stuck in processing" rows. */
+  providerStatusUpdatedAt?: string | null;
 }
 
 interface AdminKpiDto {
@@ -177,6 +189,10 @@ function toWithdrawal(w: AdminWithdrawalDto): WithdrawalRequest {
     requestedAt: w.requestedAt,
     processedAt: w.processedAt,
     processedByName: w.processedByName ?? null,
+    providerPayoutId: w.providerPayoutId ?? null,
+    providerUtr: w.providerUtr ?? null,
+    providerFailureReason: w.providerFailureReason ?? null,
+    providerStatusUpdatedAt: w.providerStatusUpdatedAt ?? null,
   };
 }
 
@@ -370,14 +386,27 @@ export const adminApi = {
     return withdrawals.map(toWithdrawal);
   },
 
-  async approveWithdrawal(id: string): Promise<{ id: string; status: "completed" }> {
-    await http.post(`/v1/admin/withdrawals/${encodeURIComponent(id)}/approve`);
-    return { id, status: "completed" };
+  async approveWithdrawal(id: string): Promise<{ id: string; status: "completed" | "processing" }> {
+    // Server returns `{ status }` on automated payouts (RazorpayX
+    // response status — queued/processing — so we reflect that back
+    // optimistically). Manual-mode responses have no body; the list
+    // reload invalidation surfaces the real status either way.
+    const res = await http
+      .post<{ status?: string } | undefined>(`/v1/admin/withdrawals/${encodeURIComponent(id)}/approve`)
+      .catch(() => undefined);
+    const raw = (res as { status?: string } | undefined)?.status;
+    const next = raw === "processed" ? "completed" : raw === "queued" || raw === "processing" || raw === "pending" ? "processing" : "completed";
+    return { id, status: next };
   },
 
   async rejectWithdrawal(id: string, reason: string): Promise<{ id: string; status: "rejected"; reason: string }> {
     await http.post(`/v1/admin/withdrawals/${encodeURIComponent(id)}/reject`, { reason });
     return { id, status: "rejected", reason };
+  },
+
+  async retryWithdrawal(id: string): Promise<{ id: string; status: "pending" }> {
+    await http.post(`/v1/admin/withdrawals/${encodeURIComponent(id)}/retry`);
+    return { id, status: "pending" };
   },
 
   async listOrders(): Promise<Order[]> {

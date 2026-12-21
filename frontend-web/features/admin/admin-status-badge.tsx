@@ -115,6 +115,10 @@ const STATUS_CONFIG: Record<
   rejected: { label: "Rejected", tone: "negative", icon: CircleX },
   failed: { label: "Failed", tone: "negative", icon: CircleX },
   processed: { label: "Processed", tone: "positive", icon: CircleCheckBig },
+  // "processing" is an in-flight automated-payout state (the ledger
+  // has discharged, RazorpayX hasn't yet confirmed the transfer).
+  // Reuses the sky "info" tone rather than inventing a new one.
+  processing: { label: "Processing", tone: "info", icon: Truck },
 
   // --- GST ---
   not_submitted: { label: "Not Submitted", tone: "neutral", icon: FileEdit },

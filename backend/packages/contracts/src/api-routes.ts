@@ -133,6 +133,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/admin/broadcasts", authRole: "admin", summary: "Send a message to every artist, every aggregator or both: lands in their Messages inbox and bell", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/withdrawals/:id/approve", authRole: "admin", summary: "Approve a payout", replaces: "adminService.approveWithdrawal" },
   { method: "POST", path: "/v1/admin/withdrawals/:id/reject", authRole: "admin", summary: "Reject a payout, reason required", replaces: "adminService.rejectWithdrawal" },
+  { method: "POST", path: "/v1/admin/withdrawals/:id/retry", authRole: "admin", summary: "Move a failed automated payout back to pending so Approve can re-run", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/settlements", authRole: "admin", summary: "Settlement ledger view", replaces: "adminService.listSettlements" },
   { method: "POST", path: "/v1/admin/settlements/:id/retry", authRole: "admin", summary: "Retry a failed settlement", replaces: "adminService.retrySettlement" },
   { method: "POST", path: "/v1/admin/settlements/:id/mark-paid", authRole: "admin", summary: "Mark a settlement paid out of band (artist royalty on a resale, or an ops fix)", replaces: "adminService.markSettlementPaid" },

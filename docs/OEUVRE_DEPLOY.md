@@ -49,10 +49,40 @@ appears.
 ### Razorpay webhook — verify the endpoint URL
 
 Razorpay dashboard → Webhooks → `payment.captured`, `order.paid`
-events must POST to `https://<railway-api>/v1/payments/webhook`.
+events must POST to `https://<railway-api>/v1/payments/razorpay/webhook`.
 
 The webhook already routes `gzOeuvreArtworkId` (registration fee)
 and `gzOeuvreTransferId` (resale fee) — no new webhook to add.
+
+### RazorpayX (automated payouts) — optional but recommended
+
+RazorpayX is a SEPARATE Razorpay product that sends money out.
+With it configured, admin-approving an Oeuvre payout triggers an
+actual bank transfer automatically; without it, admin approve
+discharges the ledger and the admin does the transfer by hand
+from the Razorpay dashboard.
+
+1. Enable RazorpayX on your Razorpay account (one-time, from the
+   Razorpay dashboard → Pay Outs section).
+2. Set these Railway env vars:
+
+   | Var | Value |
+   | --- | --- |
+   | `RAZORPAYX_KEY_ID` | API key id from RazorpayX → Settings → API Keys |
+   | `RAZORPAYX_KEY_SECRET` | matching secret |
+   | `RAZORPAYX_ACCOUNT_NUMBER` | the 13-14 digit virtual account the money leaves from, shown on the RazorpayX dashboard |
+   | `RAZORPAYX_WEBHOOK_SECRET` | the secret you choose when registering the webhook below |
+
+3. Register the payout webhook: RazorpayX dashboard → Settings →
+   Webhooks → Add webhook:
+    - URL: `https://<railway-api>/v1/payments/razorpayx/webhook`
+    - Events: `payout.processed`, `payout.reversed`,
+      `payout.failed`, `payout.rejected`
+    - Alert email: your ops address
+
+All four env vars optional — a missing credential degrades to the
+old manual flow. A boot log line "RAZORPAYX_KEY_ID / KEY_SECRET /
+ACCOUNT_NUMBER not set" confirms when automation is off.
 
 ---
 
@@ -145,12 +175,10 @@ If any step fails, check:
 
 ## 6. Post-launch — not blocking first customers but worth a ticket
 
-- **Artist payout flow**: today's `/admin/oeuvre/settlements` shows
-  what's owed per artist; actual payout is manual Razorpay payouts
-  until the withdrawal UI ships (noted on the page itself).
 - **iOS NFC entitlement**: Apple review for NFC Tag Reading on
-  `com.galleryzone.app`. Mobile app stub points users to the web
-  app in the meantime.
+  `com.galleryzone.app`. The mobile app auto-detects and falls
+  back to the web-app pointer until the entitlement ships — no
+  rebuild needed when it clears.
 - **Email deliverability**: SendGrid / Postmark / whichever —
   make sure DKIM + SPF are set on `galleryzone.art` so transfer
   emails don't go to spam. (Same provider as .in; just add the
