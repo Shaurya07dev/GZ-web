@@ -1,7 +1,35 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { Playfair_Display, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { Providers } from "./providers";
 import "./globals.css";
+
+// Same font trio as galleryzone.in (frontend-web/app/layout.tsx): Playfair
+// for display, Inter for body, and the GZ wordmark local font for the
+// brand lockup. Variable names are IDENTICAL to .in's so the two sites'
+// --font-display / --font-sans / --font-wordmark resolve to the same
+// faces — one house, one voice.
+const playfair = Playfair_Display({
+  variable: "--font-display-raw",
+  subsets: ["latin"],
+  weight: ["500", "600", "700", "900"],
+  style: ["normal", "italic"],
+});
+
+// Cinzel with the A's crossbar removed — the brand mark. Byte-identical
+// file to frontend-web/app/fonts/GZWordmark-Medium.ttf.
+const wordmark = localFont({
+  src: "./fonts/GZWordmark-Medium.ttf",
+  variable: "--font-wordmark-raw",
+  weight: "500",
+});
+
+const inter = Inter({
+  variable: "--font-body-raw",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://galleryzone.art"),
@@ -16,7 +44,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      className={`${playfair.variable} ${inter.variable} ${wordmark.variable}`}
+    >
       <body>
         <Providers>{children}</Providers>
       </body>
