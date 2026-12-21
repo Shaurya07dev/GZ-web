@@ -22,7 +22,7 @@ import {
   type UserDoc,
 } from "./collections.ts";
 import { DbError } from "./errors.ts";
-import { encryptField } from "./field-encryption.ts";
+import { decryptField, encryptField } from "./field-encryption.ts";
 
 export class ProfileUpdateError extends DbError {}
 
@@ -102,6 +102,9 @@ export interface ProfilePatch {
   /** Full account number — stored in the financial doc, masked on the profile. */
   bankAccountNumber?: string | null | undefined;
   ifsc?: string | null | undefined;
+  /** Name on the bank account. Shown on admin payouts and sent to
+   *  RazorpayX as the bank_account.name on createFundAccount. */
+  bankHolderName?: string | null | undefined;
   pickupLine1?: string | null | undefined;
   pickupLine2?: string | null | undefined;
   pickupCity?: string | null | undefined;
@@ -182,6 +185,10 @@ export async function updateOwnProfile(db: Firestore, uid: string, patch: Profil
       // fresh one. Same reasoning as the bankAccountMasked change below.
       set("razorpayxFundAccountId", null);
     }
+  }
+  if (patch.bankHolderName !== undefined) {
+    const name = clean(patch.bankHolderName);
+    set("bankHolderName", name);
   }
   if (patch.aadhaarMasked !== undefined) {
     // Aggregator direct-submit path (artists use DigiLocker instead).
@@ -398,6 +405,68 @@ export async function hasApprovedKyc(db: Firestore, uid: string): Promise<boolea
   if (!uid) return false;
   const snap = await db.collection(userProfileCol(uid)).doc("data").get();
   return (snap.data() as Partial<ProfileDoc> | undefined)?.aadhaarStatus === "approved";
+}
+
+/**
+ * Full bank details for a user, for the automated-payout path.
+ * Returns null when any required field is missing.
+ *
+ * Decrypts the account number from the (uid)/financial/data document;
+ * callers MUST only use it to construct an outbound payout request —
+ * NEVER log it, NEVER return it to a client. The caller passes it to
+ * RazorpayX which stores it on its side; our returned value should
+ * drop out of scope immediately after.
+ */
+export async function getBankDetailsForPayout(
+  db: Firestore,
+  uid: string,
+): Promise<{
+  accountNumber: string;
+  ifsc: string;
+  holderName: string;
+  razorpayxContactId: string | null;
+  razorpayxFundAccountId: string | null;
+} | null> {
+  if (!uid) return null;
+  const [profileSnap, financialSnap] = await Promise.all([
+    db.collection(userProfileCol(uid)).doc("data").get(),
+    db.collection(userFinancialCol(uid)).doc("data").get(),
+  ]);
+  const profile = profileSnap.data() as Partial<ProfileDoc> | undefined;
+  const financial = financialSnap.data() as Partial<FinancialDoc> | undefined;
+  const ifsc = profile?.ifsc?.trim();
+  const holderName = profile?.bankHolderName?.trim();
+  const encrypted = financial?.bankAccountEncrypted;
+  if (!ifsc || !holderName || !encrypted) return null;
+  const accountNumber = decryptField(encrypted);
+  if (!accountNumber) return null;
+  return {
+    accountNumber,
+    ifsc,
+    holderName,
+    razorpayxContactId: profile?.razorpayxContactId ?? null,
+    razorpayxFundAccountId: profile?.razorpayxFundAccountId ?? null,
+  };
+}
+
+/**
+ * Cache RazorpayX identifiers on the profile so a second payout doesn't
+ * create duplicate contacts + fund accounts. Idempotent — called after
+ * every createPayout, writes only the fields provided.
+ */
+export async function cacheRazorpayxIds(
+  db: Firestore,
+  uid: string,
+  input: { contactId?: string; fundAccountId?: string },
+): Promise<void> {
+  const patch: Partial<ProfileDoc> = {};
+  if (input.contactId !== undefined) patch.razorpayxContactId = input.contactId;
+  if (input.fundAccountId !== undefined) patch.razorpayxFundAccountId = input.fundAccountId;
+  if (Object.keys(patch).length === 0) return;
+  await db
+    .collection(userProfileCol(uid))
+    .doc("data")
+    .set(patch, { merge: true });
 }
 
 /** Oeuvre users don't go through the full KYC moderation pipeline — the

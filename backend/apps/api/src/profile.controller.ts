@@ -46,6 +46,7 @@ const patchSchema = z
     companyName: nullableText(120),
     bankAccountNumber: nullableText(24),
     ifsc: nullableText(11),
+    bankHolderName: nullableText(120),
     pickupLine1: nullableText(120),
     pickupLine2: nullableText(120),
     pickupCity: nullableText(80),

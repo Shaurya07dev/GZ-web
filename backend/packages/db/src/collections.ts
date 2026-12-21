@@ -363,6 +363,11 @@ export interface ProfileDoc {
   aadhaarVerification?: VerificationEvidence | null;
   bankAccountMasked: string | null;
   ifsc: string | null;
+  /** Account holder name on the bank account — needed by RazorpayX's
+   *  createFundAccount, and shown to the admin so they can verify the
+   *  payout destination. Optional on pre-18 Dec 2026 docs; new writes
+   *  from .art / mobile profile save this. */
+  bankHolderName?: string | null;
   /** RazorpayX identifiers cached on the profile so a payout doesn't
    *  create a new contact + fund account every time. Cleared when the
    *  bank account changes (bankAccountMasked write path) so a payout

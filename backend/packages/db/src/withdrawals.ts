@@ -204,6 +204,192 @@ export async function approveWithdrawal(
   });
 }
 
+/**
+ * Admin-approve path for AUTOMATED payouts (RazorpayX). Discharges the
+ * ledger and moves the row to `processing` — NOT `completed`. The
+ * webhook (markWithdrawalProcessed / markWithdrawalFailed) decides
+ * which terminal state it ends at based on what RazorpayX reports.
+ *
+ * Why not just flip straight to completed and call RazorpayX after?
+ * Because an API failure AFTER the ledger has discharged would leave
+ * the row saying "paid" with no money moved — a silent bug that
+ * compounds every payout attempt. The `processing` state makes that
+ * gap visible: the admin can see a stuck row and investigate, instead
+ * of a "completed" row that lied.
+ *
+ * This runs inside the same transaction + lock as the manual path so
+ * the balance check is the same. The RazorpayX API call happens
+ * OUTSIDE the transaction, after it commits — the controller
+ * orchestrates it.
+ */
+export async function markWithdrawalProcessing(
+  db: Firestore,
+  withdrawalId: string,
+  accountType: WithdrawableAccountType,
+  adminId?: string,
+): Promise<{ transactionId: string; userId: string; amountPaise: number }> {
+  const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
+  const requestDoc = snap.data() as WithdrawalRequestDoc;
+  const { userId } = requestDoc;
+  const storedAccountType = (requestDoc.accountType ?? "artist_payable") as WithdrawableAccountType;
+  if (storedAccountType !== accountType) {
+    throw new WithdrawalError(
+      `Withdrawal is for ${storedAccountType}, not ${accountType}. Approve from the right queue.`,
+    );
+  }
+  await assertKycForPayout(db, accountType, userId);
+
+  const result = await withPayoutLock(db, accountType, userId, async (tx) => {
+    const request = (await tx.get(ref)).data() as WithdrawalRequestDoc;
+    withdrawalStateMachine.assertTransition(request.status, "processing");
+
+    const { balancePaise } = await getWalletBalance(db, accountType, userId, tx);
+    if (request.amountPaise > balancePaise) {
+      throw new WithdrawalError(`Requested amount (${request.amountPaise}) exceeds available balance (${balancePaise})`);
+    }
+
+    const postings = withdrawalPayoutPostings({ accountType, ownerId: userId, amountPaise: request.amountPaise });
+    return postLedgerEntriesInTx(db, tx, {
+      postings,
+      idempotencyPrefix: `withdrawal:${withdrawalId}`,
+      alsoInTransaction: () => tx.update(ref, {
+        status: "processing",
+        processedAt: FieldValue.serverTimestamp(),
+        processedBy: adminId ?? null,
+      }),
+    });
+  });
+
+  return { transactionId: result.transactionId, userId, amountPaise: requestDoc.amountPaise };
+}
+
+/**
+ * Record a RazorpayX payout id on a processing withdrawal. Called right
+ * after the RazorpayX createPayout response is received, so a webhook
+ * racing in before this write can find the row by providerPayoutId.
+ * Idempotent on providerPayoutId.
+ */
+export async function attachPayoutId(
+  db: Firestore,
+  withdrawalId: string,
+  input: {
+    providerPayoutId: string;
+    providerContactId?: string;
+    providerFundAccountId?: string;
+  },
+): Promise<void> {
+  const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
+  await ref.update({
+    providerPayoutId: input.providerPayoutId,
+    ...(input.providerContactId !== undefined ? { providerContactId: input.providerContactId } : {}),
+    ...(input.providerFundAccountId !== undefined ? { providerFundAccountId: input.providerFundAccountId } : {}),
+    providerStatusUpdatedAt: FieldValue.serverTimestamp(),
+  });
+}
+
+/**
+ * Webhook-side: RazorpayX reports the payout has reached the beneficiary
+ * bank. Flip the row to completed and stamp the UTR for the completion
+ * email. Idempotent — a double-fire of the processed webhook (replay or
+ * retry) is a no-op.
+ */
+export async function markWithdrawalProcessed(
+  db: Firestore,
+  withdrawalId: string,
+  utr: string,
+): Promise<void> {
+  const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
+    const doc = snap.data() as WithdrawalRequestDoc;
+    if (doc.status === "completed") return; // idempotent
+    withdrawalStateMachine.assertTransition(doc.status, "completed");
+    tx.update(ref, {
+      status: "completed",
+      providerUtr: utr,
+      providerStatusUpdatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
+/**
+ * Webhook-side: RazorpayX reports the payout failed (reversed or
+ * outright reject). Flip to `failed` AND reverse the ledger — the
+ * compensating entries put the money back in the user's payable
+ * account so a retry draws from the same balance.
+ *
+ * Idempotent on the transferId-prefixed idempotency key.
+ */
+export async function markWithdrawalFailed(
+  db: Firestore,
+  withdrawalId: string,
+  reason: string,
+): Promise<void> {
+  const ref = db.collection(Collections.withdrawalRequests).doc(withdrawalId);
+  const snap = await ref.get();
+  if (!snap.exists) throw new WithdrawalError(`No withdrawal request ${withdrawalId}`);
+  const doc = snap.data() as WithdrawalRequestDoc;
+  if (doc.status === "failed") return; // idempotent
+  const accountType = (doc.accountType ?? "artist_payable") as WithdrawableAccountType;
+  const { userId, amountPaise } = doc;
+
+  await withPayoutLock(db, accountType, userId, async (tx) => {
+    const current = (await tx.get(ref)).data() as WithdrawalRequestDoc;
+    if (current.status === "failed") return;
+    withdrawalStateMachine.assertTransition(current.status, "failed");
+
+    // Reverse the ledger discharge: positive on the payable side,
+    // negative back on escrow. Matches the sign convention of
+    // withdrawalPayoutPostings (see settlement.ts) exactly inverted.
+    const reversePostings: import("@galleryzone/domain").Posting[] = [
+      {
+        accountType,
+        ownerId: userId,
+        amountPaise: -amountPaise,
+        reason: "payout_reversed",
+      },
+      {
+        accountType: "gateway_escrow",
+        amountPaise: amountPaise,
+        reason: "payout_reversal_escrow_return",
+      },
+    ];
+    await postLedgerEntriesInTx(db, tx, {
+      postings: reversePostings,
+      idempotencyPrefix: `withdrawal-reversal:${withdrawalId}`,
+      alsoInTransaction: () => tx.update(ref, {
+        status: "failed",
+        providerFailureReason: reason.slice(0, 500),
+        providerStatusUpdatedAt: FieldValue.serverTimestamp(),
+      }),
+    });
+  });
+}
+
+/**
+ * Look up a withdrawal row by its RazorpayX payout id. Used by the
+ * webhook to find which request a status update belongs to (the body
+ * only carries the payout id, not our withdrawal id; the reference_id
+ * we sent on create is one way to cross-reference, but a direct index
+ * on providerPayoutId is more reliable when a reference_id gets lost
+ * on RazorpayX's side).
+ */
+export async function findWithdrawalByPayoutId(
+  db: Firestore,
+  providerPayoutId: string,
+): Promise<{ id: string; doc: WithdrawalRequestDoc } | null> {
+  const snap = await db
+    .collection(Collections.withdrawalRequests)
+    .where("providerPayoutId", "==", providerPayoutId)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  return { id: snap.docs[0]!.id, doc: snap.docs[0]!.data() as WithdrawalRequestDoc };
+}
+
 /** Read the stored accountType off a pending request. Admin endpoints use
  *  this to route approve/reject through the right code path without the
  *  console needing to track which type each row is. */
