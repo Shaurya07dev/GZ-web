@@ -94,15 +94,15 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
       <SiteHeader />
       <main className="container-narrow">
         <Link href="/oeuvre" className="back-link">← Back to collection</Link>
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Transfer</p>
+        <div className="page-intro">
+          <p className="eyebrow">Transfer</p>
           <h1 className="wordmark">{transfer.artworkTitle}</h1>
         </div>
 
         <div className="card">
           <StatusBadge status={status} />
 
-          <dl style={{ margin: "var(--sp-4) 0 0", display: "grid", gap: "var(--sp-3)" }}>
+          <dl className="def-list">
             <Row label="Initiated" value={formatDateTime(transfer.initiatedAt)} />
             {status === "pending" && <Row label="Expires" value={formatDateTime(transfer.expiresAt)} />}
             {transfer.decidedAt && <Row label="Decided" value={formatDateTime(transfer.decidedAt)} />}
@@ -125,13 +125,12 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
           {status === "pending" && isSender && feeUnpaid && (
             <>
               <div className="rule" />
-              <p className="muted" style={{ fontSize: "0.9rem", marginTop: 0 }}>
+              <p className="payee-hint">
                 The recipient can&rsquo;t accept this transfer until you pay the 5% fee.
               </p>
               <Link
                 href={`/oeuvre/transfers/${encodeURIComponent(transferId)}/pay-fee`}
-                className="btn btn-primary btn-block"
-                style={{ marginTop: "var(--sp-3)" }}
+                className="btn btn-primary btn-block mt-3"
               >
                 Pay {formatInr(transfer.feeAmountPaise)} fee
               </Link>
@@ -141,7 +140,7 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
           {status === "pending" && isRecipient && feeUnpaid && (
             <>
               <div className="rule" />
-              <p className="muted" style={{ fontSize: "0.9rem", marginTop: 0 }}>
+              <p className="payee-hint">
                 Waiting for the sender to pay the 5% transfer fee. You&rsquo;ll be
                 able to accept as soon as they do.
               </p>
@@ -166,18 +165,16 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
                       minLength={3}
                     />
                   </div>
-                  <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+                  <div className="actions-row">
                     <button
                       className="btn"
                       onClick={() => setShowReject(false)}
                       disabled={reject.isPending}
-                      style={{ flex: 1 }}
                     >
                       Back
                     </button>
                     <button
                       className="btn btn-destructive"
-                      style={{ flex: 1 }}
                       disabled={reject.isPending || rejectReason.trim().length < 3}
                       onClick={() => reject.mutate()}
                     >
@@ -186,18 +183,16 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
                   </div>
                 </>
               ) : (
-                <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+                <div className="actions-row">
                   <button
                     className="btn"
-                    style={{ flex: 1 }}
                     onClick={() => setShowReject(true)}
                     disabled={accept.isPending}
                   >
                     Reject
                   </button>
                   <button
-                    className="btn btn-primary"
-                    style={{ flex: 2 }}
+                    className="btn btn-primary actions-row-grow"
                     disabled={accept.isPending}
                     onClick={() => accept.mutate()}
                   >
@@ -220,7 +215,7 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
               <div className="rule" />
               {transfer.feeStatus === "paid" ? (
                 <>
-                  <p className="muted" style={{ fontSize: "0.9rem", marginTop: 0 }}>
+                  <p className="payee-hint">
                     The 5% fee has been paid, so you can no longer cancel this transfer.
                     Wait for the recipient to accept or reject — or email
                     support@galleryzone.in if you need a refund.
@@ -255,9 +250,9 @@ function StatusBadge({ status }: { status: string }) {
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-      <dt className="muted text-sm">{label}</dt>
-      <dd style={{ margin: 0, fontSize: "0.88rem", textAlign: "right" }}>{value}</dd>
+    <div className="def-list-row">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
 }

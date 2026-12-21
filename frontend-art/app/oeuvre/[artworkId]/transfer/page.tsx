@@ -80,36 +80,25 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
         <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="back-link">
           ← Back to piece
         </Link>
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Transfer ownership</p>
+        <div className="page-intro">
+          <p className="eyebrow">Transfer ownership</p>
           <h1 className="wordmark">Pass it on</h1>
           {artwork.data && (
-            <p className="muted" style={{ marginTop: 6 }}>
-              Transferring <strong style={{ color: "var(--fg)" }}>{artwork.data.title}</strong>
+            <p className="page-intro-sub">
+              Transferring <strong className="accent">{artwork.data.title}</strong>
             </p>
           )}
         </div>
 
         <div className="card">
-          <p className="muted" style={{ marginTop: 0, fontSize: "0.92rem" }}>
+          <p className="payee-hint">
             The recipient gets an email or SMS with a link to accept. If they
             don&rsquo;t have an Oeuvre account yet, they&rsquo;re invited to
             create one — the transfer waits up to 30 days.
           </p>
 
-          <form onSubmit={submit} style={{ marginTop: "var(--sp-5)" }}>
-            <div
-              role="tablist"
-              style={{
-                display: "flex",
-                gap: 4,
-                background: "var(--bg-elev-2)",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-md)",
-                padding: 4,
-                marginBottom: "var(--sp-4)",
-              }}
-            >
+          <form onSubmit={submit} className="mt-5">
+            <div role="tablist" className="segmented">
               <ChannelOption
                 active={channel === "email"}
                 onClick={() => setChannel("email")}
@@ -165,16 +154,7 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
             </div>
 
             {givingPricePaise > 0 && (
-              <div
-                style={{
-                  background: "var(--bg-elev-2)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-md)",
-                  padding: "var(--sp-3)",
-                  marginBottom: "var(--sp-4)",
-                  fontSize: "0.9rem",
-                }}
-              >
+              <div className="fee-breakdown">
                 <FeeRow label="You pay (5% fee)" paise={feePaise} bold />
                 <FeeRow label="of which artist royalty (2%)" paise={artistPaise} muted />
                 <FeeRow label="of which platform (3%)" paise={platformPaise} muted />
@@ -185,9 +165,8 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
 
             <button
               type="submit"
-              className="btn btn-primary btn-block btn-lg"
+              className="btn btn-primary btn-block btn-lg mt-4"
               disabled={mutation.isPending}
-              style={{ marginTop: "var(--sp-4)" }}
             >
               {mutation.isPending ? "Sending…" : "Continue to fee payment"}
             </button>
@@ -200,15 +179,7 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
 
 function FeeRow({ label, paise, bold, muted }: { label: string; paise: number; bold?: boolean; muted?: boolean }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        padding: "4px 0",
-        color: muted ? "var(--fg-dim)" : "var(--fg)",
-        fontWeight: bold ? 600 : 400,
-      }}
-    >
+    <div className={`fee-row ${bold ? "fee-row-strong" : muted ? "fee-row-muted" : ""}`}>
       <span>{label}</span>
       <span>₹{(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
     </div>
@@ -222,17 +193,7 @@ function ChannelOption({ active, onClick, label }: { active: boolean; onClick: (
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      style={{
-        flex: 1,
-        background: active ? "var(--gold)" : "transparent",
-        color: active ? "#1a1309" : "var(--fg-dim)",
-        border: "none",
-        padding: "8px 12px",
-        borderRadius: "var(--radius-sm)",
-        fontSize: "0.88rem",
-        fontWeight: 500,
-        transition: "all 160ms var(--easing)",
-      }}
+      className="segmented-item"
     >
       {label}
     </button>

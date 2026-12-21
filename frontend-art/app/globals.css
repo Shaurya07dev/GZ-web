@@ -904,7 +904,280 @@ button:disabled { cursor: not-allowed; }
 .history-status--rejected { color: var(--destructive); }
 .history-status--failed { color: var(--destructive); }
 
-/* "or" divider between two auth methods (Google + email).
+/* --- Segmented tab control (Email / Phone picker on transfer form) --- */
+.segmented {
+  display: flex;
+  gap: 4px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 4px;
+  margin-bottom: var(--sp-4);
+}
+.segmented-item {
+  flex: 1;
+  background: transparent;
+  color: var(--muted-foreground);
+  border: none;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 160ms var(--easing), color 160ms var(--easing);
+}
+.segmented-item[aria-selected="true"] {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+/* --- Fee breakdown panel (transfer initiate, pay-fee pages) --- */
+.fee-breakdown {
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-4);
+  font-size: 0.9rem;
+}
+.fee-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.fee-row-strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.fee-row-muted {
+  color: var(--muted-foreground);
+}
+
+/* --- Simple def list (dl grid used on transfer detail). --- */
+.def-list {
+  margin: var(--sp-4) 0 0;
+  display: grid;
+  gap: var(--sp-3);
+}
+.def-list-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.def-list-row dt {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  margin: 0;
+}
+.def-list-row dd {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Inline action group — a row of equal-weight buttons. --- */
+.actions-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.actions-row > * {
+  flex: 1;
+  min-width: 140px;
+}
+/* Primary action in an actions-row grows twice as wide as the siblings. */
+.actions-row > .actions-row-grow {
+  flex: 2;
+}
+
+/* --- Form-margin helpers (replace style={{ marginTop: "var(--sp-X)" }}) --- */
+.mt-3 { margin-top: var(--sp-3); }
+.mt-4 { margin-top: var(--sp-4); }
+.mt-5 { margin-top: var(--sp-5); }
+.mt-2 { margin-top: var(--sp-2); }
+
+/* --- Centered helper for page footers etc. --- */
+.text-center { text-align: center; }
+.max-w-prose { max-width: 600px; margin-left: auto; margin-right: auto; }
+
+/* --- Strong inline (used inside muted paragraphs for emphasis). --- */
+strong.accent {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* --- Status banner card (approved / in-review / rejected / draft).
+   Three severities mapped to card surface tweaks. A banner is a card
+   with a short eyebrow, a title + body, and (optionally) an action. */
+.status-banner {
+  margin-top: var(--sp-4);
+}
+.status-banner h3 {
+  margin: 6px 0 4px;
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 1.1rem;
+}
+.status-banner p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+}
+.status-banner--approved {
+  border-color: color-mix(in oklab, var(--success) 40%, var(--border));
+  background: color-mix(in oklab, var(--success-soft) 60%, var(--card));
+}
+.status-banner--approved h3 { color: var(--success); }
+.status-banner--review {
+  border-color: color-mix(in oklab, var(--gold) 40%, var(--border));
+  background: color-mix(in oklab, var(--gold-soft) 60%, var(--card));
+}
+.status-banner--review h3 { color: var(--gold-bright); }
+.status-banner--rejected {
+  border-color: color-mix(in oklab, var(--destructive) 40%, var(--border));
+  background: color-mix(in oklab, var(--destructive-soft) 60%, var(--card));
+}
+.status-banner--rejected h3 { color: var(--destructive); }
+.status-banner--draft {
+  border-color: var(--border);
+  background: var(--card);
+}
+
+/* --- Code chip (tag UID, passport id etc.). --- */
+.code-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 0.78rem;
+  color: var(--foreground);
+  letter-spacing: 0.01em;
+  word-break: break-all;
+}
+
+/* --- Verify / passport page composition. ------------------------------ */
+
+.passport-page {
+  max-width: 920px;
+  margin: 0 auto;
+}
+.passport-header {
+  text-align: center;
+  margin-bottom: var(--sp-8);
+}
+.passport-header h1 {
+  margin: 12px 0 8px;
+}
+.passport-header-sub {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  color: var(--muted-foreground);
+}
+.passport-section {
+  margin-bottom: var(--sp-10);
+}
+.passport-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--sp-4);
+}
+.passport-photo {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.passport-chain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+.passport-chain-row {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  gap: var(--sp-3);
+  align-items: baseline;
+  padding: var(--sp-3) var(--sp-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.passport-chain-step {
+  color: var(--gold-bright);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.passport-chain-name {
+  font-weight: 500;
+  color: var(--foreground);
+}
+.passport-chain-date {
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+}
+
+/* --- Full-bleed centered article section used on passport page. --- */
+.card-centered {
+  text-align: center;
+}
+
+/* --- Payee block with gold eyebrow on earnings/profile pages. --- */
+.payee-hint {
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  margin: 0 0 var(--sp-3);
+}
+
+/* --- NFC code block wrapper (artwork detail page) --- */
+.nfc-id-block {
+  background: var(--secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--sp-3);
+  margin-top: var(--sp-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  word-break: break-all;
+  color: var(--muted-foreground);
+}
+
+/* --- Card header row — title on the left, badges / actions on the right. --- */
+.card-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--sp-4);
+}
+.card-header-row h2,
+.card-header-row h3 {
+  margin: 0;
+}
+
+/* Success-tinted inline message, same positioning as .error. */
+.success {
+  color: var(--success);
+  font-size: 0.88rem;
+  margin: var(--sp-3) 0 0;
+}
+
+/* --- Caps IFSC input specialisation --- */
+.input-caps { text-transform: uppercase; }
+
+/* --- "or" divider between two auth methods (Google + email).
    Same visual as .in's auth form separator. */
 .or-rule {
   display: flex;

@@ -89,12 +89,12 @@ export default function TransferFeePayPage(props: { params: Promise<{ transferId
           ← Back to collection
         </Link>
 
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Resale transfer</p>
+        <div className="page-intro">
+          <p className="eyebrow">Resale transfer</p>
           <h1 className="wordmark">Pay the 5% fee</h1>
           {transfer && (
-            <p className="muted" style={{ marginTop: 6 }}>
-              Transferring <strong style={{ color: "var(--fg)" }}>{transfer.artworkTitle}</strong>
+            <p className="page-intro-sub">
+              Transferring <strong className="accent">{transfer.artworkTitle}</strong>
             </p>
           )}
         </div>
@@ -111,7 +111,7 @@ export default function TransferFeePayPage(props: { params: Promise<{ transferId
           </div>
         ) : (
           <div className="card">
-            <p className="muted" style={{ marginTop: 0, fontSize: "0.92rem" }}>
+            <p className="payee-hint">
               You, as the current owner, pay the transfer fee before the recipient can
               accept. 2% of the price goes back to you as the registered artist of this
               piece; 3% goes to GalleryZone.
@@ -129,13 +129,12 @@ export default function TransferFeePayPage(props: { params: Promise<{ transferId
                 {error && <p className="error">{error}</p>}
                 <button
                   type="button"
-                  className="btn btn-primary btn-block btn-lg"
+                  className="btn btn-primary btn-block btn-lg mt-4"
                   onClick={() => {
                     setError(null);
                     pay.mutate();
                   }}
                   disabled={state !== "idle" || !intentQ.data}
-                  style={{ marginTop: "var(--sp-4)" }}
                 >
                   {state === "opening"
                     ? "Opening Razorpay…"
@@ -143,7 +142,7 @@ export default function TransferFeePayPage(props: { params: Promise<{ transferId
                     ? "Verifying payment…"
                     : `Pay ${intentQ.data.displayAmount}`}
                 </button>
-                <p className="hint" style={{ marginTop: "var(--sp-3)" }}>
+                <p className="hint mt-3">
                   The recipient will be notified to accept the moment Razorpay
                   confirms the capture.
                 </p>
@@ -170,8 +169,7 @@ function AlreadyPaid({ transferId }: { transferId: string }) {
       </p>
       <Link
         href={`/oeuvre/transfers/${encodeURIComponent(transferId)}`}
-        className="btn btn-primary"
-        style={{ marginTop: "var(--sp-3)" }}
+        className="btn btn-primary mt-3"
       >
         View transfer
       </Link>
@@ -191,19 +189,10 @@ function FeeBreakdown({
   platformPaise: number;
 }) {
   return (
-    <div
-      style={{
-        background: "var(--bg-elev-2)",
-        border: "1px solid var(--border)",
-        borderRadius: "var(--radius-md)",
-        padding: "var(--sp-4)",
-        marginTop: "var(--sp-4)",
-        fontSize: "0.92rem",
-      }}
-    >
+    <div className="fee-breakdown mt-4">
       <Row label="Transfer price" paise={givingPricePaise} muted />
       <Row label="You pay (5%)" paise={feePaise} bold />
-      <div style={{ height: 1, background: "var(--border)", margin: "8px 0" }} />
+      <div className="rule" />
       <Row label="Artist royalty (2%)" paise={artistPaise} muted />
       <Row label="Platform (3%)" paise={platformPaise} muted />
     </div>
@@ -212,15 +201,7 @@ function FeeBreakdown({
 
 function Row({ label, paise, bold, muted }: { label: string; paise: number; bold?: boolean; muted?: boolean }) {
   return (
-    <div
-      style={{
-        display: "flex",
-        justifyContent: "space-between",
-        padding: "4px 0",
-        color: muted ? "var(--fg-dim)" : "var(--fg)",
-        fontWeight: bold ? 600 : 400,
-      }}
-    >
+    <div className={`fee-row ${bold ? "fee-row-strong" : muted ? "fee-row-muted" : ""}`}>
       <span>{label}</span>
       <span>
         ₹{(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

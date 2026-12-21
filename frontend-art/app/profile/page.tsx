@@ -82,17 +82,17 @@ export default function ProfilePage() {
       <SiteHeader />
       <main className="container-narrow">
         <Link href="/oeuvre" className="back-link">← Back to collection</Link>
-        <div style={{ marginBottom: "var(--sp-6)" }}>
-          <p className="eyebrow" style={{ marginBottom: 8 }}>Account</p>
+        <div className="page-intro">
+          <p className="eyebrow">Account</p>
           <h1 className="wordmark">Profile &amp; payouts</h1>
-          <p className="muted" style={{ marginTop: 6 }}>
+          <p className="page-intro-sub">
             Your display name shows on every piece&rsquo;s public passport.
             Bank details are needed if your pieces earn royalties on transfer.
           </p>
         </div>
 
         <form className="card" onSubmit={save}>
-          <h3 style={{ marginTop: 0 }}>Public identity</h3>
+          <h3 className="card-h2">Public identity</h3>
 
           <div className="field">
             <label className="label" htmlFor="fullName">Display name</label>
@@ -147,9 +147,9 @@ export default function ProfilePage() {
           </div>
 
           <div className="rule" />
-          <h3>Payouts</h3>
-          <p className="muted" style={{ fontSize: "0.9rem", margin: "0 0 var(--sp-3)" }}>
-            When a piece you&rsquo;re the <strong style={{ color: "var(--fg)" }}>registered artist</strong> for
+          <h3 className="card-h2">Payouts</h3>
+          <p className="payee-hint">
+            When a piece you&rsquo;re the <strong className="accent">registered artist</strong> for
             is transferred on Oeuvre, 2% of the 5% transfer fee flows to this account —
             same concept as GalleryZone&rsquo;s resale royalty on NFC-linked artworks.
           </p>
@@ -192,13 +192,12 @@ export default function ProfilePage() {
             <input
               id="ifsc"
               type="text"
-              className="input"
+              className="input input-caps"
               defaultValue={p.ifsc ?? ""}
               onChange={(e) => setForm((f) => ({ ...f, ifsc: e.target.value.toUpperCase() }))}
               disabled={patch.isPending}
               placeholder="e.g. HDFC0001234"
               maxLength={11}
-              style={{ textTransform: "uppercase" }}
             />
           </div>
 
@@ -207,17 +206,12 @@ export default function ProfilePage() {
               {patch.error instanceof Error ? patch.error.message : "Couldn't save"}
             </p>
           )}
-          {patch.isSuccess && (
-            <p className="muted" style={{ color: "var(--success)", fontSize: "0.9rem", margin: "var(--sp-3) 0 0" }}>
-              Saved.
-            </p>
-          )}
+          {patch.isSuccess && <p className="success">Saved.</p>}
 
           <button
             type="submit"
-            className="btn btn-primary btn-block btn-lg"
+            className="btn btn-primary btn-block btn-lg mt-5"
             disabled={patch.isPending}
-            style={{ marginTop: "var(--sp-5)" }}
           >
             {patch.isPending ? "Saving…" : "Save changes"}
           </button>
