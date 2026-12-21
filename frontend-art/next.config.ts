@@ -16,7 +16,15 @@ const CSP_DIRECTIVES: Record<string, string> = {
   "default-src": "'self'",
   "frame-ancestors": "'self'",
   "frame-src": "'self' https://api.razorpay.com https://checkout.razorpay.com https://*.firebaseapp.com https://accounts.google.com",
-  "script-src": "'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://*.firebaseapp.com https://*.googleapis.com https://accounts.google.com",
+  // Firebase popup sign-in loads apis.google.com/js/api.js (the gapi
+  // loader) — this is DIFFERENT from *.googleapis.com. Without it the
+  // popup opens, fails silently, and Firebase surfaces
+  // auth/internal-error. Verified 21 Dec 2026 — a user report with
+  // CSP block messages in the browser console confirmed the exact
+  // missing origin. Keep apis.google.com + accounts.google.com +
+  // *.firebaseapp.com + *.gstatic.com all present; stripping any one
+  // of them re-breaks Google sign-in.
+  "script-src": "'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://*.firebaseapp.com https://*.googleapis.com https://apis.google.com https://accounts.google.com https://*.gstatic.com",
   "connect-src": "'self' https: wss:",
   "img-src": "'self' data: blob: https:",
   "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",

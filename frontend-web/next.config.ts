@@ -92,8 +92,20 @@ const nextConfig: NextConfig = {
             value: [
               "default-src 'self'",
               "frame-ancestors 'self'",
-              "frame-src 'self' https://*.razorpay.com https://api.razorpay.com https://checkout.razorpay.com https://*.phonepe.com https://*.paytm.com https://*.paytm.in https://pay.google.com https://*.google.com",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.razorpay.com https://checkout.razorpay.com https://api.razorpay.com https://*.googletagmanager.com https://*.sentry-cdn.com https://*.firebaseio.com https://*.gstatic.com https://*.googleapis.com",
+              // Firebase popup sign-in loads Google's OAuth consent flow in
+              // an iframe hosted on accounts.google.com and a sibling page
+              // on *.firebaseapp.com — both must be in frame-src or the
+              // popup opens, then silently fails with auth/internal-error
+              // (18 Dec 2026 user report). pay.google.com + *.google.com
+              // are Google Pay for Razorpay checkout.
+              "frame-src 'self' https://*.razorpay.com https://api.razorpay.com https://checkout.razorpay.com https://*.phonepe.com https://*.paytm.com https://*.paytm.in https://pay.google.com https://*.google.com https://accounts.google.com https://*.firebaseapp.com",
+              // Firebase popup auth loads apis.google.com/js/api.js (the
+              // gapi loader) which is DIFFERENT from *.googleapis.com and
+              // was blocked before the 18 Dec 2026 fix. Added alongside
+              // accounts.google.com + *.firebaseapp.com which host the
+              // same auth-helper iframe. Keep all three or Google sign-in
+              // breaks again.
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.razorpay.com https://checkout.razorpay.com https://api.razorpay.com https://*.googletagmanager.com https://*.sentry-cdn.com https://*.firebaseio.com https://*.gstatic.com https://*.googleapis.com https://apis.google.com https://accounts.google.com https://*.firebaseapp.com",
               // Uploads go through presigned PUT URLs. The bucket domain is
               // determined by the Railway S3_ENDPOINT env (storage.googleapis
               // .com for GCS, *.r2.cloudflarestorage.com for R2, any custom
