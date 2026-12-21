@@ -363,6 +363,13 @@ export interface ProfileDoc {
   aadhaarVerification?: VerificationEvidence | null;
   bankAccountMasked: string | null;
   ifsc: string | null;
+  /** RazorpayX identifiers cached on the profile so a payout doesn't
+   *  create a new contact + fund account every time. Cleared when the
+   *  bank account changes (bankAccountMasked write path) so a payout
+   *  to the new account correctly creates a new fund account id.
+   *  Null (or absent) when RazorpayX hasn't been used for this user. */
+  razorpayxContactId?: string | null;
+  razorpayxFundAccountId?: string | null;
   /**
    * Payout approval — distinct from KYC. Set to "submitted" automatically
    * every time bank account OR IFSC changes (profiles.ts). Admin approves
@@ -1464,6 +1471,37 @@ export interface WithdrawalRequestDoc {
    *  with balances in multiple accounts gets separate pending-request
    *  bookkeeping per account. */
   accountType?: Extract<LedgerAccountType, "artist_payable" | "aggregator_payable" | "customer_wallet" | "oeuvre_artist_payable">;
+
+  // --- RazorpayX automated-payout fields (18 Dec 2026) ---
+  //
+  // Populated on approval when RazorpayX is configured AND the
+  // accountType is oeuvre_artist_payable (the first automated route).
+  // Absent on marketplace payouts, which continue through the manual
+  // admin flow — the admin clicks Approve, the ledger discharges, the
+  // admin transfers money by hand and marks the row completed.
+  //
+  // Null values distinguish "automation didn't fire" (null) from
+  // "automation fired, got this value back" (string).
+
+  /** RazorpayX's contact id for this user. Reused across payouts. */
+  providerContactId?: string | null;
+  /** RazorpayX's fund account id — the specific bank account on file.
+   *  Changes when the user updates their bank; a new payout to the
+   *  new account creates a new fund account id. */
+  providerFundAccountId?: string | null;
+  /** RazorpayX payout id. Persists through the processing/completed/
+   *  reversed/failed transitions so the webhook can match. */
+  providerPayoutId?: string | null;
+  /** Bank transfer reference number, filled once RazorpayX returns
+   *  status: "processed". Shown to the user in the completion email. */
+  providerUtr?: string | null;
+  /** RazorpayX's failure_reason, filled when a reversal or outright
+   *  failure comes back. Surfaces in the admin UI so the admin can
+   *  fix the fund account before retrying. */
+  providerFailureReason?: string | null;
+  /** Timestamp of the last RazorpayX API response we persisted — used
+   *  to bound the "stale processing" dashboard check. */
+  providerStatusUpdatedAt?: FirebaseFirestore.Timestamp | null;
 }
 
 export interface AggregatorHoldingDoc {

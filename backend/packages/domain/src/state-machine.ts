@@ -152,10 +152,37 @@ export const payoutStateMachine = reviewQueueMachine("Payout");
 
 // --- Withdrawal ----------------------------------------------------------------
 
-export type WithdrawalStatus = "pending" | "completed" | "rejected" | "failed";
+export type WithdrawalStatus =
+  | "pending"
+  | "processing"
+  | "completed"
+  | "rejected"
+  | "failed";
 
+/**
+ *  Transitions:
+ *
+ *    pending ─── admin approves ──→ processing ─── RazorpayX processed ──→ completed
+ *       │                               │
+ *       │                               └── RazorpayX reversed/failed ──→ failed
+ *       │
+ *       ├── admin rejects ──→ rejected
+ *       │
+ *       └── admin approves w/ no RazorpayX config ──→ completed  (legacy manual path)
+ *
+ *  `failed` can retry back to `pending` so an admin can trigger the
+ *  payout again after fixing the fund account.
+ *
+ *  `processing` is the new state (18 Dec 2026): the ledger has been
+ *  discharged and the RazorpayX payout is in flight. This is where
+ *  automated payouts sit until the webhook confirms. Can also move
+ *  back to pending — an admin can cancel the retry on a stuck
+ *  processing payout and re-approve it after re-adding the fund
+ *  account.
+ */
 export const withdrawalStateMachine = createStateMachine<WithdrawalStatus>("Withdrawal", {
-  pending: ["completed", "rejected", "failed"],
+  pending: ["processing", "completed", "rejected", "failed"],
+  processing: ["completed", "failed", "pending"],
   completed: [],
   rejected: [],
   failed: ["pending"], // admin retry

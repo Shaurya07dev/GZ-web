@@ -175,7 +175,13 @@ export async function updateOwnProfile(db: Firestore, uid: string, patch: Profil
     // Any change to IFSC resets payout approval — admin reviews the pair
     // (bank account + IFSC) together. Keep rejection notes intact so the
     // artist can see why their last attempt was refused.
-    if (ifsc !== current.ifsc) set("payoutStatus", ifsc ? "submitted" : "not_submitted");
+    if (ifsc !== current.ifsc) {
+      set("payoutStatus", ifsc ? "submitted" : "not_submitted");
+      // IFSC change means a different branch — the cached fund account
+      // pointed at the old pair, clear it so the next payout creates a
+      // fresh one. Same reasoning as the bankAccountMasked change below.
+      set("razorpayxFundAccountId", null);
+    }
   }
   if (patch.aadhaarMasked !== undefined) {
     // Aggregator direct-submit path (artists use DigiLocker instead).
@@ -242,6 +248,11 @@ export async function updateOwnProfile(db: Firestore, uid: string, patch: Profil
     // payout approval. "Approved" doesn't carry forward onto a new account.
     if (nextMasked !== current.bankAccountMasked) {
       set("payoutStatus", nextMasked ? "submitted" : "not_submitted");
+      // The cached RazorpayX fund account id pointed at the OLD bank
+      // account; clear it so the next payout creates a fresh fund
+      // account against the new one. Contact id stays — a contact is
+      // the user, not the bank, and reusing it saves one API call.
+      set("razorpayxFundAccountId", null);
     }
   }
 
