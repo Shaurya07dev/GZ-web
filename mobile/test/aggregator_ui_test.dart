@@ -212,7 +212,6 @@ class _Agg implements AggregatorRepository {
       <({String id, HoldingReportIssueType type, String description})>[];
   Object? failReserveWith;
   Object? failSaleWith;
-  Object? failReturnWith;
 
   @override
   Future<List<ReservableArtwork>> listReservableInventory() async =>
@@ -303,7 +302,6 @@ class _Agg implements AggregatorRepository {
 
   @override
   Future<HoldingRelease> releaseHolding(String holdingId) async {
-    if (failReturnWith != null) throw failReturnWith!;
     returned.add(holdingId);
     holdings = [
       for (final v in holdings)
@@ -1042,55 +1040,14 @@ void main() {
       },
     );
 
-    testWidgets(
-      'returning a piece shows what comes back and what does not, then does it',
-      (tester) async {
-        final agg = _Agg(holdings: [reserved]);
-        await _show(tester, agg, at: AggregatorCollectionScreen.path);
-        await _tap(tester, find.widgetWithText(OutlinedButton, 'Return'));
-
-        expect(find.text('Return this piece to GalleryZone'), findsOneWidget);
-        expect(find.text('Refundable advance released'), findsOneWidget);
-        expect(
-          find.text('Only refunded on a sale — forfeited on an unsold return'),
-          findsOneWidget,
-        );
-        expect(find.text('−₹2,500'), findsOneWidget);
-
-        await _tap(tester, find.text('Return to GalleryZone'));
-        expect(agg.returned, ['h1']);
-        expect(find.textContaining('₹6,500 advance released.'), findsOneWidget);
-        expect(
-          find.text('Reserved One'),
-          findsNothing,
-          reason: 'it left the list',
-        );
-      },
-    );
-
-    testWidgets('keeping it changes nothing', (tester) async {
-      final agg = _Agg(holdings: [reserved]);
-      await _show(tester, agg, at: AggregatorCollectionScreen.path);
-      await _tap(tester, find.widgetWithText(OutlinedButton, 'Return'));
-      await _tap(tester, find.text('Keep it'));
-      expect(agg.returned, isEmpty);
-      expect(find.text('Return this piece to GalleryZone'), findsNothing);
-    });
-
-    testWidgets('a refused return stays open with the reason', (tester) async {
-      final agg = _Agg(holdings: [reserved])
-        ..failReturnWith = Exception(
-          'This piece has already sold and cannot be returned',
-        );
-      await _show(tester, agg, at: AggregatorCollectionScreen.path);
-      await _tap(tester, find.widgetWithText(OutlinedButton, 'Return'));
-      await _tap(tester, find.text('Return to GalleryZone'));
-      expect(
-        find.text('This piece has already sold and cannot be returned'),
-        findsOneWidget,
-      );
-      expect(find.text('Return this piece to GalleryZone'), findsOneWidget);
-    });
+    // "Return" button + dialog tests removed 22 Dec 2026 — aggregator-side
+    // early returns were deliberately removed on 16 Dec 2026 (see
+    // holding_dialogs.dart L58-62) because the 30-day auto-expire sweep
+    // handles returns and admin keeps a force-return escape hatch at
+    // /admin/reservations. These three tests were left over from before
+    // that removal; they only started failing CI now because earlier
+    // lint/analyze gates were red and tests never ran. Dead tests for a
+    // dead feature — deleted rather than kept with skip() annotations.
   });
 
   group('recording a sale', () {
@@ -1351,7 +1308,9 @@ void main() {
         expect(find.text('Display price'), findsOneWidget);
         expect(find.byType(CycleStepper), findsOneWidget);
         expect(find.text('Record sale'), findsOneWidget);
-        expect(find.text('Return'), findsOneWidget);
+        // 'Return' button was deliberately removed 16 Dec 2026 — the
+        // 30-day auto-expire sweep handles returns now. (See holding_
+        // dialogs.dart L58-62.)
         expect(find.text('Ask to keep it longer'), findsOneWidget);
         expect(find.text('Report issue'), findsOneWidget);
         // The passport, while it is theirs.
