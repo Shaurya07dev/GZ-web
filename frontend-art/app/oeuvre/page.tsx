@@ -136,23 +136,17 @@ export default function OeuvreDashboardPage() {
         )}
 
         {earningsQuery.data && earningsQuery.data.balancePaise > 0 && (
-          <div
-            className="card"
-            style={{
-              marginBottom: "var(--sp-5)",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "var(--sp-3)",
-              flexWrap: "wrap",
-            }}
-          >
+          <div className="card earnings-strip">
             <div>
-              <p className="eyebrow" style={{ marginBottom: 4 }}>Artist royalties</p>
-              <p style={{ margin: 0, fontSize: "1.25rem", fontWeight: 600 }}>
-                ₹{(earningsQuery.data.balancePaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                <span className="muted" style={{ fontSize: "0.85rem", fontWeight: 400 }}>
-                  {" "}available to withdraw
+              <p className="eyebrow">Artist royalties</p>
+              <p className="earnings-strip-amount">
+                ₹
+                {(earningsQuery.data.balancePaise / 100).toLocaleString("en-IN", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+                <span className="earnings-strip-amount-sub">
+                  available to withdraw
                 </span>
               </p>
             </div>
@@ -171,33 +165,12 @@ export default function OeuvreDashboardPage() {
             <p className="muted" style={{ fontSize: "0.9rem" }}>
               Review each incoming transfer to accept or reject it.
             </p>
-            <ul
-              style={{
-                margin: "var(--sp-4) 0 0",
-                padding: 0,
-                listStyle: "none",
-                display: "flex",
-                flexDirection: "column",
-                gap: "var(--sp-2)",
-              }}
-            >
+            <ul className="transfer-list">
               {incomingPending.map((t) => (
-                <li
-                  key={t.id}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "var(--sp-3)",
-                    padding: "var(--sp-3) var(--sp-4)",
-                    background: "var(--bg-elev-2)",
-                    borderRadius: "var(--radius-md)",
-                    border: "1px solid var(--border)",
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <p style={{ margin: 0, fontWeight: 500 }}>{t.artworkTitle}</p>
-                    <p className="muted" style={{ fontSize: "0.82rem", marginTop: 2 }}>
+                <li key={t.id} className="list-item">
+                  <div className="list-item-body">
+                    <p className="list-item-title">{t.artworkTitle}</p>
+                    <p className="list-item-sub">
                       Expires {formatRelative(t.expiresAt)}
                     </p>
                   </div>

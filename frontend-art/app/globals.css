@@ -554,36 +554,47 @@ button:disabled { cursor: not-allowed; }
 
 /* --- Artwork tile --- */
 
+/* Artwork tile — same card chrome as .card (bg-card, border, xl
+   radius, sm shadow) so a dashboard grid of tiles and the other
+   elevated cards on the page read as one surface language. */
 .tile {
   display: block;
-  background: var(--bg-elev-1);
+  background: var(--card);
+  color: var(--card-foreground);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   overflow: hidden;
   text-decoration: none;
-  color: inherit;
+  box-shadow: var(--shadow-sm);
   transition: border-color 200ms var(--easing), transform 240ms var(--easing),
     box-shadow 240ms var(--easing);
 }
 .tile:hover {
-  border-color: var(--gold);
+  border-color: color-mix(in oklab, var(--ring) 50%, var(--border));
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
   text-decoration: none;
-  color: inherit;
+  color: var(--card-foreground);
 }
 .tile-img {
   position: relative;
   aspect-ratio: 1 / 1;
-  background: linear-gradient(135deg, #1d1814, #15110f);
+  /* Matte on-brand gradient instead of the hardcoded hex pair. The
+     mix shifts automatically when the gold or background tokens do. */
+  background:
+    linear-gradient(135deg,
+      color-mix(in oklab, var(--card), var(--foreground) 4%),
+      var(--card));
 }
 .tile-nfc {
   position: absolute;
   top: var(--sp-3);
   right: var(--sp-3);
   padding: 4px 10px;
-  background: rgba(0, 0, 0, 0.72);
-  border: 1px solid var(--gold);
+  background: color-mix(in oklab, var(--background) 75%, transparent);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid color-mix(in oklab, var(--gold) 55%, transparent);
   color: var(--gold-bright);
   border-radius: 999px;
   font-size: 0.68rem;
@@ -596,23 +607,26 @@ button:disabled { cursor: not-allowed; }
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.88rem;
 }
 .tile-body {
-  padding: var(--sp-4);
+  padding: var(--sp-4) var(--sp-5);
 }
 .tile-title {
   margin: 0;
+  font-family: var(--font-display);
   font-weight: 500;
-  color: var(--fg);
+  font-size: 1.05rem;
+  color: var(--foreground);
+  letter-spacing: -0.005em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .tile-meta {
   margin: 4px 0 0;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.82rem;
 }
 
@@ -738,6 +752,107 @@ button:disabled { cursor: not-allowed; }
   color: var(--foreground);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.015em;
+}
+
+/* --- Earnings strip (dashboard "royalty available" card) --- */
+.earnings-strip {
+  margin-bottom: var(--sp-5);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+.earnings-strip-amount {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  font-weight: 500;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.earnings-strip-amount-sub {
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  margin-left: 6px;
+  letter-spacing: 0;
+}
+
+/* --- List item row (incoming transfers, outgoing transfers, piece
+   thumbnails) — a flat card entry with a title + subline + optional
+   trailing control. Matches shadcn ListItem / .in's data-table row. */
+.list-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  text-decoration: none;
+  color: var(--foreground);
+  transition: border-color 160ms var(--easing), background 160ms var(--easing);
+}
+.list-item + .list-item {
+  margin-top: var(--sp-2);
+}
+.list-item:hover {
+  border-color: color-mix(in oklab, var(--ring) 40%, var(--border));
+  background: color-mix(in oklab, var(--card), var(--foreground) 2%);
+  text-decoration: none;
+}
+.list-item-title {
+  margin: 0;
+  font-weight: 500;
+  color: var(--foreground);
+}
+.list-item-sub {
+  margin: 2px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted-foreground);
+}
+
+.list-item-body {
+  min-width: 0;
+  flex: 1;
+}
+
+/* Reset for lists used as list-item containers (no bullets, zero
+   padding). Items supply their own spacing via .list-item margins. */
+.transfer-list {
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* Back link (/oeuvre, /profile, etc. → chevron + text) */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 0.85rem;
+  margin-bottom: var(--sp-4);
+  text-decoration: none;
+  transition: color 160ms var(--easing);
+}
+.back-link:hover {
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+/* --- Rule divider (separator inside cards) --- */
+.rule {
+  height: 1px;
+  background: var(--border);
+  margin: var(--sp-4) 0;
 }
 
 /* --- Empty state --- */
