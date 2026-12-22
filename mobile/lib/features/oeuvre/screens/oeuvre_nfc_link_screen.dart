@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/config.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../nfc/providers/nfc_providers.dart';
 import '../providers/oeuvre_providers.dart';
 
@@ -129,7 +130,7 @@ class _OeuvreNfcLinkScreenState extends ConsumerState<OeuvreNfcLinkScreen> {
               _step == _Step.done ? LucideIcons.badgeCheck : LucideIcons.wifi,
               size: 64,
               color: _step == _Step.done
-                  ? Colors.green.shade700
+                  ? AppColors.success(theme.brightness)
                   : theme.colorScheme.primary.withValues(alpha: 0.7),
             ),
           ),

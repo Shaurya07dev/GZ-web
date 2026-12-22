@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/payments/payment_gateway.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../data/models/oeuvre.dart';
 import '../../checkout/providers/checkout_providers.dart';
 import '../providers/oeuvre_providers.dart';
@@ -139,7 +140,8 @@ class _OeuvreTransferFeePayScreenState
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(LucideIcons.badgeCheck, size: 48, color: Colors.green.shade700),
+            Icon(LucideIcons.badgeCheck,
+                size: 48, color: AppColors.success(theme.brightness)),
             const SizedBox(height: 12),
             const Text('Fee already paid — the recipient can accept now.',
                 textAlign: TextAlign.center),

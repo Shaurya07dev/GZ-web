@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../data/models/oeuvre.dart';
 import '../providers/oeuvre_providers.dart';
 
@@ -235,7 +236,7 @@ class _HistoryRow extends StatelessWidget {
     final theme = Theme.of(context);
     final (color, label) = switch (withdrawal.status) {
       OeuvreWithdrawalStatus.completed => (
-        Colors.green.shade700,
+        AppColors.success(theme.brightness),
         'Paid',
       ),
       OeuvreWithdrawalStatus.rejected => (theme.colorScheme.error, 'Rejected'),

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../data/models/oeuvre.dart';
 import '../providers/oeuvre_providers.dart';
 import 'oeuvre_dashboard_screen.dart' show oeuvrePhotoUrl;
@@ -164,8 +165,8 @@ class _ReviewBanner extends StatelessWidget {
         artwork.hasNfc
             ? 'Linked to an NFC tag. You can hand ownership over now.'
             : 'Link an NFC tag to finish setting this piece up for handover.',
-        Colors.green.withValues(alpha: 0.12),
-        Colors.green.shade700,
+        AppColors.success(theme.brightness).withValues(alpha: 0.12),
+        AppColors.success(theme.brightness),
         LucideIcons.badgeCheck,
       ),
       OeuvreReviewStatus.rejected => (

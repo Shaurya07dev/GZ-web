@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/theme/app_theme.dart';
 import '../../../data/models/oeuvre.dart';
 import '../providers/oeuvre_providers.dart';
 
@@ -277,7 +278,9 @@ class _FeeSummary extends StatelessWidget {
               Expanded(
                 child: Text('5% fee (${paid ? "paid" : "unpaid"})',
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: paid ? Colors.green.shade700 : theme.colorScheme.error,
+                      color: paid
+                          ? AppColors.success(theme.brightness)
+                          : theme.colorScheme.error,
                       fontWeight: FontWeight.w600,
                     )),
               ),

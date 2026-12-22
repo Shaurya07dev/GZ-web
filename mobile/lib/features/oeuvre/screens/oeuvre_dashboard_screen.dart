@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/config.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../data/models/auth.dart';
 import '../../../data/models/oeuvre.dart';
 import '../../shell/portal_menu.dart';
@@ -341,8 +342,8 @@ class _ReviewPill extends StatelessWidget {
         LucideIcons.hourglass,
       ),
       OeuvreReviewStatus.approved => (
-        Colors.green.withValues(alpha: 0.15),
-        Colors.green.shade700,
+        AppColors.success(theme.brightness).withValues(alpha: 0.15),
+        AppColors.success(theme.brightness),
         LucideIcons.badgeCheck,
       ),
       OeuvreReviewStatus.rejected => (

@@ -46,9 +46,23 @@ class AppColors {
     0xFFDC5B4A,
   ); // oklch(0.577 0.245 27.325), same both themes
 
+  /// Success state (payments paid, transfers accepted, delivery delivered).
+  /// Tailwind `emerald-400` on dark, `emerald-600` on light — same two values
+  /// .in uses for success chips/labels (`text-emerald-400` /
+  /// `text-emerald-600`). Prevents the AI-slop "just use Colors.green" that
+  /// clashes with the warm gold palette.
+  static const darkSuccess = Color(0xFF34D399);
+  static const lightSuccess = Color(0xFF059669);
+
   /// Text on a gold fill: the same near-black in both themes, as on the
   /// website.
   static const onGold = Color(0xFF171310);
+
+  /// Brightness-aware success colour — use this instead of `Colors.green`,
+  /// which clashes with the warm gold palette. Returns the emerald that
+  /// reads on the current theme's background.
+  static Color success(Brightness brightness) =>
+      brightness == Brightness.dark ? darkSuccess : lightSuccess;
 }
 
 /// Single proportional radius scale, base 12 — every other value is that
