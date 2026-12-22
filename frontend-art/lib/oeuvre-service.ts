@@ -246,12 +246,31 @@ export const oeuvreService = {
       {},
     ),
 
-  verifyTransferFee: (id: string, body: {
-    razorpayOrderId: string;
-    razorpayPaymentId: string;
-    razorpaySignature: string;
-  }): Promise<{ paid: true; feePaidAt: string }> =>
-    http.post(`/v2/oeuvre/transfers/${encodeURIComponent(id)}/fee/verify`, body),
+  // Polls through the UPI "authorized but not captured yet" lag window
+  // so a successful Razorpay payment never gets reported as a failure
+  // just because its capture is still finalising. The server returns
+  // `{paid: false, processing: true}` while capture is in flight; we
+  // retry with a 2s pause up to ~20s. Fixes 22 Dec 2026 client report
+  // where paying on Razorpay bounced them back to the pay-fee page.
+  verifyTransferFee: async (
+    id: string,
+    body: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    },
+  ): Promise<{ paid: true; feePaidAt: string }> => {
+    for (let i = 0; i < 10; i++) {
+      const result = await http.post<
+        { paid: true; feePaidAt: string } | { paid: false; processing: true }
+      >(`/v2/oeuvre/transfers/${encodeURIComponent(id)}/fee/verify`, body);
+      if (result.paid) return result;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    throw new Error(
+      "Your payment is still processing with Razorpay. It will finalise shortly — refresh this page in a minute.",
+    );
+  },
 
   // --- Earnings + payouts ----------------------------------------------
   earnings: (): Promise<OeuvreEarnings> => http.get<OeuvreEarnings>("/v2/oeuvre/earnings"),

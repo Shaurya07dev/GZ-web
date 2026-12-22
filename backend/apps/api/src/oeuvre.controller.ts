@@ -666,15 +666,22 @@ export class OeuvreController {
 
     let razorpayOrderId = t.feeRazorpayOrderId;
     let needsNew = !razorpayOrderId;
+    let replaceExisting = false;
     if (razorpayOrderId) {
       try {
         const existing = await this.razorpay.fetchOrder(razorpayOrderId);
         // Reuse while the order is still open AND the amount still matches
         // what we'd ask for today (defensive against anyone editing the
-        // transfer doc out from under us).
-        if (existing.status === "paid" || existing.amount !== t.feeAmountPaise) needsNew = true;
+        // transfer doc out from under us). When we DO have to create a new
+        // one, say so to recordOeuvreTransferFeeOrder — otherwise its
+        // check-and-set would keep the dead old id.
+        if (existing.status === "paid" || existing.amount !== t.feeAmountPaise) {
+          needsNew = true;
+          replaceExisting = true;
+        }
       } catch {
         needsNew = true;
+        replaceExisting = true;
       }
     }
     if (needsNew) {
@@ -683,9 +690,20 @@ export class OeuvreController {
         amountPaise: t.feeAmountPaise,
         senderId: req.authUser.uid,
       });
-      razorpayOrderId = gateway.id;
       try {
-        await recordOeuvreTransferFeeOrder(this.db, id, req.authUser.uid, razorpayOrderId);
+        // recordOeuvreTransferFeeOrder returns the canonical id after the
+        // check-and-set — if two concurrent /fee-intent calls each created
+        // a Razorpay order, the first write wins and the second call's
+        // orphaned order is dropped silently (harmless — nothing was paid
+        // against it). Using the returned id keeps client + DB in sync so
+        // /verify's "order id matches our record" check always passes.
+        razorpayOrderId = await recordOeuvreTransferFeeOrder(
+          this.db,
+          id,
+          req.authUser.uid,
+          gateway.id,
+          { replaceExisting },
+        );
       } catch (error) {
         rethrow(error);
       }
@@ -714,7 +732,7 @@ export class OeuvreController {
     @Req() req: AuthenticatedRequest,
     @Param("id") id: string,
     @Body(new ZodValidationPipe(verifyFeeSchema)) body: VerifyFeeBody,
-  ): Promise<{ paid: true; feePaidAt: string }> {
+  ): Promise<{ paid: true; feePaidAt: string } | { paid: false; processing: true }> {
     await requireOeuvreRole(this.db, req.authUser.uid);
     const snap = await this.db.collection(Collections.oeuvreTransfers).doc(id).get();
     if (!snap.exists) {
@@ -737,6 +755,14 @@ export class OeuvreController {
     const payments = await this.razorpay.fetchPayments(body.razorpayOrderId);
     const captured = payments.find((p) => p.status === "captured");
     if (!captured) {
+      // No capture YET — but if a payment is authorized (UPI's brief
+      // pre-capture window) this is not a failure, it is waiting for
+      // Razorpay to finish. Tell the client to poll rather than throwing,
+      // so the sender doesn't see a hard error after their money moved.
+      // 22 Dec 2026 client report: "paying on Razorpay, then thrown back
+      // to the checkout". Fix pairs with the orderService poll loop.
+      const authorized = payments.find((p) => p.status === "authorized");
+      if (authorized) return { paid: false, processing: true };
       throw new BadRequestException({ type: "about:blank", title: "No captured payment for this order yet", status: 400, code: "no_capture" });
     }
     try {

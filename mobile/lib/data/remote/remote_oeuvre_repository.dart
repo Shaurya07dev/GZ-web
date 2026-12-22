@@ -242,14 +242,26 @@ class RemoteOeuvreRepository implements OeuvreRepository {
     required String razorpayPaymentId,
     required String razorpaySignature,
   }) async {
-    await api.post(
-      '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/fee/verify',
-      body: {
-        'razorpayOrderId': razorpayOrderId,
-        'razorpayPaymentId': razorpayPaymentId,
-        'razorpaySignature': razorpaySignature,
-      },
-    );
+    // Poll through the UPI "authorized but not captured yet" lag window
+    // so a successful Razorpay payment never gets reported as a failure
+    // just because its capture is still finalising on Razorpay's side.
+    // The server returns `{paid: false, processing: true}` while capture
+    // is in flight; retry with a 2s pause up to ~20s total. Fixes the
+    // 22 Dec 2026 client report where paying on Razorpay bounced the
+    // user back to the pay-fee screen with an "order id" error.
+    for (var i = 0; i < 10; i++) {
+      final res = asMap(await api.post(
+        '/v2/oeuvre/transfers/${Uri.encodeComponent(transferId)}/fee/verify',
+        body: {
+          'razorpayOrderId': razorpayOrderId,
+          'razorpayPaymentId': razorpayPaymentId,
+          'razorpaySignature': razorpaySignature,
+        },
+      ));
+      if (res['paid'] == true) break;
+      if (res['processing'] != true) break;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
     // The verify endpoint returns {paid, feePaidAt}, not the transfer row.
     // Pull the fresh row for callers who want it.
     final rows = await myTransfers();

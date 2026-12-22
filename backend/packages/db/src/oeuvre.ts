@@ -1135,23 +1135,38 @@ export async function markOeuvreFeePaid(
 
 // --- Resale transfer fee ------------------------------------------------
 
-/** Record an in-flight Razorpay order for a transfer's resale fee.
- *  Idempotent on `transferId + razorpayOrderId`; a repeated call with the
- *  same order id is a no-op so a browser refresh doesn't duplicate rows. */
+/** Record an in-flight Razorpay order for a transfer's resale fee, and
+ *  return the order id actually on file after the write — the canonical
+ *  one the client should use.
+ *
+ *  Check-and-set: only overwrites `feeRazorpayOrderId` when the stored
+ *  value is missing, OR when an explicit `replaceExisting: true` says the
+ *  caller already decided the old order is unusable (e.g. amount
+ *  changed, order was cancelled). When another concurrent request has
+ *  already recorded a different order, we keep the first one and discard
+ *  the caller's — the returned id tells them which won. Prevents the
+ *  "Order id doesn't match our record" race where two /fee-intent calls
+ *  in flight (easy in React 18 strict mode or on rapid clicks) each
+ *  created a Razorpay order, DB kept the last writer's, the client held
+ *  the other, and verify rejected the payment despite capture. */
 export async function recordOeuvreTransferFeeOrder(
   db: Firestore,
   transferId: string,
   senderId: string,
   razorpayOrderId: string,
-): Promise<void> {
+  options: { replaceExisting?: boolean } = {},
+): Promise<string> {
   const ref = db.collection(Collections.oeuvreTransfers).doc(transferId);
-  await db.runTransaction(async (tx) => {
+  return await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) throw new OeuvreError(`No transfer ${transferId}`);
     const t = snap.data() as OeuvreTransferDoc;
     if (t.fromUserId !== senderId) throw new OeuvreError("This transfer isn't yours");
-    if (t.feeStatus === "paid") return;
+    if (t.feeStatus === "paid") return t.feeRazorpayOrderId ?? razorpayOrderId;
+    const existing = t.feeRazorpayOrderId;
+    if (existing && !options.replaceExisting) return existing;
     tx.update(ref, { feeRazorpayOrderId: razorpayOrderId });
+    return razorpayOrderId;
   });
 }
 

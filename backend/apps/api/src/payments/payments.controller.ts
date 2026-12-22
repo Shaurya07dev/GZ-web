@@ -301,25 +301,43 @@ export class PaymentsController {
     const gateway = await this.razorpay.fetchOrder(gatewayOrderId);
     const guard = this.amountGuard(gateway, order.totalPaise, gatewayOrderId);
     if (guard) throw guard;
-    if (gateway.status !== "paid") return { status: gateway.status };
 
-    // Belt-and-suspenders (client-reported 5 Nov 2026: "closed Razorpay
-    // without paying — order shows bought"). `gateway.status === "paid"`
-    // means Razorpay says the order reached its full amount, but we only
-    // settle when we can also POINT TO a captured payment entity. A paid
-    // order with no captured payment is a Razorpay reconciliation glitch,
-    // not a payment we should act on.
-    const payment = (await this.razorpay.fetchPayments(gatewayOrderId)).find((p) => p.status === "captured");
-    if (!payment) {
-      console.error(
-        JSON.stringify({ event: "payments.verify.no_captured_payment", gatewayOrderId, orderId: id, gatewayStatus: gateway.status }),
-      );
+    // Fetch payments FIRST, so a captured payment can settle the order
+    // even when Razorpay's order status is still showing "attempted" —
+    // client-reported 22 Dec 2026: "paid on Razorpay but thrown back to
+    // checkout". Root cause is the same race the /abandon endpoint's
+    // 14 Nov comment calls out: Razorpay's order-status is eventually
+    // consistent against their capture pipeline (~2-10s for UPI). A
+    // captured payment is the ground truth that money's ours; the order
+    // status just catches up. Previously this only looked at payments
+    // when gateway.status was already "paid", so a verify that landed
+    // in that lag window returned "attempted" and the client abandoned.
+    const payments = await this.razorpay.fetchPayments(gatewayOrderId);
+    const captured = payments.find((p) => p.status === "captured");
+
+    if (!captured) {
+      // No capture yet. If a payment is authorized (UPI's brief
+      // pre-capture state) tell the client to wait rather than abandon;
+      // the webhook will settle within seconds. Otherwise return the
+      // gateway's own status.
+      if (gateway.status === "paid") {
+        // Razorpay says order is fully paid but no captured payment
+        // entity — reconciliation glitch (client-reported 5 Nov 2026
+        // "closed Razorpay without paying — order shows bought").
+        console.error(
+          JSON.stringify({ event: "payments.verify.no_captured_payment", gatewayOrderId, orderId: id, gatewayStatus: gateway.status }),
+        );
+      }
+      const authorized = payments.find((p) => p.status === "authorized");
+      if (authorized) return { status: "processing" as const };
       return { status: gateway.status };
     }
+
+    // Captured payment in hand — settle regardless of gateway.status.
     try {
       const result = await this.settle(id, {
-        method: payment.method ? `razorpay_${payment.method}` : "razorpay",
-        providerPaymentId: payment.id ?? body?.razorpayPaymentId ?? null,
+        method: captured.method ? `razorpay_${captured.method}` : "razorpay",
+        providerPaymentId: captured.id ?? body?.razorpayPaymentId ?? null,
       });
       return { status: "paid" as const, transactionId: result.transactionId };
     } catch (error) {
