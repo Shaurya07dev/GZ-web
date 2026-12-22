@@ -333,7 +333,11 @@ Sign-out between each sub-test.
 
 ---
 
-## 7. .art website — flows
+## 7. .art website — flows (surface-level)
+
+Smoke tests that one QA engineer should walk in 20 min.
+**For the full page-by-page audit (CSP, auth edge cases, payment lag,
+NFC fallback, passport, print), see §9 below.**
 
 ### 7.1 Marketing
 
@@ -431,6 +435,331 @@ Sign-out between each sub-test.
 - ☐ Firestore slow: reads > 10s show loading state; no infinite spinners
 - ☐ Firebase Auth down: sign-in refused with clear message; already-
   signed-in sessions continue working via cached ID token
+
+---
+
+## 9. .art website — full page-by-page audit
+
+Every `.tsx` under `frontend-art/app/` by name, in the order a real
+user hits them. Each page gets: visible checks (what a tester clicks),
+network checks (what the DevTools Network tab must show), and failure
+modes (what breaks in prod if this ships wrong). Walk on 3 devices
+minimum: desktop Chrome, iOS Safari, Android Chrome — NFC is only
+Android Chrome, Razorpay UPI apps are only on phones.
+
+### 9.0 Pre-flight (DevTools open)
+
+- ☐ Landing page loads with **zero CSP violations** in the console.
+  If the console shows any `Refused to load ... because it violates
+  Content Security Policy`, STOP — that origin is missing from
+  `frontend-art/next.config.ts` and real users will see a silent
+  auth or payment failure. Known required origins:
+  - `https://api.razorpay.com`
+  - `https://checkout.razorpay.com`
+  - `https://*.firebaseapp.com`
+  - `https://accounts.google.com`
+  - `https://apis.google.com` (the gapi loader — not `*.googleapis.com`)
+  - `https://*.gstatic.com`
+- ☐ Firebase Auth project resolves to `galleryzone-prod`, not an
+  emulator. `/sign-in` page should post to the real identitytoolkit.
+- ☐ `NEXT_PUBLIC_API_URL` on Vercel points at the Railway prod API
+  (not localhost, not a preview).
+- ☐ `NEXT_PUBLIC_SITE_URL` = `https://galleryzone.art` so OG/metadata
+  URLs resolve correctly.
+- ☐ Fonts load (Playfair + Inter + GZ Wordmark) — no FOUT on first
+  paint.
+
+### 9.1 Landing (`app/page.tsx`)
+
+- ☐ Hero wordmark ("Oeuvre") renders in the custom GZ Wordmark font.
+  If it falls back to Playfair the `.ttf` is missing from
+  `app/fonts/GZWordmark-Medium.ttf`.
+- ☐ Signed-out hero CTAs read "Create your archive" + "How it works".
+- ☐ Signed-in hero CTAs read "Open your collection" + "Add a piece".
+- ☐ "Three steps, one minute each" band renders three cards.
+- ☐ "What a scan reveals" closing band has centered copy + single CTA.
+- ☐ Footer shows "Part of galleryzone.in".
+- ☐ `<link rel="icon">` loads.
+
+Network: no 500s, no CORS errors, exactly one call to
+`/v1/me/profile` once signed in (auth-aware hero needs it).
+
+### 9.2 Sign-in (`app/sign-in/page.tsx`)
+
+- ☐ Email + password → dashboard.
+- ☐ Google: popup opens on **apex domain** (not a Vercel preview).
+  If on a preview URL, verify the preview is added as Firebase
+  authorised domain OR the popup will fail with `auth/unauthorized-domain`.
+- ☐ Wrong password → friendly error ("Incorrect password"), not
+  `auth/wrong-password`.
+- ☐ Unknown email → friendly error, not raw Firebase string.
+- ☐ Rate limit (too many wrong attempts) → friendly message.
+- ☐ Forgot-password link navigates.
+
+Failure mode: if `auth/internal-error` surfaces, open DevTools and
+check Console for the exact blocked origin → add it to CSP.
+
+### 9.3 Sign-up (`app/sign-up/page.tsx`)
+
+- ☐ Email + password + confirm → account created → dashboard.
+- ☐ Password <8 chars → inline error, no submit.
+- ☐ Password mismatch → inline error, no submit.
+- ☐ Duplicate email → friendly error, not raw Firebase.
+- ☐ Google signup first-time → `/v1/oeuvre/enable` POST fires in
+  the Network tab; dashboard shows empty state with "Add your
+  first piece" CTA.
+
+Backend check: new user doc visible under Firestore `users/` with
+the role array including `"oeuvre"`.
+
+### 9.4 Forgot password (`app/forgot-password/page.tsx`)
+
+- ☐ Unknown email → generic "if an account exists" message (we
+  don't leak account existence).
+- ☐ Real email → Firebase reset mail arrives.
+- ☐ Reset link opens → set new password → sign in with it.
+- ☐ Reset link opened a second time → "link already used / expired".
+
+### 9.5 Dashboard — Oeuvre (`app/oeuvre/page.tsx`)
+
+- ☐ Signed-out visit redirects to `/sign-in`.
+- ☐ First-ever signed-in visit: `/v1/oeuvre/enable` fires silently;
+  dashboard shows "Your collection" with empty state.
+- ☐ Returning user: grid shows artworks newest-first.
+- ☐ "Welcome back, {firstName}" uses the sign-in's display name.
+- ☐ Stats row ("Pieces / NFC-linked / Incoming transfers / Outgoing")
+  counts match what's actually in the grid.
+- ☐ Earnings strip appears only when `balancePaise > 0` and links
+  to `/oeuvre/earnings`.
+- ☐ Incoming-transfer card-highlight appears only when there IS one.
+- ☐ Each tile renders cover image via `oeuvrePhotoUrl` (not a broken
+  image).
+- ☐ "Add a piece" button pins top-right on wide screens.
+- ☐ Tapping a tile → artwork detail.
+
+Failure mode: if the stats row shows 0 pieces but tiles render,
+the `/v1/oeuvre/artworks` and `/v1/oeuvre/transfers` queries are
+returning different shapes — check `useQuery` keys.
+
+### 9.6 New artwork (`app/oeuvre/new/page.tsx`)
+
+- ☐ All fields validated (title >=2 chars, year 0..CURRENT_YEAR+1).
+- ☐ Submit creates a draft (`/v1/oeuvre/artworks` POST → 201) and
+  routes to `/oeuvre/<artworkId>`.
+- ☐ If user's Oeuvre role wasn't enabled (edge case: admin removed
+  it), submit calls `/v1/oeuvre/enable` then retries once.
+- ☐ Blank artist name → draft saves, but "Submit for review"
+  stays disabled on the detail page until artist name is set.
+
+### 9.7 Artwork detail (`app/oeuvre/[artworkId]/page.tsx`)
+
+- ☐ Status banner matches server state (draft / in-review /
+  approved / rejected). Variant classes match
+  `.status-banner--{approved,review,rejected,draft}`.
+- ☐ Fee pre-submission checklist: fee step shows "Pay ₹XXX" when
+  unpaid, ticks when paid.
+- ☐ Photo grid: first photo is cover, badge visible on it.
+- ☐ Empty photo state: "No photos yet" with upload CTA.
+- ☐ Upload: tap upload → file picker → image appears in grid.
+- ☐ Rejection banner surfaces the admin's `rejectReason`.
+- ☐ "Submit for review" disabled while fee unpaid OR artist name
+  blank. Enabled when both present.
+- ☐ "Link NFC tag" button visible only when `reviewStatus ===
+  approved` AND `hasNfc === false`.
+- ☐ "Start a transfer" button visible only when
+  `reviewStatus === approved` AND `hasNfc === true`.
+- ☐ NFC code chip renders the 14-char tag uid when linked.
+- ☐ "Delete" / "Cancel transfer" / "Resubmit" buttons gated by state.
+- ☐ Description renders in prose, preserves line breaks.
+
+Network: on rejection → resubmit, `/v1/oeuvre/artworks/:id/submit`
+returns 200 and banner flips to "In review" without a page refresh.
+
+### 9.8 Fee payment (`app/oeuvre/[artworkId]/pay-fee/page.tsx` path
+via the artwork detail → inline Razorpay)
+
+- ☐ Opens Razorpay checkout with amount = `100 + 18% GST = ₹118`
+  for Indian users (`currency: "INR"`).
+- ☐ UPI tap → captures on Razorpay → **does not bounce back to
+  the artwork detail with "Payment cancelled"**. This is the race
+  fixed in commit `bc33baf` — verify loops on `processing: true`
+  for up to ~20s before giving up.
+- ☐ Card payment → captures → fee banner flips to "paid".
+- ☐ Dismissing Razorpay modal without paying → artwork detail
+  shows the pay button again, no "Payment cancelled" false
+  negative.
+- ☐ Rapid double-click on "Pay fee" does NOT create two Razorpay
+  orders (idempotency on `/v2/oeuvre/artworks/:id/fee/intent`).
+
+### 9.9 NFC link (`app/oeuvre/[artworkId]/link-nfc/page.tsx`)
+
+- ☐ **Android Chrome**: `NDEFReader` detected → "Start NFC scan"
+  button enabled → tap NTAG → `/v1/oeuvre/artworks/:id/nfc-link`
+  POSTs → banner flips to "NFC linked".
+- ☐ **iOS Safari / desktop**: `NDEFReader` NOT detected → shows
+  fallback card "This browser can't read NFC tags" with guidance
+  to use Android Chrome or the mobile app.
+- ☐ Scan without a tag within 30s → times out with recoverable error.
+- ☐ Tag already linked to another artwork → server returns
+  `409 tag_in_use` → friendly message, button re-enabled.
+
+### 9.10 Transfer initiate (`app/oeuvre/[artworkId]/transfer/page.tsx`)
+
+- ☐ Price field in rupees; backend converts to paise.
+- ☐ Recipient email + optional phone; email valid required.
+- ☐ 5% fee breakdown renders:
+  - "Transfer price" = entered amount
+  - "You pay (5%)" = 5% of entered amount
+  - "Artist royalty (2%)" + "Platform (3%)" = split
+- ☐ Submit → routes to `/oeuvre/transfers/<transferId>/pay-fee`.
+- ☐ Non-current-owner tries to initiate → 403 from server, friendly
+  surface on client.
+
+### 9.11 Transfer pay-fee (`app/oeuvre/transfers/[transferId]/pay-fee/page.tsx`)
+
+- ☐ Opens Razorpay with the 5% fee from the intent.
+- ☐ Successful capture → routes back to `/oeuvre/transfers/:id`
+  without false "order id mismatch" error. This is the second
+  race fixed in `bc33baf` — `recordOeuvreTransferFeeOrder` is
+  now check-and-set + client polls on `{processing: true}`.
+- ☐ Status chip "Transfer fee (paid)" renders in gold.
+- ☐ Sender can no longer cancel after fee paid.
+- ☐ Recipient's "Accept transfer" button becomes enabled on their
+  side (open in a second signed-in window).
+- ☐ Already-paid transfer visited again → "Already paid" card,
+  no re-charge.
+
+### 9.12 Transfer decide (`app/oeuvre/transfers/[transferId]/page.tsx`)
+
+- ☐ As sender, pending: shows "Cancel transfer" button; disabled
+  after fee paid (sender locked out at that point).
+- ☐ As sender, fee paid + pending: shows "fee paid, waiting for
+  recipient" copy.
+- ☐ As recipient, pending (fee unpaid): shows "Waiting for the
+  sender to pay the 5% transfer fee".
+- ☐ As recipient, pending (fee paid): Accept / Reject visible;
+  Reject opens reason textarea (min 3 chars required).
+- ☐ Accept → ownership moves atomically; passport chain updates
+  on `/verify/oeuvre/<passportId>`.
+- ☐ Reject with reason → status flips to rejected; sender sees
+  the reason.
+- ☐ Decided transfer (accepted/rejected/cancelled/expired):
+  read-only outcome, no action buttons.
+
+### 9.13 Earnings (`app/oeuvre/earnings/page.tsx`)
+
+- ☐ Balance = sum of `OeuvreSettlement.artistShare` where this
+  user is the registered artist, minus completed/pending payouts.
+- ☐ "Available to withdraw" matches `data.balancePaise`.
+- ☐ Request-payout button disabled when `balance <
+  minWithdrawalPaise` or `bankAccountOnFile === false`.
+- ☐ Payout amount field validates min + max.
+- ☐ Submit → `/v2/oeuvre/withdrawals` POST → history row appears
+  with status "pending".
+- ☐ Admin marks paid (in `.in` /admin/oeuvre/withdrawals) → status
+  flips to "completed" on next refresh.
+- ☐ Admin rejects with reason → status flips to "rejected", reason
+  visible.
+- ☐ History row colors match the design (gold=pending,
+  success=completed, destructive=rejected/failed).
+
+### 9.14 Profile (`app/profile/page.tsx`)
+
+- ☐ Display name edit → updates everywhere the passport shows it
+  (chain-of-ownership rows, "Current owner" badge).
+- ☐ Location / Instagram / Website fields optional.
+- ☐ Bank account holder, account number, IFSC — all required
+  before a payout can be requested.
+- ☐ IFSC auto-uppercases.
+- ☐ Account number masks after save (shows last 4 only).
+- ☐ Changing the bank number invalidates the stored RazorpayX
+  fund account id (admin's next payout creates a fresh one).
+- ☐ "Saved." confirmation appears; form doesn't lose unsaved
+  values on error.
+
+### 9.15 Public passport (`app/verify/oeuvre/[passportId]/page.tsx`)
+
+**This is the one unauthenticated page.** A passerby scanning the
+NFC tag or clicking a shared link lands here.
+
+- ☐ **No auth required** — the page loads for signed-out users
+  (open in an incognito window to verify).
+- ☐ Passport ID in URL → `/v1/oeuvre/passports/<id>` GET returns 200.
+- ☐ Unknown passport ID → "Passport not found" empty state, not a
+  blank page or JSON error.
+- ☐ Deleted / unlinked passport → same "not found" (don't leak that
+  the id ever existed).
+- ☐ Header renders:
+  - Eyebrow "Oeuvre passport"
+  - Artwork title in GZ Wordmark
+  - "by {artistName}"
+  - Current owner badge
+  - "Commissioned work" badge if applicable
+- ☐ Display card renders — the ceremonial snapshot with artwork
+  image, QR code pointing back to this URL, GalleryZone branding.
+- ☐ QR code points at the current page URL (open a QR reader on
+  your phone to verify).
+- ☐ Extra photos render in 2-col grid on wide, 1-col on mobile.
+- ☐ Chain-of-ownership card:
+  - Numbered newest-first (01 = current, 02 = previous, ...)
+  - Current owner's row is gold-bordered (`--current` variant)
+  - Dates render as "DD Mon YYYY → DD Mon YYYY" or
+    "DD Mon YYYY → present" for the current row
+- ☐ Verified-by card with passport ID in monospace code block.
+- ☐ Footer: "Registered on Oeuvre, by galleryzone.in" with link
+  opening in a new tab.
+
+**Print test**: this is the "certificate" passerby will screenshot
+or print. Cmd+P → the display card should render in color, no
+crushed background, no cut-off text.
+
+**Mobile view**: open on a real phone (not responsive mode) —
+the display card must fit on a single viewport without horizontal
+scroll.
+
+### 9.16 Global / cross-cutting
+
+- ☐ Site-wide header: wordmark links to `/oeuvre` for signed-in
+  users, `/` for signed-out.
+- ☐ Right-side menu: Collection / Profile / Sign out for signed-in;
+  Sign in / Sign up for signed-out.
+- ☐ Sign out works — clicking it → confirmation → redirect to `/`
+  → next page load has no stale auth token.
+- ☐ Back buttons use browser history; no dead-end navigation.
+- ☐ Toast / inline errors never show raw Firebase or raw
+  `ApiError.code` strings; always friendly copy.
+- ☐ 404 → generic not-found page (Next default is OK; verify it
+  doesn't leak the 404 route).
+- ☐ No console `console.log` / `console.error` noise in production
+  build (except intentional warnings).
+- ☐ Lighthouse audit: Performance >= 85, Accessibility >= 90,
+  Best Practices >= 90, SEO >= 90 on landing + passport pages.
+- ☐ No inline `style={{...}}` attributes anywhere in `app/` — all
+  visual tokens come from classes in `globals.css` (verify:
+  `grep -rn "style={{" frontend-art/app --include="*.tsx"` → empty).
+
+### 9.17 Payment race regressions (all of these must NOT reproduce)
+
+The 22 Dec 2026 client incident "paid on Razorpay, thrown back to
+checkout" had two root causes. These test both:
+
+- ☐ **Race A — double-click `/fee/intent`**: open the pay-fee
+  page, then rapid-double-click "Pay fee" in <100ms. Expected:
+  exactly one Razorpay checkout opens; verify after payment
+  returns `{paid: true}` not `{code: "bad_order"}`.
+- ☐ **Race B — UPI pre-capture lag**: pay via PhonePe / GPay UPI.
+  As soon as the payment success screen shows in the UPI app,
+  switch back to Chrome. Expected: client shows "Verifying
+  payment…" spinner for up to 20s, then success — not a bounce
+  back with "Payment cancelled".
+
+If either regresses, check:
+1. backend commit `bc33baf` is deployed on Railway
+2. frontend-web / frontend-art / mobile commits with the polling
+   verify are deployed
+3. Razorpay webhook endpoint is reachable from Razorpay's egress
+   IPs (the webhook is the belt to the suspenders of the client
+   verify poll — both must work).
 
 ---
 
