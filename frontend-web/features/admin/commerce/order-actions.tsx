@@ -114,9 +114,17 @@ export function AdminOrderActions({ order }: { order: Order }) {
                   onSuccess: () => toast.success(`Order ${advanceLabel(next).toLowerCase()}`),
                   onError: (error) => {
                     const message = error instanceof Error ? error.message : String(error);
+                    // Use the structured ApiError.code, not the human-facing
+                    // message — the server's detail string for this 409 is
+                    // "Shiprocket stage: pickup (AWB ...)..." which does NOT
+                    // contain the strings we previously substring-matched on.
+                    // That bug meant admin saw a toast but no confirm dialog
+                    // ever popped up, so they could never force-mark a parcel
+                    // delivered when Shiprocket's tracker was stuck. Client
+                    // report 22 Dec 2026 "The devine ocean" — AWB
+                    // 19041994134502 stuck at pickup, parcel actually arrived.
                     const isShiprocketGuard =
-                      message.includes("shiprocket_not_delivered") ||
-                      message.toLowerCase().includes("shiprocket has not confirmed");
+                      isApiError(error) && error.code === "shiprocket_not_delivered";
                     if (next === "delivered" && isShiprocketGuard) {
                       const confirmed = window.confirm(
                         [

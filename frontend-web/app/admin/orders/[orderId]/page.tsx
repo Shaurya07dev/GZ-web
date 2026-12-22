@@ -73,7 +73,8 @@ function AdminOrderDetailBody({ orderId }: { orderId: string }) {
   if (isLoading) return null;
   if (!order) notFound();
 
-  const total = order.amount + order.gstAmount + order.deliveryCharge;
+  // GST is already inside `amount`; use the authoritative server total.
+  const total = order.total;
   const history = [...order.statusHistory].sort(
     (a, b) => new Date(a.changedAt).getTime() - new Date(b.changedAt).getTime(),
   );
@@ -260,7 +261,11 @@ function AdminOrderDetailBody({ orderId }: { orderId: string }) {
             </h2>
             <dl className="mt-3 space-y-2 border-t border-border pt-3">
               <Line label="Artwork" value={formatINR(order.amount)} />
-              <Line label="GST" value={formatINR(order.gstAmount)} />
+              <Line
+                label="of which GST"
+                value={formatINR(order.gstAmount)}
+                muted
+              />
               <Line label="Delivery" value={formatINR(order.deliveryCharge)} />
               <div className="flex items-baseline justify-between border-t border-border pt-2">
                 <dt className="text-sm font-medium text-foreground">Total</dt>
@@ -342,11 +347,27 @@ function AdminOrderDetailBody({ orderId }: { orderId: string }) {
   );
 }
 
-function Line({ label, value }: { label: string; value: string }) {
+function Line({
+  label,
+  value,
+  muted = false,
+}: {
+  label: string;
+  value: string;
+  muted?: boolean;
+}) {
   return (
     <div className="flex items-baseline justify-between">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm tabular-nums text-foreground">{value}</dd>
+      <dt
+        className={`text-${muted ? "xs" : "sm"} ${muted ? "text-muted-foreground/70 pl-3" : "text-muted-foreground"}`}
+      >
+        {label}
+      </dt>
+      <dd
+        className={`text-${muted ? "xs" : "sm"} tabular-nums ${muted ? "text-muted-foreground/70" : "text-foreground"}`}
+      >
+        {value}
+      </dd>
     </div>
   );
 }

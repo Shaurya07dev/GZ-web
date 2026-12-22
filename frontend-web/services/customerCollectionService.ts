@@ -30,7 +30,8 @@ export const customerCollectionService = {
         artwork: toArtwork(i.artwork),
         source: i.source,
         acquiredAt: i.acquiredAt,
-        paidPrice: order ? order.amount + order.gstAmount + order.deliveryCharge : 0,
+        // GST is already inside amount; use the authoritative server total.
+        paidPrice: order ? order.total : 0,
       };
     });
   },

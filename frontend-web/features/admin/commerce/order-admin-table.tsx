@@ -30,7 +30,8 @@ function blockedByNfc(order: Order): boolean {
 }
 
 function orderTotal(order: Order): number {
-  return order.amount + order.gstAmount + order.deliveryCharge;
+  // GST is already inside `amount`; use the authoritative server total.
+  return order.total;
 }
 
 /** Human labels for the four Shiprocket courier stages, shown in the

@@ -118,7 +118,7 @@ export function OrderList() {
     <div className="flex flex-col gap-3">
       {sorted.map((order) => {
         const artwork = order.artwork;
-        const total = order.amount + order.gstAmount + order.deliveryCharge;
+        const total = order.total;
         const status = STATUS_CONFIG[order.status];
 
         return (

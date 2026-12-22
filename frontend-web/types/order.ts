@@ -18,12 +18,24 @@ export interface Order {
   addressId: string;
   /** Buyer's uid — present on admin reads. */
   customerId?: string;
-  amount: number; // artwork's customerPrice at time of purchase
+  /** The artwork's customerPrice at time of purchase. **GST is already
+   *  inside this figure** — see [gstAmount]. Adding gstAmount to
+   *  deliveryCharge would double-count the tax, which is the invoice
+   *  bug the client flagged 22 Dec 2026 (artist "The devine ocean"
+   *  showed total ₹305.92 against Shiprocket's correct ₹299 docket). */
+  amount: number;
+  /** The GST portion ALREADY inside [amount] — informational only, shown
+   *  on the invoice line "of which ₹X is GST". NEVER add to total. */
   gstAmount: number;
   deliveryCharge: number;
   /** Customer convenience fee, and the 18% service GST on it. Both 0 today. */
   convenienceFee: number;
   convenienceGst: number;
+  /** The authoritative total the customer actually paid, straight from
+   *  the server's `totalPaise` (= what Razorpay captured). Use this
+   *  everywhere a total is shown rather than hand-summing amount +
+   *  gstAmount + deliveryCharge — the GST would be double-counted. */
+  total: number;
   status: OrderStatus;
   createdAt: string; // ISO date
   /** Snapshot of what was bought, joined by the API. Null if the artwork was removed. */

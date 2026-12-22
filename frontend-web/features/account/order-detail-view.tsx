@@ -217,13 +217,7 @@ export function OrderDetailView({ orderId }: { orderId: string }) {
                 <RequestRefundDialog
                   orderId={order.id}
                   artworkTitle={artwork?.title ?? "Artwork"}
-                  totalLabel={formatINR(
-                    order.amount +
-                      order.gstAmount +
-                      order.deliveryCharge +
-                      order.convenienceFee +
-                      order.convenienceGst,
-                  )}
+                  totalLabel={formatINR(order.total)}
                 />
               </div>
             </div>

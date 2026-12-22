@@ -262,6 +262,11 @@ export function toOrder(dto: OrderDto): Order {
     deliveryCharge: paiseToRupees(dto.deliveryChargePaise),
     convenienceFee: paiseToRupees(dto.convenienceFeePaise),
     convenienceGst: paiseToRupees(dto.convenienceGstPaise ?? 0),
+    // The authoritative total — what Razorpay actually captured. Use
+    // this instead of amount + gstAmount + deliveryCharge (GST is
+    // already inside amount, so hand-summing double-counts it — the
+    // 22 Dec 2026 "Devine ocean" invoice mismatch).
+    total: paiseToRupees(dto.totalPaise),
     status: dto.status,
     createdAt,
     statusHistory: dto.statusHistory?.length ? dto.statusHistory : [{ status: dto.status, changedAt: createdAt }],

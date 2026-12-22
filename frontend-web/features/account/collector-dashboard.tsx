@@ -119,7 +119,7 @@ export function CollectorDashboard() {
                     </p>
                   </div>
                   <PriceTag
-                    amount={order.amount + order.gstAmount + order.deliveryCharge}
+                    amount={order.total}
                     className="text-sm"
                     showGstNote
                   />

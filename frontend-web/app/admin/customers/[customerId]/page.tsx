@@ -29,7 +29,8 @@ function AdminCustomerDetailBody({ customerId }: { customerId: string }) {
   const { user, orders, addresses } = data;
   const lifetimeValue = orders
     .filter((o) => o.status !== "cancelled")
-    .reduce((sum, o) => sum + o.amount + o.gstAmount + o.deliveryCharge, 0);
+    // GST is already inside amount; use the authoritative server total.
+    .reduce((sum, o) => sum + o.total, 0);
 
   return (
     <div className="space-y-6">
@@ -76,7 +77,7 @@ function AdminCustomerDetailBody({ customerId }: { customerId: string }) {
 
 function OrderRow({ order }: { order: Order }) {
   const { data: artwork } = useArtwork(order.artworkId);
-  const total = order.amount + order.gstAmount + order.deliveryCharge;
+  const total = order.total;
   return (
     <li>
       <Link
