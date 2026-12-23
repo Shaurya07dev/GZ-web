@@ -346,7 +346,7 @@ function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur-md sm:px-8 lg:px-10">
-      {/* Mobile layout: hamburger + GZ logo centered + bell + avatar */}
+      {/* Mobile layout: hamburger + wordmark + bell + avatar */}
       <div className="flex flex-1 items-center gap-3 lg:hidden">
         <button
           aria-label="Open menu"
@@ -356,7 +356,7 @@ function Topbar({ onMenuClick }: { onMenuClick: () => void }) {
           <Menu className="size-5" />
         </button>
         <div className="flex flex-1 flex-col">
-          <span className="font-display text-xs font-bold uppercase tracking-widest text-gold-bright leading-none">GZ GalleryZone</span>
+          <span className="font-wordmark text-sm tracking-[0.12em] text-gold-bright leading-none">GalleryZone</span>
           <span className="text-[10px] text-muted-foreground leading-none mt-0.5">Aggregator Portal</span>
         </div>
         <NotificationsPopover />
