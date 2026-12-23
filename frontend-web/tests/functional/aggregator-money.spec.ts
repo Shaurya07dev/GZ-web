@@ -139,8 +139,12 @@ test('month 1: the aggregator sets the price and every figure follows it', async
   await expect(row(page, 'What customers see')).toContainText('₹1,57,500');
   await expect(row(page, /^GST \(5%\)$/)).toContainText('₹7,500');
   await expect(row(page, /^Artist.s price$/)).toContainText('₹1,00,000');
-  await expect(row(page, /GalleryZone \(80% of the markup\)/)).toContainText('₹43,150'); // 80% of the markup plus the aggregator's 2% convenience fee
-  await expect(row(page, /Your commission if it sells here \(20%\)/)).toContainText('₹6,850'); // 20% of the markup less that fee
+  // Bug #93 revert (23 Dec 2026): the 2% aggregator convenience fee that
+  // skewed the split to 89/11 is now 0, so the on-screen "80% / 20%" labels
+  // are arithmetically true — markup ₹50,000 splits cleanly into ₹40,000
+  // for GalleryZone and ₹10,000 for the aggregator.
+  await expect(row(page, /GalleryZone \(80% of the markup\)/)).toContainText('₹40,000');
+  await expect(row(page, /Your commission if it sells here \(20%\)/)).toContainText('₹10,000');
   await expect(row(page, 'Advance (5%)')).toContainText('₹7,500');
   await expect(row(page, 'Pay now through Razorpay')).toContainText('₹10,000');
   await expect(page.getByRole('status')).toHaveCount(0);
