@@ -57,9 +57,10 @@ const R = (rupees: number) => Math.round(rupees * 100);
   // Client reversal 8 Dec 2026 ("flip" ask): marketplace customer no
   // longer carries the Razorpay fee -- GalleryZone absorbs the gateway
   // charge so the buyer sees display price + delivery and nothing else.
-  // The 2% convenience line now lives only on the aggregator channel
-  // via aggregatorConvenienceRate (deducted from the aggregator's
-  // commission, invisible to the walk-in buyer).
+  // Note (23 Dec 2026 fix for bug #93): the aggregator-side mirror of
+  // this convenience fee is also 0 now -- see the aggregatorCommissionOf
+  // tests below. Deducting it from the aggregator's slab made the UI
+  // "20%/80%" labels wrong and hit cash sales where no gateway is used.
   assert.equal(checkout.convenienceFee, 0, "marketplace no longer charges Razorpay passthrough");
   assert.equal(checkout.convenienceGst, 0, "no service GST because no convenience fee");
   assert.equal(
@@ -137,8 +138,9 @@ const R = (rupees: number) => Math.round(rupees * 100);
 // Both columns hit checkoutTotal (the marketplace flow). After the 8 Dec
 // 2026 flip, convenience is 0 and the buyer's total is just display +
 // delivery. The aggregator channel does NOT use checkoutTotal -- its
-// postings live in aggregatorSalePostings/aggregatorCommissionOf, which
-// is where the new aggregatorConvenienceRate deduction lands.
+// postings live in aggregatorSalePostings/aggregatorCommissionOf. The
+// aggregatorConvenienceRate deduction that briefly lived there was
+// reverted 23 Dec 2026 (bug #93); the aggregator keeps the full 20% slab.
 {
   const withAggregator = R(157_500); // withGst(1,50,000)
   const marketplaceOnly = R(136_500); // withGst(1,30,000)
@@ -179,18 +181,18 @@ const R = (rupees: number) => Math.round(rupees * 100);
   assert.equal(commissionAsService.totalPaise, R(5_900));
 }
 
-// --- Aggregator commission (MOU §8 + AD1 part 2, 8 Dec 2026) ---------------
-// Slab commission used to go straight to the aggregator: 20% x (150,000 -
-// 100,000) = 10,000. The 2% platform-service fee now moves off the
-// marketplace buyer and lands here: aggregatorConvenienceRate x displayPrice
-// = 2% x 157,500 = 3,150 is deducted from the aggregator's slab, so they
-// keep 6,850 instead of 10,000. Platform_revenue absorbs the extra 3,150
-// automatically because it's the sale's residual leg.
+// --- Aggregator commission (MOU §8) -----------------------------------------
+// Slab commission goes straight to the aggregator: 20% x (150,000 - 100,000)
+// = 10,000. The 2% platform-service fee that briefly deducted from this
+// commission (AD1 part 2, 8 Dec 2026 → reverted 23 Dec 2026 per client bug
+// report #93) is now 0 in the default seed, so the on-screen "20/80" labels
+// are arithmetically true again and cash sales no longer get a phantom
+// gateway deduction.
 {
   const artistPrice = R(100_000);
   const display = R(157_500);
-  assert.equal(aggregatorCommissionOf(display, artistPrice, rates), R(6_850), "20% * 50,000 - 2% * 157,500");
-  assert.equal(aggregatorCommissionOf(displayPriceOfHelper(R(90_000), rates), artistPrice, rates), 0, "floors at 0 when the convenience fee would push commission negative");
+  assert.equal(aggregatorCommissionOf(display, artistPrice, rates), R(10_000), "20% * 50,000 markup, no convenience deduction");
+  assert.equal(aggregatorCommissionOf(displayPriceOfHelper(R(90_000), rates), artistPrice, rates), 0, "zero commission when the aggregator's price is at or below the artist's");
 }
 
 // --- Aggregator incentive tier (MOU 2026.3 §9.4) ---------------------------
@@ -228,7 +230,7 @@ function displayPriceOfHelper(preTax: number, r: typeof rates): number {
 {
   assert.equal(exGst(R(157_500), rates) - R(100_000), R(50_000), "GST base excludes markup only, not commission math");
   const commission = aggregatorCommissionOf(R(157_500), R(100_000), rates);
-  assert.equal(commission, R(6_850), "commission is untaxed: slab 10,000 minus 2% convenience fee 3,150");
+  assert.equal(commission, R(10_000), "commission is untaxed: full 20% * 50,000 markup, no convenience deduction");
   const settlement = artistSettlementOf(R(100_000), "aggregator", rates);
   assert.ok(!("gst" in settlement), "the artist is never charged the 5% artwork GST — only 18% on services");
 }

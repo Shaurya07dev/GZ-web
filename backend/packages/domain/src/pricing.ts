@@ -184,13 +184,23 @@ export const DEFAULT_RATE_SEED: PricingRates = {
   // Was 0.02 ("flip" client ask, 8 Dec 2026): a direct marketplace
   // customer no longer pays a 2% Razorpay-passthrough line. GalleryZone
   // absorbs the gateway fee on marketplace orders so the buyer sees
-  // display price + delivery and nothing else. On aggregator-channel
-  // sales a 2% platform-service fee is charged separately via
-  // `aggregatorConvenienceRate` (deducted from the aggregator's
-  // commission) -- that lives outside the buyer's visible price, so the
-  // walk-in customer still just pays the display tag.
+  // display price + delivery and nothing else.
   customerConvenienceRate: 0,
-  aggregatorConvenienceRate: 0.02,
+  // Reverted to 0 (23 Dec 2026, client bug report #93): the "flip" was
+  // meant to stop charging the marketplace BUYER a 2% convenience line;
+  // moving it onto the aggregator was an internal implementation choice
+  // that the client never approved. It (a) made the on-screen 20/80
+  // split arithmetically false (true aggregator share was ~11% on a
+  // ₹1,000/₹1,300 example) without any UI mention of the fee, (b)
+  // applied even to cash sales where there is no gateway charge to
+  // pass through, and (c) made the Flutter app's ₹60 disagree with the
+  // server's ₹33 on the same inputs. MOU 2026.4 §9.10 allows passing
+  // gateway charges on when they actually occur; it does not mandate a
+  // flat 2% on every aggregator sale. If a per-sale gateway-cost
+  // passthrough is reintroduced later, it should be its own line in
+  // the settlement breakdown and should only fire when the sale was
+  // actually prepaid.
+  aggregatorConvenienceRate: 0,
   nfcTagChargePaise: 10_000, // ₹100
   subscriptionFeePaise: 120_000, // ₹1,200
   deliveryChargePaise: 250_000, // ₹2,500

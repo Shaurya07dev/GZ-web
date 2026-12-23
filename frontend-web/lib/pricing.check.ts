@@ -98,19 +98,24 @@ assert.equal(
   "5% advance on the pre-tax 1,50,000",
 );
 
-// AD1 part 2, 8 Dec 2026: 2% platform-service fee lands on the
-// aggregator. Slab = 20% * 50,000 = 10,000; convenience = 2% * 157,500
-// = 3,150; aggregator keeps 6,850.
+// MOU §8 slab commission, full 20% of the markup. Bug #93 revert
+// (23 Dec 2026): the 2% platform-service deduction that AD1 part 2
+// added on 8 Dec was removed because it made the on-screen 20/80
+// labels arithmetically false and hit cash sales where no gateway
+// charge is actually passed through. Aggregator now keeps the full
+// 20% × markup — matching the client's expected ₹60 on a
+// ₹1,000 / ₹1,300 example (markup ₹300 × 0.2 = ₹60).
 assert.equal(
   aggregatorCommissionOf(aggregatorDisplay, ARTIST_PRICE),
-  6_850,
-  "20% * 50,000 slab minus 2% * 157,500 convenience",
+  10_000,
+  "20% * 50,000 markup",
 );
-// At the no-markup price, the slab is 20% * 30,000 = 6,000 and the
-// convenience 2% * 136,500 = 2,730 — aggregator keeps 3,270.
-assert.equal(aggregatorCommissionOf(displayPriceOf(ARTIST_PRICE), ARTIST_PRICE), 3_270);
-// Below artist price: slab is 0, convenience would push negative, floors at 0.
-assert.equal(aggregatorCommissionOf(withGst(90_000), ARTIST_PRICE), 0, "no negative commission");
+// At GalleryZone's default marked-up price (basePriceOf: +30% over
+// the artist), markup is ₹30,000 and the aggregator keeps 20% × that
+// = ₹6,000.
+assert.equal(aggregatorCommissionOf(displayPriceOf(ARTIST_PRICE), ARTIST_PRICE), 6_000);
+// Below the artist's price, there is no markup to share — commission 0.
+assert.equal(aggregatorCommissionOf(withGst(90_000), ARTIST_PRICE), 0, "no commission when priced below the artist");
 
 const artistOnAggregator = artistSettlementOf(ARTIST_PRICE, "aggregator", false);
 assert.equal(artistOnAggregator.deliveryDeduction, 2_500);
@@ -131,7 +136,7 @@ assert.equal(artistOnAggregatorPastTheLine.net, 93_860, "past the line: 93,860")
 // service GST + TDS — both of which are owed to the government, not
 // GalleryZone, so they must be added to moneyOut rather than left inside the
 // artist's net for GalleryZone's margin to still balance.
-const aggregatorSettlement = 7_500 + DELIVERY_CHARGE + 6_850; // advance back + delivery back + commission (AD1 part 2: 2% convenience moved onto the aggregator)
+const aggregatorSettlement = 7_500 + DELIVERY_CHARGE + 10_000; // advance back + delivery back + full 20% × ₹50,000 markup commission
 const moneyIn = aggregatorCheckout.total + 7_500 + DELIVERY_CHARGE;
 const moneyOut =
   aggregatorCheckout.gstIncluded +
@@ -141,7 +146,7 @@ const moneyOut =
   artistOnAggregator.net +
   artistOnAggregator.serviceGstDeduction +
   artistOnAggregator.tdsDeduction;
-assert.equal(moneyIn - moneyOut, 46_150, "GalleryZone keeps 46,150 on an aggregator sale (43,000 old margin + 3,150 convenience from the aggregator's commission); TDS and service GST remain pass-through");
+assert.equal(moneyIn - moneyOut, 43_000, "GalleryZone keeps 43,000 on an aggregator sale (80% of ₹50,000 markup = ₹40,000, plus ₹3,000 of the artist's convenience+technology shares that flow to GZ after the ₹540 service GST passthrough); TDS and service GST remain pass-through");
 
 // --- Working the ladder backwards -------------------------------------------
 
@@ -190,11 +195,11 @@ assert.ok(
   "taxing the whole order total would be more than taxing the artwork alone",
 );
 
-// Commission is not taxed — slab share of markup, then the 2% platform
-// convenience fee comes off the top (AD1 part 2). No GST on either leg.
+// Commission is not taxed — full 20% slab share of the markup, no
+// convenience deduction (bug #93 revert, 23 Dec 2026). No GST either.
 assert.equal(
   aggregatorCommissionOf(aggregatorDisplay, ARTIST_PRICE),
-  Math.round(50_000 * 0.2) - Math.round(157_500 * 0.02),
+  Math.round(50_000 * 0.2),
   "commission carries no GST of its own",
 );
 
@@ -236,18 +241,17 @@ assert.deepEqual(
 );
 
 // What each price means for everyone, before GST in, display price out.
-// AD1 part 2, 8 Dec 2026: 2% platform-service fee (of displayPrice)
-// comes out of the aggregator's slab share, so their take is smaller
-// and GalleryZone's share is larger by the same amount.
+// Bug #93 revert (23 Dec 2026): aggregator keeps the full 20% slab, no
+// convenience fee deduction — on-screen "20/80" labels now match reality.
 assert.deepEqual(
   aggregatorTermsAt({ sellingPrice: 150_000, artistPrice: ARTIST_PRICE }),
-  { displayPrice: 157_500, gst: 7_500, markup: 50_000, commission: 6_850, galleryZoneShare: 43_150 },
-  "client's 1,50,000 example: slab 10,000 - convenience 3,150 = 6,850",
+  { displayPrice: 157_500, gst: 7_500, markup: 50_000, commission: 10_000, galleryZoneShare: 40_000 },
+  "client's 1,50,000 example: slab 20% × 50,000 markup = 10,000",
 );
 assert.deepEqual(
   aggregatorTermsAt({ sellingPrice: 130_000, artistPrice: ARTIST_PRICE }),
-  { displayPrice: 136_500, gst: 6_500, markup: 30_000, commission: 3_270, galleryZoneShare: 26_730 },
-  "keeping GalleryZone's price: slab 6,000 - convenience 2,730 = 3,270",
+  { displayPrice: 136_500, gst: 6_500, markup: 30_000, commission: 6_000, galleryZoneShare: 24_000 },
+  "keeping GalleryZone's price: slab 20% × 30,000 markup = 6,000",
 );
 assert.equal(aggregatorTermsAt({ sellingPrice: 90_000, artistPrice: ARTIST_PRICE }).commission, 0, "never a negative commission");
 assert.equal(aggregatorTermsAt({ sellingPrice: 100_000, artistPrice: ARTIST_PRICE, gstRate: 0.12 }).displayPrice, 112_000, "the GST rate comes from the caller");

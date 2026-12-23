@@ -57,13 +57,18 @@ export const AGGREGATOR_ADVANCE_RATE = 0.05;
 /** Aggregator MOU §8 — 20% of (selling price − artist price). */
 export const AGGREGATOR_COMMISSION_RATE = 0.2;
 
-/** Platform-service fee on aggregator sales (AD1 part 2, 8 Dec 2026).
- *  Deducted from the slab commission the aggregator would otherwise
- *  keep -- walk-in buyer sees no change, artist sees no change, only
- *  the aggregator's take shrinks. Companion to the removed 2% customer
- *  convenience fee on the marketplace side: the "2% convenience" moved
- *  from the marketplace buyer onto the aggregator here. */
-export const AGGREGATOR_CONVENIENCE_RATE = 0.02;
+/** Platform-service fee on aggregator sales. Reverted to 0 on 23 Dec
+ *  2026 (client bug report #93): the original 8 Dec "move 2% off the
+ *  marketplace buyer onto the aggregator" decision made the on-screen
+ *  "20%/80% split" labels arithmetically wrong (true share ~11%/89%
+ *  on a ₹1,000/₹1,300 example), applied even to cash sales where no
+ *  gateway charge is passed through, and made the Flutter app's ₹60
+ *  disagree with the server's ₹33 on the same inputs. Kept as a zero
+ *  constant (not deleted) so admin can turn it back on via rate
+ *  config if a per-sale gateway-cost passthrough is reintroduced
+ *  later. Mirrors `aggregatorConvenienceRate: 0` in the backend's
+ *  DEFAULT_RATE_SEED. */
+export const AGGREGATOR_CONVENIENCE_RATE = 0;
 
 // Deducted from the artist's settlement on aggregator sales only. Confirmed by
 // the client (25 Aug): "in the marketplace we pay 100% of the artist quoted
