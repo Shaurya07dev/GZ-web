@@ -1,6 +1,5 @@
 "use client";
 
-import { use } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
@@ -15,8 +14,7 @@ function formatDate(iso: string | null): string {
   }).format(new Date(iso));
 }
 
-export function BlogPublicDetail({ slugPromise }: { slugPromise: Promise<string> }) {
-  const slug = use(slugPromise);
+export function BlogPublicDetail({ slug }: { slug: string }) {
   const { data: blog, isPending, isError } = usePublishedBlog(slug);
 
   if (isPending) {
