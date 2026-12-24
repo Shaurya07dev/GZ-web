@@ -16,53 +16,58 @@
  *   --font-wordmark GZWordmark-Medium (local, brand lockup)
  */
 
+/*
+  Theme tokens: `:root` carries the LIGHT palette (warm greige, same as
+  .in's :root), `.dark` overrides with the DARK palette (near-black +
+  brass, same as .in's .dark). Toggle is wired via next-themes with
+  `attribute="class"` + `defaultTheme="dark"` — matches .in exactly, so
+  a user who set light on .in also lands on light here.
+*/
 :root {
-  /* .in `.dark` palette, verbatim (frontend-web/app/globals.css). The
-     .art site is dark-always — if a light mode ships, add .light here
-     with the same values .in's :root carries.                           */
+  /* .in light palette ('warm greige', frontend-web/app/globals.css :root). */
 
   /* Paper / ink */
-  --background: #0b0a08;
-  --foreground: #f1ece0;
+  --background: #F3EFE9;
+  --foreground: #211E18;
   --bg: var(--background);
   --fg: var(--foreground);
 
-  /* Elevated surfaces — card at the base, popover one notch up */
-  --card: #141209;
-  --card-foreground: #f1ece0;
-  --popover: #141209;
-  --popover-foreground: #f1ece0;
+  /* Elevated surfaces */
+  --card: #EAE6DF;
+  --card-foreground: #211E18;
+  --popover: #EAE6DF;
+  --popover-foreground: #211E18;
   --bg-elev-1: var(--card);
-  --bg-elev-2: #1c1a12;
+  --bg-elev-2: #E2DDD6;
 
-  /* Brass — three gold stops, same as .in's dark theme */
-  --gold: #c89a4a;
-  --gold-bright: #e9c57a;
-  --gold-deep: #8a6423;
+  /* Brass — three gold stops, darker on light bg for contrast */
+  --gold: #a9782c;
+  --gold-bright: #8a6423;
+  --gold-deep: #6e4f1b;
   --gold-soft: color-mix(in oklab, var(--gold) 12%, transparent);
 
   --primary: var(--gold);
-  --primary-foreground: #171310;
+  --primary-foreground: #F3EFE9;
 
-  --secondary: #1c1a12;
-  --secondary-foreground: #f1ece0;
+  --secondary: #E2DDD6;
+  --secondary-foreground: #211E18;
 
-  --muted: #17150e;
-  --muted-foreground: #9c9686;
+  --muted: #E5E0D9;
+  --muted-foreground: #867E74;
   --fg-dim: var(--muted-foreground);
-  --muted-soft: #645a50;
+  --muted-soft: #C9C1B3;
 
-  --accent: #1c1a12;
-  --accent-foreground: #f1ece0;
+  --accent: #E2DDD6;
+  --accent-foreground: #211E18;
 
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-soft: color-mix(in oklab, var(--destructive) 15%, transparent);
-  --success: #7bbd97;
+  --success: #3f8f5f;
   --success-soft: color-mix(in oklab, var(--success) 15%, transparent);
 
-  --border: color-mix(in oklab, var(--foreground) 10%, transparent);
-  --border-strong: color-mix(in oklab, var(--foreground) 18%, transparent);
-  --input: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --border: color-mix(in oklab, var(--foreground) 13%, transparent);
+  --border-strong: color-mix(in oklab, var(--foreground) 22%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 15%, transparent);
   --ring: var(--gold);
 
   /* Type — matches .in's Playfair Display + Inter + GZ wordmark.
@@ -100,6 +105,45 @@
   /* Motion — same ease-out curve .in uses on the passport (globals.css) */
   --easing: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-out: var(--easing);
+}
+
+/* Dark theme overrides. Applied when next-themes puts `class="dark"` on
+   <html>. The structural tokens (spacing, radii, motion) inherit from
+   :root — only the color palette changes. Verbatim from .in's .dark
+   block (frontend-web/app/globals.css) so the two sites stay in lock
+   step. */
+.dark {
+  --background: #0b0a08;
+  --foreground: #f1ece0;
+
+  --card: #141209;
+  --card-foreground: #f1ece0;
+  --popover: #141209;
+  --popover-foreground: #f1ece0;
+  --bg-elev-2: #1c1a12;
+
+  --gold: #c89a4a;
+  --gold-bright: #e9c57a;
+  --gold-deep: #8a6423;
+
+  --primary: var(--gold);
+  --primary-foreground: #171310;
+
+  --secondary: #1c1a12;
+  --secondary-foreground: #f1ece0;
+
+  --muted: #17150e;
+  --muted-foreground: #9c9686;
+  --muted-soft: #645a50;
+
+  --accent: #1c1a12;
+  --accent-foreground: #f1ece0;
+
+  --success: #7bbd97;
+
+  --border: color-mix(in oklab, var(--foreground) 10%, transparent);
+  --border-strong: color-mix(in oklab, var(--foreground) 18%, transparent);
+  --input: color-mix(in oklab, var(--foreground) 12%, transparent);
 }
 
 *, *::before, *::after {
@@ -377,7 +421,7 @@ button:disabled { cursor: not-allowed; }
 .badge-gold { color: var(--gold); border-color: var(--gold); }
 .badge-success { color: var(--success); background: var(--success-soft); border-color: transparent; }
 .badge-destructive { color: var(--destructive); background: var(--destructive-soft); border-color: transparent; }
-.badge-muted { color: var(--muted); border-color: var(--muted-soft); }
+.badge-muted { color: var(--muted-foreground); border-color: var(--muted-soft); }
 
 /* --- Typography helpers --- */
 
@@ -393,7 +437,7 @@ button:disabled { cursor: not-allowed; }
 /* .wordmark lives up near the font tokens — using the GZ wordmark
    local font so it reads as the brand lockup, same as .in's header. */
 
-.muted { color: var(--muted); }
+.muted { color: var(--muted-foreground); }
 .dim { color: var(--fg-dim); }
 .strong { color: var(--fg); font-weight: 500; }
 
@@ -474,8 +518,35 @@ button:disabled { cursor: not-allowed; }
 }
 .user-chip {
   font-size: 0.82rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
   padding: 0 var(--sp-2);
+}
+
+/* --- Light/dark theme toggle (see app/theme-toggle.tsx) --- */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 150ms var(--easing), background-color 150ms var(--easing);
+}
+.theme-toggle:hover {
+  color: var(--gold-bright);
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+}
+.theme-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 40%, transparent);
+}
+.theme-toggle-placeholder {
+  pointer-events: none;
 }
 
 /* --- Header user menu --- */
@@ -533,7 +604,7 @@ button:disabled { cursor: not-allowed; }
 .user-menu-sub {
   margin: 2px 0 var(--sp-2);
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
   padding: 0 10px;
 }
 .user-menu-sep {
@@ -746,7 +817,7 @@ button:disabled { cursor: not-allowed; }
   flex-wrap: wrap;
 }
 .page-head h1 { margin: 0; }
-.page-head p { margin: 6px 0 0; color: var(--muted); }
+.page-head p { margin: 6px 0 0; color: var(--muted-foreground); }
 
 /* --- Stats row --- */
 
@@ -1566,7 +1637,7 @@ strong.accent {
 .empty p {
   max-width: 420px;
   margin: 0 auto var(--sp-5);
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* --- Breadcrumb / back link --- */
@@ -1576,7 +1647,7 @@ strong.accent {
   align-items: center;
   gap: 6px;
   font-size: 0.85rem;
-  color: var(--muted);
+  color: var(--muted-foreground);
   margin-bottom: var(--sp-3);
 }
 .back-link:hover { color: var(--gold-bright); }
@@ -1587,7 +1658,7 @@ strong.accent {
   padding: var(--sp-8) var(--sp-5);
   border-top: 1px solid var(--border);
   text-align: center;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 0.85rem;
 }
 

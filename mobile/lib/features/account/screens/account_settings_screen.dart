@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/adaptive.dart';
 import '../../../core/motion.dart';
+import '../../../core/theme/theme_mode_provider.dart';
 import '../../../data/models/customer.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../auth/screens/login_screen.dart';
@@ -158,6 +159,8 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
                           label: const Text('Sign out'),
                         ),
                         const Divider(height: 32),
+                        _ThemeModeTile(),
+                        const Divider(height: 32),
                         const DeleteAccountTile(),
                       ],
                     ),
@@ -165,6 +168,32 @@ class _AccountSettingsScreenState extends ConsumerState<AccountSettingsScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// Light/dark toggle. Stateless — reads the current mode from
+/// themeModeProvider and writes through the notifier's toggle(). Mirrors
+/// the SwitchMode button on .in's web header + .art's ThemeToggle.
+class _ThemeModeTile extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final mode = ref.watch(themeModeProvider);
+    final isDark = mode == ThemeMode.dark;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(
+        isDark ? LucideIcons.moon : LucideIcons.sun,
+        color: Theme.of(context).colorScheme.tertiary,
+      ),
+      title: const Text('Appearance'),
+      subtitle: Text(isDark ? 'Dark mode' : 'Light mode'),
+      trailing: Switch.adaptive(
+        value: isDark,
+        onChanged: (_) =>
+            ref.read(themeModeProvider.notifier).toggle(),
+      ),
+      onTap: () => ref.read(themeModeProvider.notifier).toggle(),
     );
   }
 }
