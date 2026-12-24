@@ -97,12 +97,12 @@ class ArtistShell extends ConsumerWidget {
             leading: Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
-                size.isExpanded ? 'GalleryZone' : 'GZ',
+                'GalleryZone',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   fontFamily: AppTheme.wordmarkFamily,
-                  fontSize: 15,
+                  fontSize: size.isExpanded ? 15 : 11,
                   color: Theme.of(context).colorScheme.tertiary,
-                  letterSpacing: 2,
+                  letterSpacing: size.isExpanded ? 2 : 0.5,
                 ),
               ),
             ),

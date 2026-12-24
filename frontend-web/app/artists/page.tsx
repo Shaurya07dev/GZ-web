@@ -1,13 +1,17 @@
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { Prefetched } from "@/components/providers/prefetched";
+import { artistDirectoryQuery } from "@/hooks/usePublic";
 import { ArtistDirectoryGrid } from "@/features/artists/artist-directory-grid";
 
 export const metadata: Metadata = {
-  title: "Artists | GalleryZone",
+  title: "Independent Indian Artists | GalleryZone",
   description:
     "Meet the independent, verified artists selling original artwork on GalleryZone.",
 };
+
+export const revalidate = 300;
 
 export default function ArtistsDirectoryPage() {
   return (
@@ -28,7 +32,9 @@ export default function ArtistsDirectoryPage() {
         </section>
 
         <section className="px-6 py-10 lg:px-10">
-          <ArtistDirectoryGrid />
+          <Prefetched queries={[artistDirectoryQuery]}>
+            <ArtistDirectoryGrid />
+          </Prefetched>
         </section>
       </main>
       <SiteFooter />

@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { CookieConsentBanner } from "@/components/cookie-consent-banner";
 import { MobileBottomNav } from "@/components/shared/mobile-bottom-nav";
 import { AssistantWidget } from "@/features/assistant/assistant-widget";
+import { SITE_URL } from "@/lib/verify-url";
 import "./globals.css";
 
 const playfair = Playfair_Display({
@@ -33,9 +34,14 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: "GalleryZone | Your Art Deserves an Identity",
   description:
-    "A trusted digital ecosystem for original artwork, artists and collectors.",
+    "Buy original artwork from verified Indian artists. Every piece on GalleryZone carries a digital passport and a certificate of authenticity.",
+  // "./" resolves to each page's own path, without query strings.
+  alternates: { canonical: "./" },
+  openGraph: { siteName: "GalleryZone", type: "website", locale: "en_IN", url: "./" },
+  twitter: { card: "summary_large_image" },
   // Google Search Console site verification — required for Play Console's
   // "verify organization's website" step so Android apps can publish under
   // the Galleryzone Private Limited organisation. Next.js renders this as

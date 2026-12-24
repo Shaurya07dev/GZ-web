@@ -143,8 +143,8 @@ class GalleryZoneApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      // Dark is the app's default (matches .in and .art's defaultTheme=
-      // "dark"), overridable via the account-screen toggle. User's choice
+      // Light (cream) is the app's default: the client wants no black by
+      // default. Overridable via the account-screen toggle. User's choice
       // persists to SharedPreferences through themeModeProvider and is
       // read synchronously on cold start so there's no first-frame flash.
       themeMode: ref.watch(themeModeProvider),

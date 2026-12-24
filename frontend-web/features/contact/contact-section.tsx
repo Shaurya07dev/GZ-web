@@ -40,14 +40,18 @@ const EMPTY_FORM: ContactFormData = {
 // A button elsewhere on the site can open it with the kind already chosen, as /contact?type=advertisement.
 export function ContactSection() {
   return (
-    <Suspense>
-      <ContactForm />
+    // The fallback is the form with nothing chosen, so the page's HTML is never empty.
+    <Suspense fallback={<ContactForm />}>
+      <ContactFormFromUrl />
     </Suspense>
   );
 }
 
-function ContactForm() {
-  const preselected = enquiryTypeFrom(useSearchParams().get("type"));
+function ContactFormFromUrl() {
+  return <ContactForm preselected={enquiryTypeFrom(useSearchParams().get("type"))} />;
+}
+
+function ContactForm({ preselected }: { preselected?: ReturnType<typeof enquiryTypeFrom> }) {
   const [form, setForm] = useState<ContactFormData>({ ...EMPTY_FORM, type: preselected ?? "" });
   const [submitted, setSubmitted] = useState(false);
   const submit = useSubmitEnquiryMutation();

@@ -392,14 +392,4 @@ export const authService = {
     signOut();
     await firebaseSignOut(firebaseAuth()).catch(() => {});
   },
-
-  /** Current profile, or null when signed out / no profile. */
-  me: async (): Promise<CurrentUser | null> => {
-    try {
-      return await http.get<CurrentUser>("/v1/auth/me");
-    } catch (error) {
-      if (isApiError(error, 401)) return null;
-      throw error;
-    }
-  },
 };

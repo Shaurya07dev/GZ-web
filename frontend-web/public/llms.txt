@@ -1,0 +1,12 @@
+# GalleryZone
+
+> An Indian marketplace for original artwork. Artists list their own work, and each piece carries a certificate of authenticity and a digital passport.
+
+## Public pages
+- [Marketplace](https://www.galleryzone.in/marketplace): original artwork for sale
+- [Artists](https://www.galleryzone.in/artists): artist profiles
+- [About](https://www.galleryzone.in/about)
+- [Our mission](https://www.galleryzone.in/our-mission)
+- [FAQ](https://www.galleryzone.in/faq)
+- [Blogs](https://www.galleryzone.in/blogs): notes from the artists
+- [Contact](https://www.galleryzone.in/contact)

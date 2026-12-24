@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { Plus, Minus } from "lucide-react";
 import { FAQ_ITEMS } from "./faq-data";
 
@@ -84,23 +84,20 @@ function FaqAccordionItem({ item }: { item: (typeof FAQ_ITEMS)[number] }) {
         </span>
       </button>
 
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3, ease: "easeOut" }}
-            className="overflow-hidden"
-          >
-            <div className="border-t border-border px-6 pt-4 pb-6 sm:px-7">
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {item.answer}
-              </p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Always in the HTML so search engines can read the answer. */}
+      <motion.div
+        inert={!open}
+        initial={{ height: 0, opacity: 0 }}
+        animate={open ? { height: "auto", opacity: 1 } : { height: 0, opacity: 0 }}
+        transition={{ duration: 0.3, ease: "easeOut" }}
+        className="overflow-hidden"
+      >
+        <div className="border-t border-border px-6 pt-4 pb-6 sm:px-7">
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {item.answer}
+          </p>
+        </div>
+      </motion.div>
     </motion.div>
   );
 }
