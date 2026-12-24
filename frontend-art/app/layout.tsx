@@ -46,9 +46,16 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${playfair.variable} ${inter.variable} ${wordmark.variable}`}
+      // Ship SSR with `dark` so the first paint matches defaultTheme="dark"
+      // in providers.tsx — otherwise the warm greige light palette flashes
+      // for one frame before next-themes swaps the class on the client.
+      // suppressHydrationWarning tolerates the one-time server/client class
+      // diff when a returning user has `light` stored in localStorage; same
+      // pattern .in uses in frontend-web/app/layout.tsx.
+      suppressHydrationWarning
+      className={`${playfair.variable} ${inter.variable} ${wordmark.variable} dark`}
     >
-      <body>
+      <body suppressHydrationWarning>
         <Providers>{children}</Providers>
       </body>
     </html>

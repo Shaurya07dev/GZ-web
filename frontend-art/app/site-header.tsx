@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useState } from "react";
 import { useAuthActions, useAuthState } from "@/lib/use-auth";
+import { ThemeToggle } from "./theme-toggle";
 
 // Sticky header with glassmorphism. Logo is the GalleryZone mark + a
 // serif "Oeuvre" wordmark so the two products visibly belong to the
@@ -30,6 +31,7 @@ export function SiteHeader() {
         </Link>
 
         <nav className="nav-group">
+          <ThemeToggle />
           {loading ? null : user ? (
             <>
               <Link href="/oeuvre" className="btn btn-ghost nav-primary">
