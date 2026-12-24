@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gallery_zone/core/api/api_client.dart';
+import 'package:gallery_zone/core/theme/theme_mode_provider.dart';
 import 'package:gallery_zone/features/auth/providers/auth_providers.dart';
 import 'package:gallery_zone/features/update/app_update.dart';
 import 'package:gallery_zone/main.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_http.dart';
 
@@ -55,11 +57,17 @@ void main() {
   });
 
   testWidgets('the update screen replaces the app', (tester) async {
+    // GalleryZoneApp reads the themeMode from a provider that expects a
+    // SharedPreferences override — identical pattern to the main.dart
+    // runApp block, just in the test's mock context.
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           updateRequiredProvider.overrideWith((ref) => true),
           initialRoleProvider.overrideWithValue(null),
+          themeModePrefsProvider.overrideWithValue(prefs),
         ],
         child: const GalleryZoneApp(),
       ),

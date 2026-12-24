@@ -14,6 +14,7 @@ import 'core/push/push_providers.dart';
 import 'core/router/app_router.dart';
 import 'core/storage/secure_session.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_mode_provider.dart';
 import 'data/models/account.dart';
 import 'data/storage/mock_db.dart';
 import 'features/auth/providers/auth_providers.dart';
@@ -47,19 +48,24 @@ Future<void> main() async {
   // shows, or the mark would blink as the native splash comes down.
   await warmSplashMark();
   final overrides = <Override>[];
+  // Shared handle: the themeModePrefsProvider reads its stored light/dark
+  // on first build (synchronously), so the override is needed in BOTH
+  // mock and real branches. Reuses the same SharedPreferences handle
+  // the real branch already loads for NFC + account wipe.
+  final appPrefs = await SharedPreferences.getInstance();
+  overrides.add(themeModePrefsProvider.overrideWithValue(appPrefs));
   if (!AppConfig.useMockBackend) {
     final tokens = TokenManager(
       auth: FirebaseRestAuth(apiKey: AppConfig.firebaseApiKey),
     );
     await tokens.load();
     if (!tokens.hasSession) role = null;
-    final nfcQueuePrefs = await SharedPreferences.getInstance();
-    tokens.onAccountGone = () => wipeAccountData(nfcQueuePrefs);
+    tokens.onAccountGone = () => wipeAccountData(appPrefs);
     overrides.addAll(
       remoteBackendOverrides(
         tokens,
         gateway: const RazorpayGateway(),
-        nfcQueuePrefs: nfcQueuePrefs,
+        nfcQueuePrefs: appPrefs,
       ),
     );
   }
@@ -137,10 +143,11 @@ class GalleryZoneApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      // Light is the app's default, regardless of the device setting. The
-      // dark palette is still built above and still correct; nothing selects
-      // it today.
-      themeMode: ThemeMode.light,
+      // Dark is the app's default (matches .in and .art's defaultTheme=
+      // "dark"), overridable via the account-screen toggle. User's choice
+      // persists to SharedPreferences through themeModeProvider and is
+      // read synchronously on cold start so there's no first-frame flash.
+      themeMode: ref.watch(themeModeProvider),
       routerConfig: ref.watch(routerProvider),
       // Screens with an app bar set the system bars through the theme; this
       // covers the ones without (splash, sign-in), so the bars never flash
