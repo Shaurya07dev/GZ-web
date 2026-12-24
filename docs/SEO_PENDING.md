@@ -56,8 +56,9 @@ Keep keys in Vercel or on your own machine. Never commit them: this repository i
 ## 5. Code work for later
 
 - [ ] **Home page speed on phones.** Lighthouse gave 44/100, with about 2.6 s of blocked time from
-      JavaScript. This pull request makes the headline appear sooner, but does not reduce the JavaScript.
-      Firebase sign-in also loads on public pages; loading it only when needed is the first thing to try.
+      JavaScript. Firebase sign-in no longer loads for signed-out visitors, which takes the JavaScript from
+      614 KB to 522 KB. Measure again after deploy. The next largest pieces are the error reporting (Sentry)
+      and animation libraries.
 - [ ] **Readable artwork addresses**, such as `/marketplace/tigress-glare-DKum6...`. The old addresses are on
       QR codes and must keep working.
 - [ ] **Links to page 2 and beyond of the marketplace.** Paging uses buttons, so Google finds later artworks

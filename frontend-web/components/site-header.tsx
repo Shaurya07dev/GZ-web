@@ -182,6 +182,7 @@ export function SiteHeader() {
                           render={
                             <Link
                               href={option.href}
+                              prefetch={false}
                               className="items-start gap-3"
                             />
                           }
@@ -333,6 +334,7 @@ export function SiteHeader() {
               // crowded the row (wrapping at 360px, overflowing at 320px).
               <Link
                 href="/login"
+                prefetch={false}
                 className="hidden whitespace-nowrap text-sm font-medium text-foreground/85 transition-colors hover:text-foreground sm:inline"
               >
                 Sign In
@@ -398,6 +400,7 @@ export function SiteHeader() {
               ) : (
                 <Link
                   href="/login"
+                  prefetch={false}
                   onClick={() => setMobileOpen(false)}
                   className="text-sm font-medium text-foreground/85 transition-colors hover:text-foreground"
                 >
@@ -510,6 +513,7 @@ export function SiteHeader() {
                     <Link
                       key={option.title}
                       href={option.href}
+                      prefetch={false}
                       onClick={() => setMobileOpen(false)}
                       className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-foreground/90 transition-colors hover:bg-muted"
                     >

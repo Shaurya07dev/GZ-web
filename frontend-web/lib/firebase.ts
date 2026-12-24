@@ -8,6 +8,7 @@
 
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, type Auth } from "firebase/auth";
+import { setTokenSource } from "@/lib/id-token";
 
 function readConfig() {
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
@@ -71,3 +72,6 @@ export async function currentIdToken(): Promise<string | null> {
   // Outside the try: a signed-in user whose token fails still gets the error.
   return auth.currentUser ? auth.currentUser.getIdToken() : null;
 }
+
+// From here on every API request asks Firebase, even before the role cookie is written (sign-in).
+setTokenSource(currentIdToken);

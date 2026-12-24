@@ -44,3 +44,14 @@ test('contact form and FAQ answers are in the first HTML', async ({ request }) =
 test('a blog post that does not exist is a real 404', async ({ request }) => {
   expect((await request.get('/blogs/no-such-post')).status()).toBe(404);
 });
+
+// The Firebase sign-in SDK is heavy, and only signed-in people need it. Links to
+// /login and /register must keep prefetch={false} or this brings it back.
+test('signed-out visitors do not download the Firebase SDK', async ({ page }) => {
+  for (const path of ['/', '/marketplace', '/faq']) {
+    const scripts: Promise<string>[] = [];
+    page.on('response', (r) => { if (/\.js(\?|$)/.test(r.url())) scripts.push(r.text().catch(() => '')); });
+    await page.goto(path, { waitUntil: 'networkidle' });
+    expect((await Promise.all(scripts)).some((s) => s.includes('identitytoolkit')), path).toBe(false);
+  }
+});
