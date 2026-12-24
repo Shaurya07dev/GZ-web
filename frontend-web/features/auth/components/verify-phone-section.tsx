@@ -49,8 +49,8 @@ export function VerifyPhoneSection() {
             Phone verified
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            +91 {existingPhone.replace(/^\+?91/, "")} is confirmed and will
-            receive your order updates on WhatsApp.
+            +91 {existingPhone.replace(/^\+?91/, "")} is confirmed. Choose
+            whether updates come to it on WhatsApp in your notification settings.
           </p>
         </div>
       </div>
@@ -119,8 +119,8 @@ export function VerifyPhoneSection() {
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {existingPhone
-              ? "Your number isn't confirmed yet. Verifying it means order status, OTPs and delivery updates reach you on WhatsApp — otherwise they fall back to email only."
-              : "A verified mobile means order updates and secure actions can reach you on WhatsApp instead of just email."}
+              ? "Your number isn't confirmed yet. Once it is, your order and account updates also come on WhatsApp. You can switch that off in your notification settings."
+              : "Confirm your number and your order and account updates also come on WhatsApp. You can switch that off in your notification settings."}
           </p>
         </div>
       </div>

@@ -4,6 +4,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/auth/firebase_rest_auth.dart';
 import '../../../core/auth/token_manager.dart';
 import '../../../core/config.dart';
+import '../../../core/push/push_providers.dart';
 import '../../../core/storage/secure_session.dart';
 import '../../../data/mock/mock_auth_repository.dart';
 import '../../../data/models/account.dart';
@@ -81,7 +82,10 @@ class SessionNotifier extends Notifier<Role?> {
 
   /// Ends the session everywhere: the server-side tokens, the stored role,
   /// and the cached account. Safe to call twice.
-  Future<void> signOut() async {
+  Future<void> signOut({bool expired = false}) async {
+    await ref
+        .read(fcmServiceProvider)
+        .unregisterCurrentDevice(tellServer: !expired);
     try {
       await ref.read(authRepositoryProvider).signOut();
     } catch (_) {
@@ -111,7 +115,7 @@ class SessionNotifier extends Notifier<Role?> {
   void expire() {
     if (state == null) return;
     ref.read(sessionEndedProvider.notifier).mark();
-    signOut();
+    signOut(expired: true);
   }
 }
 

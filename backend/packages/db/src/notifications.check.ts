@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
-import { listNotifications, markAllNotificationsRead, markNotificationRead, notificationIdFor, plainText, recordNotifications } from "./notifications.ts";
+import { listNotifications, markAllNotificationsRead, markNotificationRead, notificationIdFor, plainText, accountsForEmails, recordNotifications as record } from "./notifications.ts";
 
 type Data = Record<string, unknown>;
 const docs = new Map<string, Data>();
@@ -53,6 +53,12 @@ const db = {
 docs.set("users/alice", { email: "alice@example.com" });
 docs.set("users/bob", { email: "bob@example.com" });
 docs.set("users/carol", { email: "Carol@Example.com" }); // stored as typed at registration
+
+// The way the mail service calls it: addresses in, how many new notifications out.
+async function recordNotifications(d: Firestore, { emails, ...rest }: { key: string; emails: string[]; title: string; body: string; url: string | null }): Promise<number> {
+  const accounts = await accountsForEmails(d, emails);
+  return (await record(d, { ...rest, uids: accounts.map((a) => a.uid) })).length;
+}
 
 const event = { key: "order-paid-buyer/o1", title: "Order confirmed", body: "Your order is in.", url: "/account/orders/o1" };
 assert.equal(await recordNotifications(db, { ...event, emails: ["Alice@Example.com ", "stranger@nowhere.test"] }), 1, "only real accounts are notified; email case is ignored");

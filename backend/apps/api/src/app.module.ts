@@ -53,6 +53,7 @@ import { NfcReminderSweep } from "./nfc-reminders.ts";
 import { AbandonedCartSweep } from "./abandoned-cart.ts";
 import { StaleOrderSweep } from "./stale-order-sweep.ts";
 import { BroadcastFanout } from "./broadcast-fanout.ts";
+import { ReminderSweep } from "./reminders.ts";
 import { Mailer } from "./mail/mailer.ts";
 import { MailOutbox } from "./mail/outbox.ts";
 import { Emails } from "./mail/emails.ts";
@@ -64,6 +65,8 @@ import { FollowsController, WishlistController } from "./wishlist.controller.ts"
 import { OtpController } from "./auth/otp.controller.ts";
 import { AdminSeed } from "./admin-seed.ts";
 import { WhatsAppSender } from "./sms/whatsapp.ts";
+import { WhatsAppOutbox } from "./sms/whatsapp-outbox.ts";
+import { WhatsAppWebhookController } from "./sms/whatsapp-webhook.controller.ts";
 import { EwayBillService } from "./eway-bill/eway-bill.ts";
 import { AdminEwayBillsController } from "./admin-eway-bills.controller.ts";
 import { AdminReservationsController } from "./admin-reservations.controller.ts";
@@ -169,6 +172,7 @@ import { DbModule } from "./db.module.ts";
     WishlistController,
     FollowsController,
     OtpController,
+    WhatsAppWebhookController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
@@ -180,11 +184,13 @@ import { DbModule } from "./db.module.ts";
     AbandonedCartSweep,
     StaleOrderSweep,
     BroadcastFanout,
+    ReminderSweep,
     Mailer,
     MailOutbox,
     Emails,
     PushSender,
     WhatsAppSender,
+    WhatsAppOutbox,
     EwayBillService,
     Razorpay,
     RazorpayX,

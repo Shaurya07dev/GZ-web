@@ -1,4 +1,4 @@
-// Firebase *client* SDK — sign-in only. The browser never reads or writes
+// Firebase *client* SDK — sign-in, and browser notifications if switched on. The browser never reads or writes
 // Firestore directly (firestore.rules is write:false for clients and the
 // NestJS API is the only data path); the SDK exists here purely to obtain
 // an ID token that lib/api.ts forwards as `Authorization: Bearer`.
@@ -20,12 +20,13 @@ function readConfig() {
       "Firebase web config is missing — set NEXT_PUBLIC_FIREBASE_API_KEY / AUTH_DOMAIN / PROJECT_ID / APP_ID in .env.local (see .env.example).",
     );
   }
-  return { apiKey, authDomain, projectId, appId };
+  // Only browser notifications need the sender id (lib/browser-push.ts).
+  return { apiKey, authDomain, projectId, appId, messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID };
 }
 
 let app: FirebaseApp | undefined;
 
-function firebaseApp(): FirebaseApp {
+export function firebaseApp(): FirebaseApp {
   if (!app) app = getApps()[0] ?? initializeApp(readConfig());
   return app;
 }

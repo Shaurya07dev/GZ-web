@@ -318,7 +318,15 @@ class RemoteAuthRepository implements AuthRepository {
 
   @override
   Future<void> sendPhoneOtp({required String phone}) async {
-    await api.post('/v1/auth/phone-otp/send', body: {'phone': phone.trim()});
+    final body = await api.post(
+      '/v1/auth/phone-otp/send',
+      body: {'phone': phone.trim()},
+    );
+    // A 200 can still mean WhatsApp could not deliver; the reason is written
+    // for the person to read.
+    if (body is Map && body['accepted'] == false) {
+      throw Exception(body['reason'] ?? "Couldn't send the code on WhatsApp.");
+    }
   }
 
   @override

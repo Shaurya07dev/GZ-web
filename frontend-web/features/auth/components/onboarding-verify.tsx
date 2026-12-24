@@ -182,7 +182,7 @@ export function OnboardingVerify() {
             ? (sendError
               ? `We couldn't send a code to ${email}. See the error below, then tap Resend to try again.`
               : `We've sent a 6-digit code to ${email}. Enter it below to confirm this address.`)
-            : "A verified mobile means your order updates land directly. We'll send you a 6-digit code on WhatsApp."
+            : "We'll send a 6-digit code on WhatsApp. Once it's confirmed, your order and account updates come there too. You can switch that off in your notification settings."
         }
         icon={step === "email" ? Mail : Phone}
       />

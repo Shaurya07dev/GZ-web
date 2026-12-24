@@ -457,6 +457,8 @@ export interface NotificationPreferences {
   weeklyDigest?: boolean;
   /** Push notifications on registered devices for any category. */
   pushEnabled?: boolean;
+  /** Account and order updates on WhatsApp. Off until the person confirms their number, where they are told about it. */
+  whatsappEnabled?: boolean;
 }
 
 /**

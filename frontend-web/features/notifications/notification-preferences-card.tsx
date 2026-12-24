@@ -1,13 +1,42 @@
 "use client";
 
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { browserPushOn, browserPushSupported, enableBrowserPush } from "@/lib/browser-push";
 import {
   useNotificationPreferences,
   useUpdateNotificationPreferencesMutation,
   type NotificationPreferences,
 } from "@/hooks/useNotificationPreferences";
+
+const never = () => () => {};
+
+/** Shown only where this browser can do it, and until it is on. The switch above then controls it. */
+function BrowserPushButton() {
+  const available = useSyncExternalStore(never, () => browserPushSupported() && !browserPushOn(), () => false);
+  const [state, setState] = useState<"off" | "busy" | "on">("off");
+  if (!available || state === "on") return null;
+
+  async function enable() {
+    setState("busy");
+    try {
+      await enableBrowserPush();
+      setState("on");
+      toast.success("This browser will now show your notifications.");
+    } catch (error) {
+      setState("off");
+      toast.error(error instanceof Error ? error.message : "Couldn't switch notifications on.");
+    }
+  }
+
+  return (
+    <Button variant="outline" size="sm" className="self-start" disabled={state === "busy"} onClick={enable}>
+      {state === "busy" ? "Switching on…" : "Show notifications in this browser"}
+    </Button>
+  );
+}
 
 export function NotificationPreferencesCard() {
   const { data: prefs, isPending, isError, refetch } = useNotificationPreferences();
@@ -28,6 +57,11 @@ export function NotificationPreferencesCard() {
     description: string;
   }[] = [
     {
+      key: "whatsappEnabled",
+      title: "WhatsApp updates",
+      description: "Order, artwork and account updates on your confirmed WhatsApp number. Replying STOP also switches this off.",
+    },
+    {
       key: "abandonedCart",
       title: "Abandoned cart reminders",
       description: "Email us if you added a piece to your cart but didn't check out.",
@@ -40,7 +74,7 @@ export function NotificationPreferencesCard() {
     {
       key: "weeklyDigest",
       title: "Weekly digest",
-      description: "A once-a-week roundup of marketplace activity.",
+      description: "New artworks on the marketplace, once a week.",
     },
     {
       key: "pushEnabled",
@@ -55,9 +89,8 @@ export function NotificationPreferencesCard() {
         Notifications
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Transactional emails like order confirmations, invoices, and password
-        resets are always sent — these controls only cover reminders and
-        news.
+        Emails about your orders, money and account are always sent. Here you
+        choose what else reaches you, and where.
       </p>
 
       <div className="mt-4 flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
@@ -96,6 +129,7 @@ export function NotificationPreferencesCard() {
             </label>
           ))
         )}
+        <BrowserPushButton />
       </div>
     </div>
   );

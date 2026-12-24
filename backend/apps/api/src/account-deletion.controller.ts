@@ -72,6 +72,7 @@ export class AccountDeletionController {
   async request(@Req() req: AuthenticatedRequest, @Body(new ZodValidationPipe(requestSchema)) body: z.infer<typeof requestSchema>) {
     try {
       await requestAccountDeletion(this.db, req.authUser.uid, body.reason);
+      void this.emails.deletionRequested({ userId: req.authUser.uid, reason: body.reason }).catch(this.emails.swallow("deletion requested mail"));
     } catch (error) {
       if (error instanceof AccountDeletionError)
         throw new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "deletion_refused" });
@@ -132,6 +133,7 @@ export class AccountDeletionController {
   ) {
     try {
       await rejectAccountDeletion(this.db, userId, req.authUser.uid, body.note ?? null);
+      void this.emails.deletionDeclined({ userId, note: body.note ?? null }).catch(this.emails.swallow("deletion declined mail"));
     } catch (error) {
       if (error instanceof AccountDeletionError)
         throw new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "deletion_refused" });

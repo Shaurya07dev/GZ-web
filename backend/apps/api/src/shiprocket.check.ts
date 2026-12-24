@@ -17,6 +17,7 @@ import {
   orderNotificationKey,
   orderPathTo,
   webhookEventId,
+  type CourierNotice,
   type OrderStatusNotice,
 } from "./shiprocket-webhook.ts";
 
@@ -159,6 +160,7 @@ class Tx {
 const db = new FakeDb();
 const notices: OrderStatusNotice[] = [];
 const warnings: string[] = [];
+const courier: CourierNotice[] = [];
 const fixtureFor = (name: string) => {
   const f = fixtures.find((x) => x.current_status === name);
   assert.ok(f, `no fixture "${name}"`);
@@ -187,7 +189,7 @@ const withoutTracking = (body: WebhookPayload): WebhookPayload => {
   return copy;
 };
 const send = (body: WebhookPayload) =>
-  applyShiprocketWebhook(db as unknown as Db, body, (n) => notices.push(n), { warn: (m) => warnings.push(m) });
+  applyShiprocketWebhook(db as unknown as Db, body, (n) => notices.push(n), { warn: (m) => warnings.push(m) }, (n) => courier.push(n));
 const order = (id: string) => db.docs.get(`orders/${id}`)!;
 const timeline = (id: string) =>
   db
@@ -236,6 +238,11 @@ const eventsBefore = db.under("orders/o1/statusEvents/").length;
 for (const body of journey) assert.deepEqual(await send(body), { received: true, matched: true, duplicate: true }, `replayed "${body.current_status}" is a no-op`);
 assert.equal(db.under("orders/o1/statusEvents/").length, eventsBefore, "a replay writes no events");
 assert.equal(notices.length, 2, "a replay notifies nobody");
+assert.deepEqual(
+  courier.map((n) => (n.kind === "problem" ? n.problem : n.kind)),
+  ["out_for_delivery", "ndr", "out_for_delivery"],
+  "each time it goes out, and the failed attempt; a delay is not a problem, and a replay is silent",
+);
 
 await send(payload("order-o1", "PICKUP SCHEDULED"));
 assert.equal(order("o1").shiprocketStage, "delivered", "a stale pickup scan doesn't rewind");
@@ -251,6 +258,13 @@ db.docs.set("orders/o4", { status: "packed", customerId: "c1", artistId: null, a
 await send({ ...withoutTracking(payload("order-o4", "Picked Up")), awb_code: "AWB-OLD-NAME" });
 assert.equal(order("o4").shiprocketTrackingId, "AWB-OLD-NAME");
 assert.equal(order("o4").status, "transit");
+
+// A reserved piece reaching the gallery is told once, however often the scan repeats.
+db.docs.set("aggregatorHoldings/h9", { artworkId: "w9", receivedAt: null });
+courier.length = 0;
+await send(payload("holding-h9", "Delivered"));
+await send(payload("holding-h9", "Delivered"));
+assert.deepEqual(courier, [{ kind: "arrived", holdingId: "h9" }]);
 
 // 2. Return to origin: the buyer was told "on its way" once; RTO is an exception, not a status.
 db.docs.set("orders/o2", { status: "paid", customerId: "c2", artistId: "a2", artworkId: "w2" });

@@ -119,16 +119,28 @@ class FcmService {
     }
   }
 
-  /// Revokes the device token on the backend (sign-out).
-  Future<void> unregisterCurrentDevice() async {
+  /// Takes this phone off the account. Call BEFORE the session's tokens are
+  /// cleared: the backend only takes a device off for its signed-in owner.
+  /// The token is deleted on the phone either way, so pushes stop even when
+  /// the backend can't be reached. [tellServer] is false once the session is
+  /// already dead and the call could only fail.
+  Future<void> unregisterCurrentDevice({bool tellServer = true}) async {
     if (!_available) return;
+    const wait = Duration(seconds: 4);
+    if (tellServer) {
+      try {
+        final token = await FirebaseMessaging.instance.getToken().timeout(wait);
+        if (token != null && token.isNotEmpty) {
+          await repository.revokeFcmToken(token).timeout(wait);
+        }
+      } catch (error) {
+        debugPrint('FCM: revoke failed — $error');
+      }
+    }
     try {
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token == null || token.isEmpty) return;
-      await repository.revokeFcmToken(token);
-      await FirebaseMessaging.instance.deleteToken();
+      await FirebaseMessaging.instance.deleteToken().timeout(wait);
     } catch (error) {
-      debugPrint('FCM: unregister failed — $error');
+      debugPrint('FCM: delete token failed — $error');
     }
   }
 

@@ -241,6 +241,7 @@ export class AdminArtworksController {
   async pullBack(@Req() req: AuthenticatedRequest, @Param("id") id: string) {
     try {
       const holding = await adminPullBackHolding(this.db, id, req.authUser.uid);
+      void this.emails.holdingReturned(id, { recalled: true }).catch(this.emails.swallow("holding recalled mail"));
       this.cache.clear();
       return { holding };
     } catch (error) {

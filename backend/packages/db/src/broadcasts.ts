@@ -100,8 +100,11 @@ export async function queueBroadcast(db: Firestore, input: BroadcastInput): Prom
   return { id: ref.id, recipientCount: uids.length };
 }
 
+/** Called with each page of people who have just been given a broadcast, to push it to their phones. */
+export type OnBroadcast = (uid: string, message: { notificationId: string; title: string; body: string; url: string }) => Promise<unknown>;
+
 /** Delivers the next page of one broadcast. False once there is nothing left to do. */
-export async function deliverBroadcastPage(db: Firestore, broadcastId: string): Promise<boolean> {
+export async function deliverBroadcastPage(db: Firestore, broadcastId: string, onDelivered?: OnBroadcast): Promise<boolean> {
   const ref = db.collection(Collections.broadcasts).doc(broadcastId);
   const job = (await ref.get()).data() as BroadcastDoc | undefined;
   if (job?.status !== "sending") return false;
@@ -121,9 +124,10 @@ export async function deliverBroadcastPage(db: Firestore, broadcastId: string): 
 
   // The copies and the cursor commit together, and only if nobody else has moved the cursor meanwhile,
   // so each account gets the message once even if two processes deliver at the same time.
-  await db.runTransaction(async (tx) => {
+  const urlFor = (role: string) => job.url ?? (role === "aggregator" ? "/aggregator/messages" : "/dashboard/messages");
+  const mine = await db.runTransaction(async (tx) => {
     const current = (await tx.get(ref)).data() as BroadcastDoc | undefined;
-    if (current?.status !== "sending" || (current.cursor ?? null) !== (job.cursor ?? null)) return;
+    if (current?.status !== "sending" || (current.cursor ?? null) !== (job.cursor ?? null)) return false;
     for (const { id: uid, role } of accounts) {
       if (!uids.has(uid)) continue;
       const thread: Omit<MessageThreadDoc, "receivedAt"> & { receivedAt: FieldValue } = {
@@ -139,7 +143,7 @@ export async function deliverBroadcastPage(db: Firestore, broadcastId: string): 
       const bell: Omit<NotificationDoc, "createdAt"> & { createdAt: FieldValue } = {
         title: job.title,
         body: preview,
-        url: job.url ?? (role === "aggregator" ? "/aggregator/messages" : "/dashboard/messages"),
+        url: urlFor(role),
         readAt: null,
         createdAt: FieldValue.serverTimestamp(),
       };
@@ -147,15 +151,23 @@ export async function deliverBroadcastPage(db: Firestore, broadcastId: string): 
     }
     const delivered = (current.deliveredCount ?? 0) + uids.size;
     tx.update(ref, { cursor: last, deliveredCount: delivered, ...(done ? { status: "sent", recipientCount: delivered } : {}) });
+    return true;
   });
+  if (mine && onDelivered) {
+    const people = accounts.filter((a) => uids.has(a.id));
+    // Twenty at a time: a slow push service must not hold up the next page for long.
+    for (let i = 0; i < people.length; i += 20) {
+      await Promise.allSettled(people.slice(i, i + 20).map((a) => onDelivered(a.id, { notificationId: notificationKey, title: job.title, body: preview, url: urlFor(a.role) })));
+    }
+  }
   return !done;
 }
 
 /** Delivers every broadcast still being sent, including one a restart interrupted. */
-export async function deliverBroadcasts(db: Firestore): Promise<void> {
+export async function deliverBroadcasts(db: Firestore, onDelivered?: OnBroadcast): Promise<void> {
   const pending = await db.collection(Collections.broadcasts).where("status", "==", "sending").get();
   for (const doc of pending.docs) {
-    while (await deliverBroadcastPage(db, doc.id));
+    while (await deliverBroadcastPage(db, doc.id, onDelivered));
   }
 }
 

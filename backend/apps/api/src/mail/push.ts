@@ -13,11 +13,9 @@ import { Injectable, Logger } from "@nestjs/common";
 import { getMessaging } from "firebase-admin/messaging";
 import type { Firestore } from "firebase-admin/firestore";
 import {
-  Collections,
-  fcmTokensForEmails,
+  listFcmTokens,
   readNotificationPreferences,
   revokeFcmToken,
-  type UserDoc,
 } from "@galleryzone/db";
 
 export interface PushPayload {
@@ -26,6 +24,8 @@ export interface PushPayload {
   /** Optional deep-link path, e.g. "/account/orders/abc". The client is
    *  responsible for routing. */
   url?: string | null;
+  /** The inbox copy, so opening the push marks it read. */
+  notificationId?: string;
 }
 
 @Injectable()
@@ -34,38 +34,20 @@ export class PushSender {
   private available = true;
 
   /**
-   * Push to every registered device of every user behind these emails.
-   * Mirrors the mailer: silent no-op without credentials, swallows errors
-   * so a transactional flow never fails on a push failure.
+   * Push to every registered device of these accounts, unless they switched
+   * push off. Mirrors the mailer: silent no-op without credentials, swallows
+   * errors so a transactional flow never fails on a push failure.
    */
-  async sendToEmails(db: Firestore, emails: string[], payload: PushPayload): Promise<number> {
-    if (!this.available) return 0;
-    const tokensByUser = await fcmTokensForEmails(db, emails);
-    if (tokensByUser.size === 0) return 0;
-
-    // Honour per-user pushEnabled opt-out.
-    const sendable = new Map<string, string[]>();
-    for (const [uid, tokens] of tokensByUser) {
-      const prefs = await readNotificationPreferences(db, uid).catch(() => null);
-      if (prefs === null || prefs.pushEnabled) sendable.set(uid, tokens);
-    }
-    if (sendable.size === 0) return 0;
-
+  async sendToUsers(db: Firestore, uids: string[], payload: PushPayload): Promise<number> {
     let sent = 0;
-    for (const [uid, tokens] of sendable) {
-      sent += await this.sendTokens(db, uid, tokens, payload);
+    for (const uid of uids) {
+      if (!this.available) break;
+      const tokens = await listFcmTokens(db, uid);
+      if (!tokens.length) continue;
+      const prefs = await readNotificationPreferences(db, uid).catch(() => null);
+      if (prefs === null || prefs.pushEnabled) sent += await this.sendTokens(db, uid, tokens, payload);
     }
     return sent;
-  }
-
-  /** Direct send to one user by uid. */
-  async sendToUser(db: Firestore, uid: string, payload: PushPayload): Promise<number> {
-    if (!this.available) return 0;
-    const user = (await db.collection(Collections.users).doc(uid).get()).data() as
-      | UserDoc
-      | undefined;
-    if (!user?.email) return 0;
-    return this.sendToEmails(db, [user.email], payload);
   }
 
   private async sendTokens(
@@ -78,17 +60,23 @@ export class PushSender {
       const res = await getMessaging().sendEachForMulticast({
         tokens,
         notification: { title: payload.title.slice(0, 100), body: payload.body.slice(0, 240) },
-        ...(payload.url ? { data: { url: payload.url.slice(0, 500) } } : {}),
+        data: {
+          ...(payload.url ? { url: payload.url.slice(0, 500) } : {}),
+          ...(payload.notificationId ? { notificationId: payload.notificationId } : {}),
+        },
+        // "updates" is the channel MainActivity.kt creates; Android shows and rings it as important.
+        android: { priority: "high", notification: { channelId: "updates" } },
+        apns: { payload: { aps: { sound: "default" } } },
       });
-      // Prune invalidated tokens — FCM returns per-token errors.
+      // Prune invalidated tokens — FCM returns per-token errors. Not on "invalid-argument": that
+      // can mean the message itself was wrong, and would sign every phone off push at once.
       for (let i = 0; i < res.responses.length; i++) {
         const r = res.responses[i]!;
         if (r.success) continue;
         const code = r.error?.code;
         if (
           code === "messaging/registration-token-not-registered" ||
-          code === "messaging/invalid-registration-token" ||
-          code === "messaging/invalid-argument"
+          code === "messaging/invalid-registration-token"
         ) {
           await revokeFcmToken(db, uid, tokens[i]!).catch(() => {});
         }

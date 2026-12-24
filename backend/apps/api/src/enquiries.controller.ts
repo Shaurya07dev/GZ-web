@@ -23,6 +23,7 @@ import {
 import { Public, Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB } from "./db.module.ts";
+import { Emails } from "./mail/emails.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 
 const submitSchema = z
@@ -42,14 +43,20 @@ const statusSchema = z.object({ status: z.enum(enquiryStatuses) }).strict();
 
 @Controller("v1")
 export class EnquiriesController {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly emails: Emails,
+  ) {}
 
   @Public()
   @Throttle({ sustained: { limit: 5, ttl: 60_000 } })
   @Post("contact")
   async submit(@Body(new ZodValidationPipe(submitSchema)) body: SubmitBody) {
     try {
-      return await submitEnquiry(this.db, { type: body.type, name: body.name, email: body.email, senderRole: body.senderRole, message: body.message });
+      const enquiry = { type: body.type, name: body.name, email: body.email, senderRole: body.senderRole, message: body.message };
+      const { id } = await submitEnquiry(this.db, enquiry);
+      void this.emails.enquiryReceived({ id, ...enquiry }).catch(this.emails.swallow("enquiry mail"));
+      return { id };
     } catch (error) {
       if (error instanceof EnquiryError) throw new BadRequestException({ type: "about:blank", title: error.message, status: 400, code: "enquiry_refused" });
       throw error;

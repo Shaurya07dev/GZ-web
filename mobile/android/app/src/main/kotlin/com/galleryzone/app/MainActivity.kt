@@ -1,5 +1,7 @@
 package com.galleryzone.app
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.os.Build
 import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
@@ -8,6 +10,14 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         preferFastestRefreshRate()
+        createUpdatesChannel()
+    }
+
+    /** Where every push goes (backend mail/push.ts names it). High importance, so it shows at the top of the screen. */
+    private fun createUpdatesChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel("updates", "Orders and account updates", NotificationManager.IMPORTANCE_HIGH)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     /**

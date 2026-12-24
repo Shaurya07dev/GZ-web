@@ -78,4 +78,6 @@ export * from "./ping.ts";
 export * from "./stale-orders.ts";
 export * from "./kyc-documents.ts";
 export * from "./outbox.ts";
+export * from "./whatsapp-outbox.ts";
+export * from "./reminders.ts";
 export * from "./oeuvre.ts";

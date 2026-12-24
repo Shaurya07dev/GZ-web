@@ -111,18 +111,14 @@ class GalleryZoneApp extends ConsumerWidget {
       if (!ref.read(remoteBackendProvider)) return;
       next.whenData(ref.read(sessionProvider.notifier).reconcile);
       // FCM registration follows sign-in state. A fresh sign-in registers
-      // the device's token with the backend; a sign-out revokes it so
-      // pushes stop landing on this device. Initialize is idempotent and
-      // safe to call on every emission.
+      // the device's token with the backend; SessionNotifier.signOut takes it
+      // off again, while the session can still say whose it is. Initialize
+      // is idempotent and safe to call on every emission.
       final fcm = ref.read(fcmServiceProvider);
       next.whenData((user) async {
         await fcm.initialize();
         if (user != null) {
           await fcm.registerForCurrentUser();
-        } else if (prev?.value != null) {
-          // User just signed out — revoke the token so the next
-          // sign-in on this device starts clean.
-          await fcm.unregisterCurrentDevice();
         }
       });
     });

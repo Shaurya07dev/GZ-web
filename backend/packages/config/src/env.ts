@@ -118,6 +118,11 @@ export interface AppEnv {
     phoneNumberId: string;
     businessAccountId: string;
     otpTemplateName: string;
+    /** WHATSAPP_UPDATES=true: send account and order updates too. Off until Meta has approved those templates (docs/NOTIFICATIONS.md). */
+    updatesEnabled: boolean;
+    /** Both are needed for replies ("STOP") and delivery reports to reach us. */
+    webhookVerifyToken: string | null;
+    appSecret: string | null;
   } | null;
   /**
    * Masters India / WhiteBooks e-way bill GSP. Null until every variable
@@ -421,6 +426,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
             phoneNumberId: source.WHATSAPP_PHONE_NUMBER_ID.trim(),
             businessAccountId: source.WHATSAPP_BUSINESS_ACCOUNT_ID.trim(),
             otpTemplateName: source.WHATSAPP_OTP_TEMPLATE_NAME.trim(),
+            updatesEnabled: source.WHATSAPP_UPDATES?.trim() === "true",
+            webhookVerifyToken: optional(source.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim()),
+            appSecret: optional(source.WHATSAPP_APP_SECRET?.trim()),
           }
         : null,
     // See the ewayBill block in AppEnv for why every field is required

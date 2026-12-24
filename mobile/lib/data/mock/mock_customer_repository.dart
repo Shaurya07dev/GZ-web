@@ -593,9 +593,10 @@ class MockCustomerRepository implements CustomerRepository {
   // --- Notification preferences (demo in-memory) ---------------------------
   NotificationPreferences _prefs = const NotificationPreferences(
     abandonedCart: true,
-    marketing: true,
-    weeklyDigest: true,
+    marketing: false,
+    weeklyDigest: false,
     pushEnabled: true,
+    whatsappEnabled: false,
   );
 
   @override
@@ -611,6 +612,7 @@ class MockCustomerRepository implements CustomerRepository {
       marketing: patch['marketing'],
       weeklyDigest: patch['weeklyDigest'],
       pushEnabled: patch['pushEnabled'],
+      whatsappEnabled: patch['whatsappEnabled'],
     );
     return _prefs;
   });
