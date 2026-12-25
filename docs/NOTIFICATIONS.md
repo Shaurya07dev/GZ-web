@@ -28,6 +28,8 @@ are out of date.
 
 ## To switch on (needs the account owners)
 
+Taking this over? Work through [NOTIFICATIONS_HANDOFF.md](NOTIFICATIONS_HANDOFF.md) instead: the same steps as a checklist.
+
 Nothing below needs new code. Until it is done, that channel stays quiet and the others work.
 
 ### WhatsApp
