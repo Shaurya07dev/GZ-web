@@ -4,6 +4,8 @@
          Play release only inherits the main manifest. The production API,
          Firebase Auth, Razorpay checkout and external links all require it. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 7 only: later versions vibrate through the notification channel. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- The artist portal's artwork upload asks for no runtime permissions,
          deliberately. `image_picker` captures through ACTION_IMAGE_CAPTURE and

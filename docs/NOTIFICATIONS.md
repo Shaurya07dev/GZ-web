@@ -20,7 +20,7 @@ are out of date.
 ## The rules
 
 1. **Email** always goes for orders, money and account. Cart reminders and the weekly digest follow the person's settings.
-2. **Bell and push** carry the same words as the email. Push goes once per event and follows the "Push notifications" setting.
+2. **Bell and push** carry the same words as the email. Push goes once per event and follows the "Push notifications" setting. On a phone it plays the normal notification sound, vibrates and shows a banner, also while the app is open; silent mode and Do Not Disturb win.
 3. **WhatsApp** needs all of these: the number is confirmed, "WhatsApp updates" is on (confirming the number switches it on, and the screen says so), and `WHATSAPP_UPDATES=true`. A cart reminder is marketing to Meta, so it also needs "News and announcements" on. Replying STOP switches it off, and START switches it back on.
 4. **One-time codes and links** never leave the channel they were asked for on.
 5. **Timed messages** go between 10:00 and 20:00 India time.
