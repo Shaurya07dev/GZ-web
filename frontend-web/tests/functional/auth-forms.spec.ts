@@ -61,7 +61,10 @@ test.describe('Login form', () => {
     await page.getByRole('combobox', { name: 'Email Address' }).pressSequentially('artist@example.com');
     await page.getByRole('textbox', { name: 'Password' }).fill('password123');
 
-    const firstMe = page.waitForRequest((r) => r.url().endsWith('/v1/auth/me') && r.method() === 'GET');
+    // The page may still be asking who a signed-out visitor is, which has no token; only what follows sign-in counts.
+    let signedIn = false;
+    page.on('response', (r) => { if (r.url().includes(':signInWithPassword')) signedIn = true; });
+    const firstMe = page.waitForRequest((r) => signedIn && r.url().endsWith('/v1/auth/me') && r.method() === 'GET');
     await page.getByRole('button', { name: 'Sign in' }).click();
     expect((await firstMe).headers().authorization).toMatch(/^Bearer /);
     await page.waitForURL(/\/marketplace$/);
