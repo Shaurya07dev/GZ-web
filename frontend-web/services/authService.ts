@@ -7,6 +7,7 @@ import {
 } from "firebase/auth";
 import { firebaseAuth, googleProvider } from "@/lib/firebase";
 import { http, isApiError } from "@/lib/api";
+import { disableBrowserPush } from "@/lib/browser-push";
 import { signIn, signOut, type SessionRole } from "@/lib/session";
 import type {
   ForgotPasswordInput,
@@ -389,17 +390,9 @@ export const authService = {
   },
 
   logout: async (): Promise<void> => {
+    // While the account can still be asked: this browser must not keep showing its notifications.
+    await disableBrowserPush();
     signOut();
     await firebaseSignOut(firebaseAuth()).catch(() => {});
-  },
-
-  /** Current profile, or null when signed out / no profile. */
-  me: async (): Promise<CurrentUser | null> => {
-    try {
-      return await http.get<CurrentUser>("/v1/auth/me");
-    } catch (error) {
-      if (isApiError(error, 401)) return null;
-      throw error;
-    }
   },
 };

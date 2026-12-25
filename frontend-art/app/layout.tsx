@@ -32,7 +32,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://galleryzone.art"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.galleryzone.art"),
   title: {
     default: "Oeuvre — your collection, provenance-secured",
     template: "%s · Oeuvre",
@@ -40,6 +40,8 @@ export const metadata: Metadata = {
   description:
     "The self-custody home for the art you own. Register pieces, link NFC tags, " +
     "and transfer ownership on a chain of provenance you control. From GalleryZone.",
+  alternates: { canonical: "./" },
+  openGraph: { siteName: "Oeuvre", type: "website", url: "./" },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

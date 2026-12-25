@@ -152,7 +152,12 @@ void main() {
     test('wrong role bounces to its own home, not a blank guard', () {
       expect(redirectFor(Role.customer, '/dashboard'), '/account');
       expect(redirectFor(Role.artist, '/account'), '/dashboard');
-      expect(redirectFor(Role.artist, '/aggregator/orders'), '/dashboard');
+      expect(redirectFor(Role.artist, '/aggregator/earnings'), '/dashboard');
+      // A website address is swapped for its screen first; the router then asks
+      // again about that screen, and the guard turns the wrong role away.
+      final screen = redirectFor(Role.artist, '/aggregator/orders');
+      expect(screen, '/aggregator/dashboard/orders');
+      expect(redirectFor(Role.artist, screen!), '/dashboard');
     });
   });
 

@@ -7,7 +7,6 @@
 
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import {
-  Collections,
   userFcmTokensCol,
   userProfileCol,
   type FcmTokenDoc,
@@ -18,12 +17,13 @@ import { DbError } from "./errors.ts";
 
 export class NotificationPrefError extends DbError {}
 
-/** Defaults — opted into every category. */
+/** What someone who never opened the settings gets: news and WhatsApp only after they say yes. */
 export const DEFAULT_NOTIFICATION_PREFS: Required<NotificationPreferences> = {
   abandonedCart: true,
-  marketing: true,
-  weeklyDigest: true,
+  marketing: false,
+  weeklyDigest: false,
   pushEnabled: true,
+  whatsappEnabled: false,
 };
 
 export async function readNotificationPreferences(
@@ -31,8 +31,10 @@ export async function readNotificationPreferences(
   userId: string,
 ): Promise<Required<NotificationPreferences>> {
   const snap = await db.collection(userProfileCol(userId)).doc("data").get();
-  const stored = (snap.data() as ProfileDoc | undefined)?.notificationPreferences;
-  return { ...DEFAULT_NOTIFICATION_PREFS, ...(stored ?? {}) };
+  const data = snap.data() as (ProfileDoc & Record<string, unknown>) | undefined;
+  // Until 25 Dec 2026 choices were saved under a field literally named "notificationPreferences.x". An opt-out made then still counts.
+  const early = Object.fromEntries((Object.keys(DEFAULT_NOTIFICATION_PREFS) as (keyof NotificationPreferences)[]).filter((k) => data?.[`notificationPreferences.${k}`] === false).map((k) => [k, false]));
+  return { ...DEFAULT_NOTIFICATION_PREFS, ...early, ...(data?.notificationPreferences ?? {}) };
 }
 
 export async function updateNotificationPreferences(
@@ -44,11 +46,12 @@ export async function updateNotificationPreferences(
   // Only write keys that were explicitly passed — a missing key keeps the
   // existing value rather than resetting to the default.
   const sanitized: Record<string, boolean> = {};
-  for (const key of ["abandonedCart", "marketing", "weeklyDigest", "pushEnabled"] as const) {
-    if (patch[key] !== undefined) sanitized[`notificationPreferences.${key}`] = patch[key] as boolean;
+  for (const key of Object.keys(DEFAULT_NOTIFICATION_PREFS) as (keyof NotificationPreferences)[]) {
+    if (patch[key] !== undefined) sanitized[key] = patch[key];
   }
   if (Object.keys(sanitized).length > 0) {
-    await ref.set(sanitized as never, { merge: true });
+    // Nested, not "notificationPreferences.x": set() takes a dotted key literally, so nothing used to be saved.
+    await ref.set({ notificationPreferences: sanitized }, { merge: true });
   }
   return readNotificationPreferences(db, userId);
 }
@@ -65,6 +68,12 @@ export async function registerFcmToken(
   const ref = db
     .collection(userFcmTokensCol(userId))
     .doc(input.token.slice(0, 1500));
+  // A phone or browser belongs to whoever signed in on it last. Without this, someone who signed out
+  // offline would leave their notifications showing up for the next person.
+  const owner = db.collection("fcmTokenOwners").doc(ref.id);
+  const previous = ((await owner.get()).data() as { uid: string } | undefined)?.uid;
+  if (previous && previous !== userId) await revokeFcmToken(db, previous, input.token);
+  if (previous !== userId) await owner.set({ uid: userId });
   const existing = await ref.get();
   if (existing.exists) {
     await ref.update({ lastSeenAt: FieldValue.serverTimestamp() });
@@ -93,30 +102,4 @@ export async function listFcmTokens(
 ): Promise<string[]> {
   const snap = await db.collection(userFcmTokensCol(userId)).get();
   return snap.docs.map((d) => (d.data() as FcmTokenDoc).token).filter(Boolean);
-}
-
-/**
- * Collects every token for every user whose email appears in `emails`, so a
- * `notify()` abstraction can fan out to the same recipients as a given mail.
- * Returns tokens keyed by uid so push failures can be attributed back when a
- * token is invalidated by FCM.
- */
-export async function fcmTokensForEmails(
-  db: Firestore,
-  emails: string[],
-): Promise<Map<string, string[]>> {
-  const normalized = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
-  if (normalized.length === 0) return new Map();
-  const result = new Map<string, string[]>();
-  for (let i = 0; i < normalized.length; i += 30) {
-    const snap = await db
-      .collection(Collections.users)
-      .where("email", "in", normalized.slice(i, i + 30))
-      .get();
-    for (const d of snap.docs) {
-      const tokens = await listFcmTokens(db, d.id);
-      if (tokens.length > 0) result.set(d.id, tokens);
-    }
-  }
-  return result;
 }

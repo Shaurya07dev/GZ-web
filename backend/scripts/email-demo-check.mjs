@@ -26,7 +26,7 @@ const { db } = createDb(projectId);
 
 const sent = [];
 const mailer = { send: async (m) => (sent.push(m), "msg_test") };
-const emails = new Emails(db, { corsOrigins: ["https://www.galleryzone.art"] }, mailer);
+const emails = new Emails(db, { corsOrigins: ["https://www.galleryzone.art"] }, mailer, { sendToUsers: async () => 0 }, null, { enabled: false });
 
 const before = new Set((await db.collectionGroup("notifications").get()).docs.map((d) => d.ref.path));
 

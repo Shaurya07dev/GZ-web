@@ -142,7 +142,13 @@ export class ProfileController {
   @Patch("profile")
   async patch(@Req() req: AuthenticatedRequest, @Body(new ZodValidationPipe(patchSchema)) body: PatchBody) {
     try {
+      const before = await getOwnProfile(this.db, req.authUser.uid);
       const profile = await updateOwnProfile(this.db, req.authUser.uid, body);
+      for (const [kind, field] of [["gst", "gstStatus"], ["kyc", "aadhaarStatus"], ["payout", "payoutStatus"]] as const) {
+        if (profile[field] === "submitted" && before?.[field] !== "submitted") {
+          void this.emails.checkSubmitted(req.authUser.uid, kind).catch(this.emails.swallow("check submitted mail"));
+        }
+      }
       // A changed payout destination is the classic account-takeover payload,
       // so the owner is always told — including when it wasn't them.
       if (body.bankAccountNumber !== undefined) {

@@ -13,11 +13,13 @@ function invalidate(queryClient: ReturnType<typeof useQueryClient>) {
   for (const key of INVALIDATE_KEYS) queryClient.invalidateQueries({ queryKey: key });
 }
 
+export const publishedBlogsQuery = {
+  queryKey: ["blogs-public"],
+  queryFn: () => blogService.listPublished(),
+};
+
 export function usePublishedBlogs() {
-  return useQuery({
-    queryKey: ["blogs-public"],
-    queryFn: () => blogService.listPublished(),
-  });
+  return useQuery(publishedBlogsQuery);
 }
 
 export function usePublishedBlog(slug: string) {

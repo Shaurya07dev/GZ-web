@@ -34,6 +34,7 @@ export function PassportHeroCta() {
       {!role && (
         <Link
           href="/register"
+          prefetch={false}
           className="inline-flex h-11 items-center rounded-full px-4 text-sm font-medium text-foreground/80 transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           Create an account

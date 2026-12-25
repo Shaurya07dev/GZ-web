@@ -3,9 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// User's light/dark preference, persisted to SharedPreferences so the
-/// choice survives app restarts. Default is dark — matches .in and .art's
-/// defaultTheme="dark" so a user who has picked dark on either web
-/// surface lands on dark here too.
+/// choice survives app restarts. Default is light: the client wants no
+/// black by default in the app (23 Dec 2026). Dark is the user's own choice.
 ///
 /// Only two values are supported: ThemeMode.light and ThemeMode.dark.
 /// We explicitly do NOT honour ThemeMode.system so the two web surfaces
@@ -38,7 +37,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
   ThemeMode build() {
     final prefs = ref.watch(themeModePrefsProvider);
     final stored = _StoredMode.fromRaw(prefs.getString(_themeModePrefsKey));
-    return (stored ?? _StoredMode.dark).toThemeMode();
+    return (stored ?? _StoredMode.light).toThemeMode();
   }
 
   /// Flip to the other mode and persist. One-line user action.

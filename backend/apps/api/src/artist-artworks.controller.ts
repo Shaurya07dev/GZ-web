@@ -456,6 +456,9 @@ export class ArtistArtworksController {
       const result = await markSoldElsewhere(this.db, { artistId: req.authUser.uid, artworkId: id, rates });
       this.bust(id, req.authUser.uid);
       const artwork = await getArtistArtwork(this.db, req.authUser.uid, id, rates);
+      void this.emails
+        .soldElsewhere({ penaltyId: result.penaltyId, artistId: req.authUser.uid, title: artwork?.title ?? "your artwork", amountPaise: result.amountPaise })
+        .catch(this.emails.swallow("sold elsewhere mail"));
       return { ...result, artwork };
     } catch (error) {
       // Left to HttpExceptionFilter, which answers a real 409 with code "conflict".

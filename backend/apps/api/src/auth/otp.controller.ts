@@ -31,6 +31,7 @@ import {
   issueOtp,
   markEmailVerified,
   markPhoneVerified,
+  optInOnVerify,
   setPassword,
   userRecordByEmail,
   verifyOtp,
@@ -309,6 +310,10 @@ export class OtpController {
         throw new UnauthorizedException(problem(401, "That code was issued for a different account.", "wrong_account"));
       }
       await markPhoneVerified(this.db, req.authUser.uid, normalised);
+      const { uid: me } = req.authUser;
+      void optInOnVerify(this.db, me)
+        .then(() => this.emails.phoneConfirmed(me))
+        .catch(this.emails.swallow("phone confirmed mail"));
     } catch (error) {
       if (error instanceof OtpError) {
         throw new BadRequestException(problem(400, error.message, "otp_invalid"));
@@ -343,6 +348,7 @@ export class OtpController {
         throw new BadRequestException(problem(400, "No account found for this email.", "no_account"));
       }
       await setPassword(uid, body.password);
+      void this.emails.passwordChanged(uid).catch(this.emails.swallow("password changed mail"));
     } catch (error) {
       if (error instanceof OtpError) {
         throw new BadRequestException(problem(400, error.message, "otp_invalid"));

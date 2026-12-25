@@ -58,7 +58,13 @@ export async function settleScrollReveal(page: Page): Promise<void> {
 // code changes behind it. Seeding consent before the page's own scripts run
 // removes the race entirely, rather than hoping stability-detection timing
 // keeps landing the same way it happened to before.
+//
+// It also moves the page's clock on (Date only, timers run as normal). Marketplace, artists
+// and blog pages arrive with the list the mock API gave at build time, and the browser trusts
+// that for a minute. A spec that ran within a minute of the build therefore never asked again
+// and saw the mock API's list instead of its own stub.
 export async function dismissCookieConsent(page: Page): Promise<void> {
+  await page.clock.setSystemTime(Date.now() + 10 * 60_000);
   await page.addInitScript(() => {
     // Top window only: init scripts also run in sandboxed iframes (the guide
     // dialogs), where touching storage throws.

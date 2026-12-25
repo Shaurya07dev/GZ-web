@@ -26,7 +26,7 @@ type PageParams = { params: Promise<{ topic: string }> };
 export async function generateMetadata({ params }: PageParams): Promise<Metadata> {
   const topic = getPassportTopic((await params).topic);
   if (!topic) return {};
-  return { title: `${topic.title} | GalleryZone`, description: topic.seoDescription };
+  return { title: `Artwork ${topic.title} | GalleryZone`, description: topic.seoDescription };
 }
 
 export default async function PassportTopicPage({ params }: PageParams) {

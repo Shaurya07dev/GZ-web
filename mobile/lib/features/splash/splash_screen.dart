@@ -65,11 +65,10 @@ Future<void> warmSplashMark() {
 /// The launch screen. It is the router's initial location, so it runs on every
 /// cold start and never sits in the back stack (`go` replaces it).
 ///
-/// The opening, in one breath: the app icon's black and gold GZ, exactly as the
-/// system left them. A band of light crosses the gilt. GALLERYZONE writes in
-/// underneath and a hairline draws under it. Then the light comes up from
-/// behind the mark and opens out to the edges, warm, like a gallery's lights
-/// coming on, and the app is there on the same paper colour, so nothing flashes.
+/// The opening, in one breath: the black and gold GZ on the app's paper colour,
+/// exactly as the system left them. A band of light crosses the gilt.
+/// GALLERYZONE writes in underneath and a hairline draws under it. Then it all
+/// fades and the app is there on the same colour, so nothing flashes.
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
@@ -124,7 +123,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       );
 
   // The mark and wordmark as before; the quote rises in under them and holds
-  // for about two and a half seconds; then the light comes up.
+  // for about two and a half seconds; then everything fades.
   late final _glint = _phase(_at(120), _at(1000), Curves.easeInOutCubic);
   late final _word = _phase(_at(440), _at(1160), AppMotion.enter);
   late final _rule = _phase(_at(840), _at(1320), AppMotion.enter);
@@ -132,7 +131,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late final _authorIn = _phase(_at(1200), _at(1900), AppMotion.enter);
   late final _quoteAway = _phase(_at(3300), _at(3560), Curves.easeOut);
   late final _wordAway = _phase(_at(3400), _at(3600), Curves.easeOut);
-  late final _light = _phase(_at(3440), _at(4340), Curves.easeInOutCubic);
   late final _markAway = _phase(_at(3880), _at(4400), Curves.easeOut);
 
   /// This launch's quote.
@@ -141,83 +139,73 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _light,
-      // Light status-bar icons on the black, dark ones once the light is up.
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: _light.value < 0.5
-            ? SystemUiOverlayStyle.light
-            : SystemUiOverlayStyle.dark,
-        child: child!,
-      ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: AppColors.darkBackground,
+        backgroundColor: AppColors.lightBackground,
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _leave,
-          child: CustomPaint(
-            painter: _LightPainter(_light),
-            // The mark is centred on the whole window, as the native splash
-            // draws it.
-            child: SizedBox.expand(
-              child: Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  _Vanish(
-                    away: _markAway,
-                    rise: 0.03,
-                    child: _Glint(
-                      sweep: _glint,
-                      child: Image.asset(
-                        splashMarkAsset,
-                        width: _markBox,
-                        height: _markBox,
-                        filterQuality: FilterQuality.high,
-                        gaplessPlayback: true,
-                        excludeFromSemantics: true,
-                      ),
+          // The mark is centred on the whole window, as the native splash
+          // draws it.
+          child: SizedBox.expand(
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                _Vanish(
+                  away: _markAway,
+                  rise: 0.03,
+                  child: _Glint(
+                    sweep: _glint,
+                    child: Image.asset(
+                      splashMarkAsset,
+                      width: _markBox,
+                      height: _markBox,
+                      filterQuality: FilterQuality.high,
+                      gaplessPlayback: true,
+                      excludeFromSemantics: true,
                     ),
                   ),
-                  Transform.translate(
-                    // Clear of the mark: since the 5 Dec icon, its ink reaches
-                    // 732/1024 of the box, 62 below the centre (client, 12 Dec
-                    // 2026: the letters sat on the logo).
-                    offset: const Offset(0, 92),
-                    child: _Vanish(
-                      away: _wordAway,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _Wordmark(reveal: _word),
-                          const SizedBox(height: 12),
-                          AnimatedBuilder(
-                            animation: _rule,
-                            builder: (context, _) => Container(
-                              width: 40 * _rule.value,
-                              height: 1,
-                              color: AppColors.darkGold.withValues(alpha: 0.7),
-                            ),
+                ),
+                Transform.translate(
+                  // Clear of the mark: since the 5 Dec icon, its ink reaches
+                  // 732/1024 of the box, 62 below the centre (client, 12 Dec
+                  // 2026: the letters sat on the logo).
+                  offset: const Offset(0, 92),
+                  child: _Vanish(
+                    away: _wordAway,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Wordmark(reveal: _word),
+                        const SizedBox(height: 12),
+                        AnimatedBuilder(
+                          animation: _rule,
+                          builder: (context, _) => Container(
+                            width: 40 * _rule.value,
+                            height: 1,
+                            color: AppColors.lightGold.withValues(alpha: 0.7),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                  Positioned(
-                    left: 32,
-                    right: 32,
-                    bottom: 56 + MediaQuery.paddingOf(context).bottom,
-                    child: _Vanish(
-                      away: _quoteAway,
-                      child: _LaunchQuote(
-                        quote: _quote,
-                        words: _quoteIn,
-                        author: _authorIn,
-                      ),
+                ),
+                Positioned(
+                  left: 32,
+                  right: 32,
+                  bottom: 56 + MediaQuery.paddingOf(context).bottom,
+                  child: _Vanish(
+                    away: _quoteAway,
+                    child: _LaunchQuote(
+                      quote: _quote,
+                      words: _quoteIn,
+                      author: _authorIn,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -226,7 +214,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   }
 }
 
-/// This launch's quote at the foot of the screen, on the black: an opening
+/// This launch's quote at the foot of the screen: an opening
 /// mark in gold, the words in italic, and who said it between two gold rules.
 class _LaunchQuote extends StatelessWidget {
   const _LaunchQuote({
@@ -241,7 +229,7 @@ class _LaunchQuote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    const gold = AppColors.darkGold;
+    const gold = AppColors.lightGoldBright;
     Widget rise(Animation<double> shown, Widget child) => FadeTransition(
       opacity: shown,
       child: AnimatedBuilder(
@@ -283,7 +271,7 @@ class _LaunchQuote extends StatelessWidget {
                     fontWeight: FontWeight.w400,
                     fontSize: 18,
                     height: 1.45,
-                    color: AppColors.darkForeground.withValues(alpha: 0.88),
+                    color: AppColors.lightForeground.withValues(alpha: 0.88),
                   ),
                 ),
               ],
@@ -316,59 +304,6 @@ class _LaunchQuote extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The light: the app's paper colour opening out from behind the mark to the
-/// edges of the screen, with a soft warm edge rather than a hard disc.
-class _LightPainter extends CustomPainter {
-  _LightPainter(this.progress) : super(repaint: progress);
-
-  final Animation<double> progress;
-
-  static const _paper = AppColors.lightBackground;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = progress.value;
-    if (p <= 0) return;
-    if (p >= 1) {
-      canvas.drawRect(Offset.zero & size, Paint()..color = _paper);
-      return;
-    }
-    final center = size.center(Offset.zero);
-    // Far enough that the solid part has covered the corners when p reaches 1.
-    final reach = size.longestSide * 0.62 / 0.84;
-    // The light switches on behind the whole mark (a disc already wider than
-    // the GZ, fading up) and then opens out. Starting from a point would show
-    // as a bright dot through the gaps in the letters.
-    const start = 72.0;
-    final radius = start + (reach - start) * p;
-    // It warms up the way a lamp does: amber first, then the paper's white.
-    // A paper colour simply faded in over black would pass through flat grey.
-    final on = (p / 0.16).clamp(0.0, 1.0);
-    final light = Color.lerp(
-      AppColors.darkGoldDeep,
-      _paper,
-      on,
-    )!.withValues(alpha: on);
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            light,
-            light,
-            AppColors.darkGoldBright.withValues(alpha: 0.16 * on),
-            AppColors.darkGoldBright.withValues(alpha: 0),
-          ],
-          stops: const [0, 0.84, 0.93, 1],
-        ).createShader(Rect.fromCircle(center: center, radius: radius)),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_LightPainter oldDelegate) => false;
 }
 
 /// Fades its child out as [away] runs, rising very slightly as it goes.
@@ -444,7 +379,7 @@ class _Wordmark extends StatelessWidget {
       fontFamily: AppTheme.wordmarkFamily,
       fontWeight: FontWeight.w500,
       fontSize: 16,
-      color: AppColors.darkForeground.withValues(alpha: 0.86),
+      color: AppColors.lightForeground.withValues(alpha: 0.86),
     );
     return AnimatedBuilder(
       animation: reveal,

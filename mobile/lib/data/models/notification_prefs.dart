@@ -7,6 +7,7 @@ class NotificationPreferences {
     required this.marketing,
     required this.weeklyDigest,
     required this.pushEnabled,
+    required this.whatsappEnabled,
   });
 
   final bool abandonedCart;
@@ -14,16 +15,22 @@ class NotificationPreferences {
   final bool weeklyDigest;
   final bool pushEnabled;
 
+  /// Updates on WhatsApp. The server switches it on when a phone number is
+  /// confirmed, never before.
+  final bool whatsappEnabled;
+
   NotificationPreferences copyWith({
     bool? abandonedCart,
     bool? marketing,
     bool? weeklyDigest,
     bool? pushEnabled,
+    bool? whatsappEnabled,
   }) => NotificationPreferences(
     abandonedCart: abandonedCart ?? this.abandonedCart,
     marketing: marketing ?? this.marketing,
     weeklyDigest: weeklyDigest ?? this.weeklyDigest,
     pushEnabled: pushEnabled ?? this.pushEnabled,
+    whatsappEnabled: whatsappEnabled ?? this.whatsappEnabled,
   );
 
   factory NotificationPreferences.fromJson(Map<String, dynamic> json) =>
@@ -32,6 +39,7 @@ class NotificationPreferences {
         marketing: json['marketing'] == true,
         weeklyDigest: json['weeklyDigest'] == true,
         pushEnabled: json['pushEnabled'] != false,
+        whatsappEnabled: json['whatsappEnabled'] == true,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -39,5 +47,6 @@ class NotificationPreferences {
     'marketing': marketing,
     'weeklyDigest': weeklyDigest,
     'pushEnabled': pushEnabled,
+    'whatsappEnabled': whatsappEnabled,
   };
 }

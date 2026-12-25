@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { Palette } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { JsonLd } from "@/components/shared/json-ld";
+import { SITE_URL } from "@/lib/verify-url";
 import { ArtworkCard } from "@/components/shared/artwork-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ArtistProfileHeader } from "@/features/artists/artist-profile-header";
@@ -58,6 +60,17 @@ export default async function ArtistProfilePage(
 
   return (
     <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "ProfilePage",
+          mainEntity: {
+            "@type": "Person",
+            name: artist.name,
+            url: `${SITE_URL}/artists/${encodeURIComponent(artist.id)}`,
+          },
+        }}
+      />
       <SiteHeader />
       <main className="flex flex-1 flex-col">
         <div className="mx-auto w-full max-w-[1200px] px-6 py-12 lg:px-10 lg:py-16">

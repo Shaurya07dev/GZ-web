@@ -216,7 +216,11 @@ export class OwnershipController {
     try {
       const event = await endDisplay(this.db, { transferId: id, byUserId: req.authUser.uid });
       this.cache.invalidate(CacheKeys.verify(event.artworkId));
-      return toPartyDto(this.db, event);
+      const dto = await toPartyDto(this.db, event);
+      void this.emails
+        .loanEnded({ transferId: dto.id, artworkId: event.artworkId, title: dto.artworkTitle, fromUserId: event.fromUserId, fromName: event.fromName, toEmail: event.toEmail, toName: event.toName })
+        .catch(this.emails.swallow("loan ended mail"));
+      return dto;
     } catch (error) {
       rethrow(error);
     }
