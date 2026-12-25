@@ -40,8 +40,15 @@ const EMPTY_FORM: ContactFormData = {
 // A button elsewhere on the site can open it with the kind already chosen, as /contact?type=advertisement.
 export function ContactSection() {
   return (
-    // The fallback is the form with nothing chosen, so the page's HTML is never empty.
-    <Suspense fallback={<ContactForm />}>
+    // The fallback is the form with nothing chosen, so the page's HTML is never empty. It is locked
+    // because the real form replaces it, and anything typed before that would be lost.
+    <Suspense
+      fallback={
+        <fieldset disabled className="contents">
+          <ContactForm />
+        </fieldset>
+      }
+    >
       <ContactFormFromUrl />
     </Suspense>
   );
