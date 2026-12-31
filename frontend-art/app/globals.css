@@ -1358,6 +1358,42 @@ strong.accent {
 .passport-header h1 {
   margin: 12px 0 8px;
 }
+/* Playfair-faced artwork title on the public passport. Uses the small-
+   cap variant via `font-variant-caps` only when the title is going to
+   render ALL-UPPERCASE anyway — gives single-word titles like "INDIA"
+   a proper display-serif treatment instead of the Cinzel wordmark
+   small-caps that read as squeezed/compressed (client flag 26 Dec
+   2026). Italics stay reserved for the by-line. */
+.passport-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-style: italic;
+  font-size: clamp(2.5rem, 5vw, 3.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--fg);
+}
+
+/* Compact action button inside list rows (COA & NFC overview). */
+.btn-sm {
+  font-size: 0.8rem;
+  padding: 6px 12px;
+  min-height: 32px;
+  line-height: 1;
+}
+
+/* Inline passport id — monospace, muted, small. Appears next to the
+   artwork title on the COA & NFC overview row. */
+.passport-id-inline {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.78rem;
+  color: var(--muted-foreground);
+  background: var(--secondary);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+  margin: 0 2px;
+}
 .passport-header-sub {
   margin: 0 0 6px;
   font-size: 1.05rem;

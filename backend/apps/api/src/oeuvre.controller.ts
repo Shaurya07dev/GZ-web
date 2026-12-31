@@ -76,6 +76,12 @@ const createArtworkSchema = z
     description: z.string().trim().max(2000).default(""),
     artForm: z.enum(oeuvreArtFormValues),
     medium: z.string().trim().max(160).default(""),
+    // Added 26 Dec 2026 (client bug report): the .art Oeuvre upload form
+    // needs the same "type of artwork" dropdown the .in Add Artwork form
+    // has (e.g. "Rajasthan: Phad Painting" / "Ukiyo-e"). Optional +
+    // nullable so pre-existing docs without this field round-trip
+    // unchanged — only new uploads carry a value.
+    artworkType: z.string().trim().max(240).nullable().optional(),
     dimensions: z.string().trim().max(120).default(""),
     artistName: z.string().trim().max(160).default(""),
     yearCreated: z.number().int().min(-5000).max(2100).nullable().optional(),
@@ -91,6 +97,7 @@ const updateArtworkSchema = z
     description: z.string().trim().max(2000).optional(),
     artForm: z.enum(oeuvreArtFormValues).optional(),
     medium: z.string().trim().max(160).optional(),
+    artworkType: z.string().trim().max(240).nullable().optional(),
     dimensions: z.string().trim().max(120).optional(),
     artistName: z.string().trim().max(160).optional(),
     yearCreated: z.number().int().min(-5000).max(2100).nullable().optional(),
@@ -329,6 +336,7 @@ export class OeuvreController {
         description: body.description,
         artForm: body.artForm,
         medium: body.medium,
+        artworkType: body.artworkType ?? null,
         dimensions: body.dimensions,
         artistName: body.artistName,
         yearCreated: body.yearCreated ?? null,

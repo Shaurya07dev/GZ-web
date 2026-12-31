@@ -2273,6 +2273,11 @@ export interface OeuvreArtworkDoc {
   description: string;
   artForm: OeuvreArtForm;
   medium: string;
+  /** Specific tradition / style within the broader artForm (e.g.
+   *  "Rajasthan: Phad Painting", "Ukiyo-e"). Mirrors .in's ARTWORK_TYPES.
+   *  Added 26 Dec 2026 — optional/nullable so pre-existing Oeuvre docs
+   *  deserialize cleanly (server returns null for them). */
+  artworkType?: string | null;
   dimensions: string;
   /** Who made the artwork. On Oeuvre the artist is just a free-text
    *  field — the current owner isn't necessarily the maker. Required

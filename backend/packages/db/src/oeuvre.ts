@@ -43,6 +43,11 @@ export interface OeuvreArtworkView {
   description: string;
   artForm: OeuvreArtForm;
   medium: string;
+  /** Specific tradition / style the piece belongs to (e.g. "Rajasthan:
+   *  Phad Painting", "Ukiyo-e"). Added 26 Dec 2026 to bring .art Oeuvre
+   *  uploads to parity with .in's Add Artwork form. Pre-existing docs
+   *  round-trip as null. */
+  artworkType: string | null;
   dimensions: string;
   artistName: string;
   yearCreated: number | null;
@@ -108,6 +113,7 @@ export interface OeuvrePassportView {
     title: string;
     artForm: OeuvreArtForm;
     medium: string;
+    artworkType: string | null;
     dimensions: string;
     artistName: string;
     yearCreated: number | null;
@@ -132,6 +138,7 @@ function serializeArtwork(id: string, doc: OeuvreArtworkDoc): OeuvreArtworkView 
     description: doc.description,
     artForm: doc.artForm,
     medium: doc.medium,
+    artworkType: doc.artworkType ?? null,
     dimensions: doc.dimensions,
     artistName: doc.artistName ?? "",
     yearCreated: doc.yearCreated ?? null,
@@ -197,6 +204,7 @@ function serializePassport(passportId: string, doc: OeuvrePassportDoc, art: Oeuv
           title: art.title,
           artForm: art.artForm,
           medium: art.medium,
+          artworkType: art.artworkType ?? null,
           dimensions: art.dimensions,
           artistName: art.artistName ?? "",
           yearCreated: art.yearCreated ?? null,
@@ -217,6 +225,7 @@ export interface CreateOeuvreArtworkInput {
   description: string;
   artForm: OeuvreArtForm;
   medium: string;
+  artworkType?: string | null;
   dimensions: string;
   /** Who made the artwork — free text. Required at submit, allowed to
    *  be empty in draft. */
@@ -258,6 +267,7 @@ export async function createOeuvreArtwork(
       description: input.description.trim(),
       artForm: input.artForm,
       medium: input.medium.trim(),
+      artworkType: input.artworkType?.trim() || null,
       dimensions: input.dimensions.trim(),
       artistName: (input.artistName ?? "").trim(),
       yearCreated: input.yearCreated ?? null,
@@ -361,6 +371,7 @@ export interface UpdateOeuvreArtworkPatch {
   description?: string | undefined;
   artForm?: OeuvreArtForm | undefined;
   medium?: string | undefined;
+  artworkType?: string | null | undefined;
   dimensions?: string | undefined;
   artistName?: string | undefined;
   yearCreated?: number | null | undefined;
@@ -405,6 +416,9 @@ export async function updateOeuvreArtwork(
       normalised.artForm = patch.artForm;
     }
     if (patch.medium !== undefined) normalised.medium = patch.medium.trim();
+    if (patch.artworkType !== undefined) {
+      normalised.artworkType = patch.artworkType?.trim() || null;
+    }
     if (patch.dimensions !== undefined) normalised.dimensions = patch.dimensions.trim();
     if (patch.artistName !== undefined) normalised.artistName = patch.artistName.trim();
     if (patch.yearCreated !== undefined) normalised.yearCreated = patch.yearCreated;

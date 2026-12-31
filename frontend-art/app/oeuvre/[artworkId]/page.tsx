@@ -460,8 +460,9 @@ function MetadataCard({ artwork }: { artwork: OeuvreArtwork }) {
     <div className="card card-tight">
       <h3 className="card-h2">Details</h3>
       <dl className="def-list def-list-flush">
-        <Row label="Art form" value={capitalize(artwork.artForm.replace("_", " "))} />
+        <Row label="Category" value={capitalize(artwork.artForm.replace("_", " "))} />
         {artwork.medium && <Row label="Medium" value={artwork.medium} />}
+        {artwork.artworkType && <Row label="Type" value={artwork.artworkType} />}
         {artwork.dimensions && <Row label="Dimensions" value={artwork.dimensions} />}
         {artwork.yearCreated && <Row label="Year" value={String(artwork.yearCreated)} />}
         {artwork.acquiredNote && <Row label="Acquired" value={artwork.acquiredNote} />}

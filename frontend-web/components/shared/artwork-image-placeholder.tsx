@@ -12,12 +12,15 @@ export function ArtworkImagePlaceholder({ className }: { className?: string }) {
         className,
       )}
     >
+      {/* gz-logo-mark.png is a 3777×2536 horizontal lockup (aspect
+          1.489:1); the h-8/w-8 forced-square from the previous revision
+          squeezed the letters. Height-locked, width-auto preserves it. */}
       <Image
         src="/brand/gz-logo-mark.png"
         alt=""
-        width={80}
+        width={120}
         height={80}
-        className="h-8 w-8 opacity-25 grayscale sm:h-10 sm:w-10"
+        className="h-8 w-auto opacity-25 grayscale sm:h-10"
       />
       <span className="text-[10px] font-medium tracking-wide text-muted-foreground sm:text-[11px]">
         Image coming soon

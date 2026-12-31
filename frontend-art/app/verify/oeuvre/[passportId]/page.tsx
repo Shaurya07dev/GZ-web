@@ -61,7 +61,13 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
     <article className="passport-page">
       <header className="passport-header">
         <p className="eyebrow">Oeuvre passport</p>
-        <h1 className="wordmark">{art?.title ?? "(artwork removed)"}</h1>
+        {/* Use the default h1 face (Playfair Display) — NOT the GZ
+            wordmark. The wordmark is a Cinzel-derived brand lockup
+            intended for "GalleryZone"/"Oeuvre" lettering; arbitrary
+            titles render in small-caps and look awkward (client flag
+            26 Dec 2026 on "INDIA"). Playfair matches .in's artwork
+            title treatment. */}
+        <h1 className="passport-title">{art?.title ?? "(artwork removed)"}</h1>
         {art?.artistName && (
           <p className="passport-byline">
             by <strong>{art.artistName}</strong>

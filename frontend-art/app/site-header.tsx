@@ -23,7 +23,13 @@ export function SiteHeader() {
           <Image
             src="/brand/gz-logo-mark.png"
             alt="GalleryZone"
-            width={28}
+            // Source PNG is 3777×2536 (aspect 1.489:1) — a horizontal
+            // wordmark lockup, NOT a square icon. Forcing 28×28 the way
+            // this component did until 26 Dec 2026 squashed the
+            // letterforms, which the client flagged as "logo looks
+            // squeezed". 42×28 holds the true aspect; the CSS
+            // intrinsic-size takes it from there.
+            width={42}
             height={28}
             priority
           />
@@ -55,11 +61,14 @@ export function SiteHeader() {
                       <Link href="/oeuvre" className="user-menu-item" onClick={() => setMenuOpen(false)}>
                         My collection
                       </Link>
+                      <Link href="/oeuvre/coa-nfc" className="user-menu-item" onClick={() => setMenuOpen(false)}>
+                        COA &amp; NFC
+                      </Link>
                       <Link href="/oeuvre/earnings" className="user-menu-item" onClick={() => setMenuOpen(false)}>
-                        Earnings & payouts
+                        Earnings &amp; payouts
                       </Link>
                       <Link href="/profile" className="user-menu-item" onClick={() => setMenuOpen(false)}>
-                        Profile & bank
+                        Profile &amp; bank
                       </Link>
                       <div className="user-menu-sep" />
                       <button

@@ -41,6 +41,10 @@ export interface OeuvreArtwork {
   description: string;
   artForm: OeuvreArtForm;
   medium: string;
+  /** Specific tradition / style (e.g. "Rajasthan: Phad Painting",
+   *  "Ukiyo-e"). Mirrors .in's ARTWORK_TYPES; null on pre-26 Dec 2026
+   *  Oeuvre records that predate the field. */
+  artworkType: string | null;
   dimensions: string;
   artistName: string;
   yearCreated: number | null;
@@ -141,6 +145,7 @@ export interface CreateOeuvreArtworkInput {
   description?: string;
   artForm: OeuvreArtForm;
   medium?: string;
+  artworkType?: string | null;
   dimensions?: string;
   artistName?: string;
   yearCreated?: number | null;
@@ -153,6 +158,7 @@ export interface UpdateOeuvreArtworkInput {
   description?: string;
   artForm?: OeuvreArtForm;
   medium?: string;
+  artworkType?: string | null;
   dimensions?: string;
   artistName?: string;
   yearCreated?: number | null;
