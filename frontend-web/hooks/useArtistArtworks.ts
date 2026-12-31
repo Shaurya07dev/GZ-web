@@ -38,15 +38,26 @@ export function useSubmitArtworkMutation() {
 }
 
 // Editing an existing listing. Same invalidations as submitting: the list,
-// the KPI tile and the activity feed all reflect it.
+// the KPI tile and the activity feed all reflect it. When `mode: "review"`
+// is passed, the service also flips the draft/returned piece to
+// pending_approval — toast copy reflects that instead of a plain "saved".
 export function useUpdateArtworkMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: Parameters<typeof artistDashboardService.updateArtwork>[0]) =>
       artistDashboardService.updateArtwork(input),
     onError: notify.error("Couldn't save your changes"),
-    onSuccess: (artwork) => {
-      notify.success("Changes saved", `"${artwork.title}" has been updated.`);
+    onSuccess: (artwork, input) => {
+      if (input.mode === "review") {
+        notify.success(
+          "Submitted for review",
+          `"${artwork.title}" is with the curation team — you'll get an email when it's decided.`,
+        );
+        // KPI tile tracks pending-approval count, which just changed.
+        queryClient.invalidateQueries({ queryKey: ["artist-kpis"] });
+      } else {
+        notify.success("Changes saved", `"${artwork.title}" has been updated.`);
+      }
       queryClient.invalidateQueries({ queryKey: ["artist-artworks"] });
       queryClient.invalidateQueries({ queryKey: ["artist-activity"] });
       queryClient.invalidateQueries({ queryKey: ["artwork"] });

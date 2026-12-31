@@ -279,6 +279,15 @@ function formStateFor(artwork: EditableArtwork): FormState {
 
 export function ArtworkSubmitForm({ artwork }: { artwork?: EditableArtwork }) {
   const isEdit = artwork !== undefined;
+  // A draft (artist never submitted it) or a returned piece (admin
+  // rejected it and sent it back for edits) still needs the artist to
+  // trigger review. Any other status — pending_approval, marketplace,
+  // reserved, sold, etc. — is either already in review or past it, so
+  // only "Save changes" applies. Pairs with the state machine in
+  // backend/packages/domain/src/state-machine.ts: both draft→pending_
+  // approval and returned→pending_approval are allowed transitions.
+  const canSubmitForReview =
+    isEdit && (artwork.status === "draft" || artwork.status === "returned");
   const [form, setForm] = useState<FormState>(() =>
     artwork ? formStateFor(artwork) : EMPTY_FORM,
   );
@@ -404,9 +413,12 @@ export function ArtworkSubmitForm({ artwork }: { artwork?: EditableArtwork }) {
     // Drafts can be incomplete; a submission on the aggregator channel cannot.
     if (mode === "review" && !aggregatorReady) return;
     if (mode === "review" && !photosReady) return;
-    // PAN + verified Aadhaar must be on file before a new listing can go live.
-    // Drafts and edits to an artwork that's already listed are unaffected.
-    if (mode === "review" && !isEdit && !kycComplete) return;
+    // PAN + verified Aadhaar must be on file before anything reaches review.
+    // Applies to new pieces and to draft/returned edits that are now being
+    // submitted. A plain "Save changes" on a draft still works without KYC.
+    if (mode === "review" && (!isEdit || canSubmitForReview) && !kycComplete) {
+      return;
+    }
 
     const composedDimensions = composeDimensions(form);
     const artworkType =
@@ -449,9 +461,28 @@ export function ArtworkSubmitForm({ artwork }: { artwork?: EditableArtwork }) {
     };
 
     if (artwork) {
+      // Edit path. Forward `mode` so a draft or returned piece can be
+      // moved into review in the same PATCH — the service already
+      // handles the second mode-flip PATCH that the server's state
+      // machine needs. Without this, clicking "Submit for review" on a
+      // draft only saved the edits and left the piece in draft (client
+      // report 24 Dec 2026).
       updateMutation.mutate(
-        { artworkId: artwork.id, patch: payload },
-        { onSuccess: () => setSaved(true) },
+        {
+          artworkId: artwork.id,
+          patch: payload,
+          ...(mode === "review" && canSubmitForReview ? { mode: "review" as const } : {}),
+        },
+        {
+          onSuccess: (updated) => {
+            if (mode === "review" && canSubmitForReview) {
+              setSubmittedArtworkId(updated.id);
+              setSubmitted("review");
+            } else {
+              setSaved(true);
+            }
+          },
+        },
       );
       return;
     }
@@ -1267,13 +1298,40 @@ export function ArtworkSubmitForm({ artwork }: { artwork?: EditableArtwork }) {
               updateMutation.isPending ||
               !aggregatorReady ||
               !photosReady ||
-              (!isEdit && !kycComplete)
+              // KYC gate only applies to the "Submit for review" path.
+              // A draft-only save (isEdit && !canSubmitForReview is
+              // never true, but canSubmitForReview without KYC should
+              // still allow "Save changes") doesn't need it.
+              ((!isEdit || canSubmitForReview) && !kycComplete)
             }
             className="group inline-flex items-center gap-2 rounded-md bg-gradient-to-b from-gold-bright to-gold px-6 py-3 text-sm font-semibold text-[#171310] shadow-[0_18px_40px_-14px_rgba(200,154,74,0.55)] transition-transform hover:scale-[1.02] disabled:pointer-events-none disabled:opacity-60"
           >
-            {isEdit ? "Save changes" : "Submit for review"}
+            {/* Edit + draft/returned → user still owes a submission → primary = "Submit for review".
+                Edit + any other status → piece is live/in-review → primary = "Save changes".
+                New → primary = "Submit for review". */}
+            {isEdit && !canSubmitForReview ? "Save changes" : "Submit for review"}
           </button>
-          {isEdit ? (
+          {/* On a draft/returned edit, surface BOTH "Save changes" (stays
+              in draft) AND "Submit for review" (primary, above). On a
+              new piece, the secondary is "Save as draft". On a live
+              edit, there's no draft path — just a Cancel link. */}
+          {isEdit && canSubmitForReview ? (
+            <button
+              type="button"
+              disabled={
+                submitMutation.isPending || updateMutation.isPending
+              }
+              onClick={(e) =>
+                handleSubmit(
+                  e as unknown as FormEvent<HTMLFormElement>,
+                  "draft",
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-md border border-border px-6 py-3 text-sm font-medium text-foreground transition-colors hover:bg-secondary disabled:pointer-events-none disabled:opacity-60"
+            >
+              Save changes
+            </button>
+          ) : isEdit ? (
             <Link
               href="/dashboard/artworks"
               className="inline-flex items-center gap-2 rounded-md border border-border px-6 py-3 text-sm font-medium text-foreground transition-colors hover:bg-secondary"
