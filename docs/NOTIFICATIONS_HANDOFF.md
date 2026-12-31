@@ -4,7 +4,7 @@ For the person taking over, and for their Claude. Written 25 Dec 2026.
 
 **The code is finished. What is left is accounts, keys, two decisions and a phone test.**
 [NOTIFICATIONS.md](NOTIFICATIONS.md) has the rules and every message. Features the app still
-lacks are in `MISSING_FEATURES.md`, which has its own pull request.
+lacks are in [MISSING_FEATURES.md](MISSING_FEATURES.md).
 
 ## How to use this file with Claude
 
@@ -44,7 +44,7 @@ real phone. The iPhone app has not been built.
   - *Claude, for `com.galleryzone.app`:* change `PRODUCT_BUNDLE_IDENTIFIER` in `mobile/ios/Runner.xcodeproj/project.pbxproj` (the app and `RunnerTests`).
   - *Claude, for `in.galleryzone.app`:* the owner registers it in Firebase; replace `mobile/ios/Runner/GoogleService-Info.plist`.
   - Then search `mobile/ios` for the old ID, including the Google sign-in URL scheme in `Info.plist`.
-- [ ] **When to go live.** This work sits on top of PR #95. Merge #95 first.
+- [ ] **When to go live.** Emails, in-app messages and pushes start as soon as this is deployed. To hold back the timed reminders, set `REMINDER_SWEEP=false` first.
 
 ### 2. WhatsApp (start here: Meta has to review the messages)
 
@@ -113,7 +113,7 @@ or Oppo phone too, because those brands limit notifications.
 
 1. Get the WhatsApp keys, submit the templates, and wait for Meta.
 2. Decide the iPhone app ID and fix it.
-3. Merge #95, then this pull request, and deploy.
+3. Merge #98 and deploy.
 4. Set the Railway and Vercel values, and connect the webhook.
 5. Test all four channels with one real account.
 6. When Meta has approved everything, set `WHATSAPP_UPDATES=true`.

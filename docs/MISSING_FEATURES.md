@@ -1,10 +1,10 @@
 # What GalleryZone still lacks
 
 For the person taking over, and for their Claude. Checked against `main` at `ca5a3e4` and the open
-issues on 25 Dec 2026. This pull request changes no code.
+issues on 25 Dec 2026.
 
-Email, bell, push and WhatsApp are not here: that work and its setup list are in the notifications
-pull request, in `docs/NOTIFICATIONS_HANDOFF.md`.
+Email, bell, push and WhatsApp are not here: that code is finished, and its setup list is in
+`docs/NOTIFICATIONS_HANDOFF.md`.
 
 ## How to use this file with Claude
 
@@ -49,7 +49,7 @@ Also open: tighter Firestore rules to deploy ([#84](https://github.com/Shaurya07
 ## 2. Missing from the main features
 
 - [ ] **Failed delivery: the buyer can't act** ([#63](https://github.com/Shaurya07dev/GZ-web/issues/63))
-  - Now: the notifications pull request alerts admins. The buyer isn't told and can't pick a new day.
+  - Now: admins are alerted. The buyer isn't told and can't pick a new day.
   - Do: a page to confirm the address or choose a day, sent to Shiprocket, and a message that links to it.
 - [ ] **Returned and lost parcels** ([#61](https://github.com/Shaurya07dev/GZ-web/issues/61))
   - Now: a refund already cancels the shipment before pickup. After pickup, everything is by hand.
