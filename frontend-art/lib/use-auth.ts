@@ -12,6 +12,7 @@ import {
   type User,
 } from "firebase/auth";
 import { firebaseAuth, googleProvider } from "./firebase";
+import { authService } from "./auth-service";
 import { oeuvreService } from "./oeuvre-service";
 
 // One hook, three screens. The sign-in / sign-up / forgot-password
@@ -36,8 +37,25 @@ export function useAuthState(): OeuvreAuthState {
 
   useEffect(() => {
     let mounted = true;
+    let bootstrappedForUid: string | null = null;
     const unsub = onAuthStateChanged(firebaseAuth(), (user) => {
       if (mounted) setState({ user, loading: false });
+      // Recovery for users who signed up BEFORE the bootstrap fix
+      // shipped (31 Dec 2026). Their Firebase account exists but no
+      // Firestore user doc — every authenticated call 401s with "No
+      // account record for this token". Bootstrapping here on
+      // auth-state-change means they just reload the page once and the
+      // next API call works. Idempotent, so already-bootstrapped users
+      // pay nothing. Tracked per-uid so we don't re-fire on every
+      // refresh of the same session.
+      if (user && bootstrappedForUid !== user.uid) {
+        bootstrappedForUid = user.uid;
+        authService.bootstrap(user.displayName ?? undefined).catch(() => {
+          // Non-fatal: if bootstrap fails (network, backend down) the
+          // subsequent API call will surface the real error. Don't
+          // block auth state resolution on it.
+        });
+      }
     });
     return () => {
       mounted = false;
@@ -124,6 +142,11 @@ export function useAuthActions() {
     } catch (error) {
       throw toFriendly(error);
     }
+    // Bootstrap FIRST so the user doc exists before any role-guarded
+    // call runs. RolesGuard throws 401 "No account record for this
+    // token" otherwise — client report 31 Dec 2026 on a fresh Oeuvre
+    // signup that saved a draft and hit this error. Idempotent.
+    await authService.bootstrap();
     // Ensure the user has oeuvre enabled — idempotent, so safe to call
     // on every sign-in. Existing marketplace users who sign in here
     // automatically get oeuvre added to their roles[].
@@ -143,11 +166,14 @@ export function useAuthActions() {
     if (displayName) {
       await updateProfile(cred.user, { displayName }).catch(() => {});
     }
-    // First sign-up triggers the backend's /v1/auth/bootstrap flow on
-    // the next authenticated request (RolesGuard creates the profile
-    // on-demand). We call enable() to also append the oeuvre role.
-    // If the user already has a marketplace account, enable() just
-    // opts them into oeuvre instead of creating a new user.
+    // Create the backend user doc. Without this, every subsequent
+    // authenticated call fails with 401 "No account record for this
+    // token" (RolesGuard looks up users/{uid} — Firebase has the auth
+    // record but Firestore has no profile). Pass the display name so
+    // the user doc isn't just an email.
+    await authService.bootstrap(displayName);
+    // Then opt into Oeuvre. If the user already has a marketplace
+    // account, enable() just appends the oeuvre role.
     await oeuvreService.enable().catch(() => {});
   }, []);
 
@@ -157,6 +183,9 @@ export function useAuthActions() {
     } catch (error) {
       throw toFriendly(error);
     }
+    // Same bootstrap-first rule applies to Google sign-ins — a fresh
+    // Google account has no Firestore user doc.
+    await authService.bootstrap();
     await oeuvreService.enable().catch(() => {});
   }, []);
 
