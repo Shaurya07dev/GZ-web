@@ -98,35 +98,37 @@ export function GstNumberCard({
         )}
       </div>
 
-      {required && (
-        <>
-          <a
-            href="https://www.gst.gov.in/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-gold-bright hover:underline"
-          >
-            <ExternalLink className="size-3.5" />
-            Don&rsquo;t have a GSTIN? Apply on the government GST portal
-          </a>
+      {/* Helper links + guide shown regardless of `required`. An artist
+          who is NOT GST-registered yet can still benefit from the
+          government-portal link and the walkthrough guide — making the
+          field non-required (26 Dec 2026) shouldn't hide the help.
+          Pairs with the artist-earnings guides.spec.ts Playwright test
+          which asserts the guide is visible on the earnings page. */}
+      <a
+        href="https://www.gst.gov.in/"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-gold-bright hover:underline"
+      >
+        <ExternalLink className="size-3.5" />
+        Don&rsquo;t have a GSTIN? Apply on the government GST portal
+      </a>
 
-          {/* GalleryZone-hosted compliance intake, per the client (18 Oct
-              2026) — artists submit the extra details GalleryZone needs for
-              its own records alongside the GSTIN itself. */}
-          <a
-            href="https://surveyheart.com/form/6acfa0ca4d7cc7e3f14012b2"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-gold-bright hover:underline"
-          >
-            <ClipboardCheck className="size-3.5" />
-            GST compliance form — submit your details to GalleryZone
-          </a>
+      {/* GalleryZone-hosted compliance intake, per the client (18 Oct
+          2026) — artists submit the extra details GalleryZone needs for
+          its own records alongside the GSTIN itself. */}
+      <a
+        href="https://surveyheart.com/form/6acfa0ca4d7cc7e3f14012b2"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex w-fit items-center gap-1.5 text-xs font-medium text-gold-bright hover:underline"
+      >
+        <ClipboardCheck className="size-3.5" />
+        GST compliance form — submit your details to GalleryZone
+      </a>
 
-          {/* The same guide the Profile page's GSTIN field offers. */}
-          <GuideLauncher guide={GUIDES.gstRegistration} />
-        </>
-      )}
+      {/* The same guide the Profile page's GSTIN field offers. */}
+      <GuideLauncher guide={GUIDES.gstRegistration} />
 
       <div className="flex items-center gap-3">
         <button
