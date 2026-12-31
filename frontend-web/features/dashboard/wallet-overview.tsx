@@ -49,7 +49,11 @@ export function WalletOverview() {
       key: "balance",
       label: "Owed to you",
       value: wallet?.balance ?? 0,
-      hint: "Your share from completed sales, ready to be paid out to your bank.",
+      // GalleryZone pushes this out as a direct bank transfer — artists
+      // don't request payouts themselves (owner decision 18 Oct 2026).
+      // Spelling that out so the artist doesn't look for a withdraw
+      // button that isn't here (client flag 31 Dec 2026).
+      hint: "GalleryZone will transfer this to your bank account. Admin processes payouts; you don't need to request one.",
       icon: Wallet,
       tone: "gold" as const,
     },
@@ -112,7 +116,15 @@ export function WalletOverview() {
           isPending={saveProfileMutation.isPending}
           isSuccess={saveProfileMutation.isSuccess}
           description="Used on your settlement statements and invoices. Also editable from your profile."
-          required
+          // GST is OPTIONAL for artists (confirmed in
+          // profile-kyc-form.tsx:255 and artwork-submit-form.tsx:317).
+          // This page previously hardcoded required=true, which showed
+          // a red "GST registration is required" error on an artist
+          // who deliberately hadn't registered — and more importantly,
+          // made them think it was blocking payouts (payouts are
+          // admin-pushed, see comment at top of this file — GST has
+          // nothing to do with them). Client flag 31 Dec 2026.
+          required={false}
         />
       )}
     </div>
