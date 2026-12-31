@@ -25,6 +25,7 @@ import type { Request } from "express";
 import { randomUUID } from "node:crypto";
 import {
   openDigiLockerSession,
+  getOwnProfile,
   recordDigiLockerOutcome,
   webhookTimestampMs,
   recordGstinCheck,
@@ -38,6 +39,7 @@ import type { AuthenticatedRequest } from "../auth/roles.guard.ts";
 import { DB } from "../db.module.ts";
 import { CashfreeVerification } from "./cashfree-verification.ts";
 import { classifyWebhook, invalidSignature } from "../payments/webhook-signature.ts";
+import { Emails } from "../mail/emails.ts";
 
 interface DigiLockerWebhook {
   /** Cashfree Secure ID sends this as `event_type`; the legacy aliased
@@ -78,6 +80,7 @@ export class VerificationController {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly verification: CashfreeVerification,
+    private readonly emails: Emails,
   ) {}
 
   /**
@@ -215,6 +218,7 @@ export class VerificationController {
     // arrive, we'll still capture them.
     const aadhaarMasked = aadhaar?.masked_aadhaar_number ?? null;
 
+    const before = await getOwnProfile(this.db, uid);
     await recordDigiLockerOutcome(this.db, uid, {
       success,
       referenceId: event.data?.reference_id === undefined ? null : String(event.data.reference_id),
@@ -227,6 +231,10 @@ export class VerificationController {
       // Signed with the body, so it can be trusted to order events.
       eventAtMs: webhookTimestampMs(timestamp),
     });
+    // DigiLocker puts the artist in the review queue without a click from them.
+    if (before && (before.aadhaarStatus ?? "not_submitted") === "not_submitted" && (await getOwnProfile(this.db, uid))?.aadhaarStatus === "submitted") {
+      void this.emails.checkSubmitted(uid, "kyc").catch(this.emails.swallow("check submitted mail"));
+    }
     return { received: true, matched: true };
   }
 }

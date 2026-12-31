@@ -4,8 +4,34 @@ import 'dart:io' show Platform;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import '../../data/repositories/customer_repository.dart';
+
+const _banner = MethodChannel('galleryzone/push');
+
+/// Android shows nothing for a push that arrives while the app is open, so ask
+/// MainActivity to put up the same notification the phone would have. iOS does
+/// it by itself (setForegroundNotificationPresentationOptions).
+@visibleForTesting
+Future<void> showBannerWhileOpen(RemoteMessage message) async {
+  final note = message.notification;
+  final id = message.messageId;
+  if (defaultTargetPlatform != TargetPlatform.android ||
+      note?.title == null ||
+      id == null) {
+    return;
+  }
+  try {
+    await _banner.invokeMethod<void>('show', {
+      'id': id,
+      'title': note!.title,
+      'body': note.body ?? '',
+    });
+  } catch (error) {
+    debugPrint('FCM: banner failed — $error');
+  }
+}
 
 /// Push notifications on mobile via FCM — added 31 Oct 2026 for parity with
 /// the server-side FCM infrastructure.
@@ -81,11 +107,18 @@ class FcmService {
         return;
       }
       _available = true;
-      _tokenRefreshSub = messaging.onTokenRefresh.listen(_handleToken);
-      // Foreground: emit so UI providers can invalidate their caches.
-      _foregroundSub = FirebaseMessaging.onMessage.listen(
-        _onForegroundController.add,
+      // iOS: banner, sound and badge while the app is open too.
+      await messaging.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
       );
+      _tokenRefreshSub = messaging.onTokenRefresh.listen(_handleToken);
+      // Foreground: show it, and emit so UI providers can invalidate their caches.
+      _foregroundSub = FirebaseMessaging.onMessage.listen((message) {
+        _onForegroundController.add(message);
+        unawaited(showBannerWhileOpen(message));
+      });
       // Background tap: user tapped a system-tray notification to open
       // the app. `getInitialMessage` catches the cold-start case where
       // the tap launched the app from scratch; `onMessageOpenedApp` is
@@ -119,16 +152,28 @@ class FcmService {
     }
   }
 
-  /// Revokes the device token on the backend (sign-out).
-  Future<void> unregisterCurrentDevice() async {
+  /// Takes this phone off the account. Call BEFORE the session's tokens are
+  /// cleared: the backend only takes a device off for its signed-in owner.
+  /// The token is deleted on the phone either way, so pushes stop even when
+  /// the backend can't be reached. [tellServer] is false once the session is
+  /// already dead and the call could only fail.
+  Future<void> unregisterCurrentDevice({bool tellServer = true}) async {
     if (!_available) return;
+    const wait = Duration(seconds: 4);
+    if (tellServer) {
+      try {
+        final token = await FirebaseMessaging.instance.getToken().timeout(wait);
+        if (token != null && token.isNotEmpty) {
+          await repository.revokeFcmToken(token).timeout(wait);
+        }
+      } catch (error) {
+        debugPrint('FCM: revoke failed — $error');
+      }
+    }
     try {
-      final token = await FirebaseMessaging.instance.getToken();
-      if (token == null || token.isEmpty) return;
-      await repository.revokeFcmToken(token);
-      await FirebaseMessaging.instance.deleteToken();
+      await FirebaseMessaging.instance.deleteToken().timeout(wait);
     } catch (error) {
-      debugPrint('FCM: unregister failed — $error');
+      debugPrint('FCM: delete token failed — $error');
     }
   }
 

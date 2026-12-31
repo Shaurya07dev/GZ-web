@@ -14,7 +14,7 @@ import { SkipThrottle } from "@nestjs/throttler";
 import { DB } from "./db.module.ts";
 import { Emails } from "./mail/emails.ts";
 import { verifyWebhookHmac, verifyWebhookSignature, type WebhookPayload } from "./shiprocket.ts";
-import { applyShiprocketWebhook, type OrderStatusNotice } from "./shiprocket-webhook.ts";
+import { applyShiprocketWebhook, type CourierNotice, type OrderStatusNotice } from "./shiprocket-webhook.ts";
 
 @Controller("v1")
 export class ShiprocketController {
@@ -58,7 +58,14 @@ export class ShiprocketController {
       this.logger.warn(`shiprocket webhook token mismatch for order ${body?.order_id}`);
       return { received: true, matched: false };
     }
-    return applyShiprocketWebhook(this.db, body ?? ({} as WebhookPayload), (notice) => void this.sendOrderStatus(notice), this.logger);
+    return applyShiprocketWebhook(this.db, body ?? ({} as WebhookPayload), (notice) => void this.sendOrderStatus(notice), this.logger, (notice) => void this.sendCourierNotice(notice).catch(this.emails.swallow("courier notice")));
+  }
+
+  private sendCourierNotice(notice: CourierNotice): Promise<void> {
+    const day = new Date().toISOString().slice(0, 10);
+    if (notice.kind === "arrived") return this.emails.holdingArrived(notice.holdingId);
+    if (notice.kind === "out_for_delivery") return this.emails.outForDelivery({ orderId: notice.orderId, day });
+    return this.emails.deliveryProblem({ ...notice, day });
   }
 
   // The matching lifecycle email, in-app note and push. Delivered attaches

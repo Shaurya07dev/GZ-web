@@ -52,6 +52,28 @@ test.describe('Login form', () => {
     expect(cookies.find((c) => c.name === 'gz_session')?.value).toBe('artist');
   });
 
+  // The Firebase SDK is loaded on demand (lib/id-token.ts): the token must be sent
+  // straight after signing in, and again on a public page after a reload.
+  test('API requests carry the ID token after sign-in and after a reload', async ({ page }) => {
+    await dismissCookieConsent(page);
+    await stubSignIn(page);
+    await page.goto('/login');
+    await page.getByRole('combobox', { name: 'Email Address' }).pressSequentially('artist@example.com');
+    await page.getByRole('textbox', { name: 'Password' }).fill('password123');
+
+    // The page may still be asking who a signed-out visitor is, which has no token; only what follows sign-in counts.
+    let signedIn = false;
+    page.on('response', (r) => { if (r.url().includes(':signInWithPassword')) signedIn = true; });
+    const firstMe = page.waitForRequest((r) => signedIn && r.url().endsWith('/v1/auth/me') && r.method() === 'GET');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    expect((await firstMe).headers().authorization).toMatch(/^Bearer /);
+    await page.waitForURL(/\/marketplace$/);
+
+    const afterReload = page.waitForRequest((r) => r.url().includes('/v1/') && r.method() === 'GET' && Boolean(r.headers().authorization));
+    await page.reload();
+    expect((await afterReload).headers().authorization).toMatch(/^Bearer /);
+  });
+
   test('password show/hide toggle actually changes the input type', async ({ page }) => {
     await dismissCookieConsent(page);
     await page.goto('/login');

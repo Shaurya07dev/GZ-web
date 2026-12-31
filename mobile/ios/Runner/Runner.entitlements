@@ -16,5 +16,9 @@
 	<array>
 		<string>TAG</string>
 	</array>
+	<!-- Push. Xcode switches this to "production" by itself for TestFlight and the App Store. "Push
+	     Notifications" also has to be switched on for the app id in the Apple developer account. -->
+	<key>aps-environment</key>
+	<string>development</string>
 </dict>
 </plist>

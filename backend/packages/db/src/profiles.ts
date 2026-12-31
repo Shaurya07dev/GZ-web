@@ -146,6 +146,8 @@ export async function updateOwnProfile(db: Firestore, uid: string, patch: Profil
     const phone = clean(patch.phone)?.replace(/[\s-]/g, "") ?? null;
     if (phone && !/^(\+91)?[6-9]\d{9}$/.test(phone)) throw new ProfileUpdateError("Enter a 10-digit Indian mobile number");
     userUpdate.phone = phone ? phone.replace(/^\+91/, "") : null;
+    // A different number has not been confirmed, and WhatsApp updates must not go to it until it has.
+    if (userUpdate.phone !== (user.phone ?? null)) userUpdate.phoneVerifiedAt = null;
   }
 
   const profileUpdate: Partial<ProfileDoc> = {};

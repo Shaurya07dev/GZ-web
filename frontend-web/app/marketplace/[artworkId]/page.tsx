@@ -4,6 +4,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { JsonLd } from "@/components/shared/json-ld";
+import { SITE_URL } from "@/lib/verify-url";
+import { humanize } from "@/lib/utils";
+import { isPlaceholderImage } from "@/lib/api-mappers";
 import { ArtworkGallery } from "@/features/marketplace/artwork-gallery";
 import { ArtworkInfoPanel } from "@/features/marketplace/artwork-info-panel";
 import { RelatedArtworksRail } from "@/features/marketplace/related-artworks-rail";
@@ -31,9 +35,22 @@ export async function generateMetadata(
     return { title: "Artwork not found | GalleryZone" };
   }
 
+  const title = `${artwork.title} by ${artwork.artistName} | GalleryZone`;
+  // Some artists write one word, so lead with the facts.
+  const description =
+    `${artwork.title}, an original ${humanize(artwork.medium).toLowerCase()} artwork by ${artwork.artistName}. ${artwork.description}`.slice(0, 155);
   return {
-    title: `${artwork.title} | GalleryZone`,
-    description: artwork.description.slice(0, 155),
+    title,
+    description,
+    // A page's openGraph replaces the root one, so repeat the shared fields.
+    ...(!isPlaceholderImage(artwork.thumbnailUrl) && {
+      openGraph: {
+        siteName: "GalleryZone",
+        type: "website",
+        url: "./",
+        images: [{ url: artwork.thumbnailUrl, alt: artwork.title }],
+      },
+    }),
   };
 }
 
@@ -65,8 +82,38 @@ export default async function ArtworkDetailPage(
     .filter((item) => item.id !== artwork.id)
     .slice(0, 4);
 
+  const url = `${SITE_URL}/marketplace/${encodeURIComponent(artwork.id)}`;
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Product",
+        name: artwork.title,
+        description: artwork.description,
+        image: isPlaceholderImage(artwork.thumbnailUrl) ? undefined : artwork.thumbnailUrl,
+        category: artwork.category,
+        brand: { "@type": "Brand", name: artwork.artistName },
+        offers: {
+          "@type": "Offer",
+          url,
+          priceCurrency: "INR",
+          price: artwork.customerPrice,
+          availability: `https://schema.org/${artwork.status === "marketplace" ? "InStock" : "OutOfStock"}`,
+        },
+      },
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Marketplace", item: `${SITE_URL}/marketplace` },
+          { "@type": "ListItem", position: 2, name: artwork.title, item: url },
+        ],
+      },
+    ],
+  };
+
   return (
     <>
+      <JsonLd data={jsonLd} />
       <SiteHeader />
       <main className="flex flex-1 flex-col">
         <div className="mx-auto w-full max-w-[1200px] px-6 py-10 lg:px-10 lg:py-14">

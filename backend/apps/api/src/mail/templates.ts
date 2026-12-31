@@ -14,6 +14,7 @@
 import type { OrderStatus } from "@galleryzone/domain";
 import type { Audience, Layout, RenderContext } from "./layout.ts";
 import { rich, strong } from "./rich.ts";
+import { wa, type WhatsAppContent } from "./whatsapp-messages.ts";
 
 export type Ctx = RenderContext;
 
@@ -28,6 +29,8 @@ export interface Content {
   subject: string;
   category: Category;
   layout: Layout;
+  /** The WhatsApp message for the same event. Absent: this one is never sent on WhatsApp (docs/NOTIFICATIONS.md says why). */
+  whatsapp?: WhatsAppContent | undefined;
   /** Where a reply should go when it is not the support address. */
   replyTo?: string;
 }
@@ -167,12 +170,13 @@ export function accountStatus(i: { status: string; role: string }): Content | nu
   };
   const k = copy[i.status];
   if (!k) return null;
-  return { subject: k.subject, category: "security", layout: { audience: audienceOf(i.role), heading: k.heading, paragraphs: [k.body] } };
+  return { whatsapp: i.status === "active" ? wa("account_restored") : wa("account_suspended", i.status), subject: k.subject, category: "security", layout: { audience: audienceOf(i.role), heading: k.heading, paragraphs: [k.body] } };
 }
 
 /** A changed payout destination is the classic account-takeover payload: the real owner has to hear about it. */
 export function bankAccountChanged(i: { maskedAccount: string | null; role: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("bank_changed", i.maskedAccount ?? "removed"),
     subject: "Your payout account was changed",
     category: "security",
     layout: {
@@ -190,6 +194,7 @@ export function bankAccountChanged(i: { maskedAccount: string | null; role: stri
 
 export function deactivationRequested(i: { role: string }): Content {
   return {
+    whatsapp: wa("account_request_received", "deactivate"),
     subject: "We've received your deactivation request",
     category: "transactional",
     layout: {
@@ -226,6 +231,7 @@ export function deactivationRequestedAdmin(i: { name: string; reason: string }, 
 export function accountDeletionConfirmed(i: { name: string; email: string; phone: string | null; role: string }): Content {
   const phoneLine = i.phone ? `\n    •    Registered Phone Number: ${i.phone}` : "";
   return {
+    whatsapp: wa("account_closed", "deleted"),
     subject: "Your GalleryZone account deletion has been processed",
     category: "transactional",
     layout: {
@@ -248,6 +254,7 @@ export function accountDeletionConfirmed(i: { name: string; email: string; phone
 
 export function deactivationDecided(i: { approved: boolean; note?: string | undefined; role: string }): Content {
   return {
+    whatsapp: i.approved ? wa("account_closed", "deactivated") : wa("account_request_declined", "deactivate"),
     subject: i.approved ? "Your account has been deactivated" : "We couldn't deactivate your account yet",
     category: "transactional",
     layout: {
@@ -263,6 +270,7 @@ export function deactivationDecided(i: { approved: boolean; note?: string | unde
 
 export function artworkSubmitted(i: { title: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("artwork_submitted", i.title),
     subject: `${q(short(i.title))} is in review`,
     category: "transactional",
     layout: {
@@ -289,6 +297,7 @@ export function artworkSubmittedAdmin(i: { title: string; artistName: string }, 
 
 export function artworkApproved(i: { title: string; artworkId: string; certificateNumber: string | null }, c: Ctx): Content {
   return {
+    whatsapp: wa("artwork_live", i.title),
     subject: `${q(short(i.title))} is now live`,
     category: "transactional",
     layout: {
@@ -303,6 +312,7 @@ export function artworkApproved(i: { title: string; artworkId: string; certifica
 
 export function artworkRejected(i: { title: string; artworkId: string; reason: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("artwork_returned", i.title, i.reason),
     subject: `${q(short(i.title))} needs changes`,
     category: "transactional",
     layout: {
@@ -318,6 +328,7 @@ export function artworkRejected(i: { title: string; artworkId: string; reason: s
 /** An admin pulling a live piece off the marketplace used to be entirely silent. */
 export function artworkDelisted(i: { title: string; reason?: string | undefined }, c: Ctx): Content {
   return {
+    whatsapp: wa("artwork_delisted", i.title),
     subject: `${q(short(i.title))} has been delisted`,
     category: "transactional",
     layout: {
@@ -338,6 +349,7 @@ export function nfcLockReminder(i: { title: string; stage: "48h" | "5d" | "7d" |
   const cta = { label: "See my pieces", url: `${c.site}/dashboard/coa-nfc` };
   if (i.stage === "nudge") {
     return {
+      whatsapp: wa("nfc_reminder", i.title),
       subject: `GalleryZone is waiting on the NFC tag for ${q(short(i.title))}`,
       category: "reminder",
       layout: {
@@ -357,6 +369,7 @@ export function nfcLockReminder(i: { title: string; stage: "48h" | "5d" | "7d" |
         ? "Your tag has been waiting five days"
         : "Your tag is still not locked";
   return {
+    whatsapp: wa("nfc_reminder", i.title),
     subject: `Lock the NFC tag on ${q(short(i.title))}`,
     category: "reminder",
     layout: {
@@ -375,6 +388,7 @@ export function nfcLockReminder(i: { title: string; stage: "48h" | "5d" | "7d" |
 
 export function physicalCoaRequested(i: { title: string; requestedByName: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("certificate_requested", i.title, i.requestedByName),
     subject: `Physical certificate requested for ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -389,6 +403,7 @@ export function physicalCoaRequested(i: { title: string; requestedByName: string
 /** The other half of the request: the person who asked now hears it is on its way. */
 export function physicalCoaDispatched(i: { title: string; courierRef: string | null; role: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("certificate_sent", i.title, i.courierRef ?? "not given"),
     subject: `Your certificate for ${q(short(i.title))} is on its way`,
     category: "transactional",
     layout: {
@@ -403,6 +418,7 @@ export function physicalCoaDispatched(i: { title: string; courierRef: string | n
 
 export function blogDecided(i: { title: string; approved: boolean; note: string | null; slug: string }, c: Ctx): Content {
   return {
+    whatsapp: wa(i.approved ? "blog_published" : "blog_returned", i.title),
     subject: i.approved ? `Your post ${q(short(i.title))} is published` : `Your post ${q(short(i.title))} needs changes`,
     category: "transactional",
     layout: {
@@ -417,6 +433,7 @@ export function blogDecided(i: { title: string; approved: boolean; note: string 
 
 export function externalSaleFeeDecided(i: { title: string; amountPaise: number; waived: boolean; note?: string | undefined }, c: Ctx): Content {
   return {
+    whatsapp: wa("external_fee_decided", i.title, inr(i.amountPaise), i.waived ? "waived" : "confirmed"),
     subject: i.waived ? `Fee waived: ${q(short(i.title))}` : `External-sale fee confirmed: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -433,6 +450,7 @@ export function externalSaleFeeDecided(i: { title: string; amountPaise: number; 
 
 export function orderPaidBuyer(i: { orderId: string; title: string; totalPaise: number }, c: Ctx): Content {
   return {
+    whatsapp: wa("order_placed", i.title, inr(i.totalPaise)),
     subject: `Order confirmed: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -468,19 +486,19 @@ export function orderStatusBuyer(i: OrderStatusInput, c: Ctx): Content | null {
   const piece = ["Artwork", i.title] as [string, string];
   switch (i.status) {
     case "confirmed":
-      return { subject: `Order confirmed: ${q(short(i.title))}`, category: "transactional", layout: { audience, heading: "Your order is confirmed", paragraphs: ["We've confirmed your order with the artist. The next step is packing, and we'll email you when it's on its way."], details: [piece], cta } };
+      return { whatsapp: wa("order_confirmed", i.title), subject: `Order confirmed: ${q(short(i.title))}`, category: "transactional", layout: { audience, heading: "Your order is confirmed", paragraphs: ["We've confirmed your order with the artist. The next step is packing, and we'll email you when it's on its way."], details: [piece], cta } };
     case "packed":
-      return { subject: `${q(short(i.title))} is packed and ready`, category: "transactional", layout: { audience, heading: "Packed and ready to ship", paragraphs: ["The artist has packed your piece. It hands over to the courier next, and you'll get a note the moment it moves."], details: [piece], cta } };
+      return { whatsapp: wa("order_packed", i.title), subject: `${q(short(i.title))} is packed and ready`, category: "transactional", layout: { audience, heading: "Packed and ready to ship", paragraphs: ["The artist has packed your piece. It hands over to the courier next, and you'll get a note the moment it moves."], details: [piece], cta } };
     case "transit": {
       const rows: Array<[string, string]> = [piece];
       if (i.carrier) rows.push(["Courier", i.carrier]);
       if (i.estimatedDays) rows.push(["Courier's estimate", `about ${i.estimatedDays} day${i.estimatedDays === 1 ? "" : "s"}`]);
-      return { subject: `${q(short(i.title))} is on its way`, category: "transactional", layout: { audience, heading: "Your artwork is on its way", paragraphs: ["The piece has been handed to the courier and is on its way to you. We'll confirm once it's delivered."], details: rows, cta } };
+      return { whatsapp: wa("order_shipped", i.title, i.carrier ?? "our courier"), subject: `${q(short(i.title))} is on its way`, category: "transactional", layout: { audience, heading: "Your artwork is on its way", paragraphs: ["The piece has been handed to the courier and is on its way to you. We'll confirm once it's delivered."], details: rows, cta } };
     }
     case "delivered":
-      return { subject: `${q(short(i.title))} has arrived`, category: "transactional", layout: { audience, heading: "Your artwork has arrived", paragraphs: ["It was marked delivered, and its certificate and provenance passport are in your account. Tap the NFC chip on the back of the piece with your phone to open the passport: the record that it's authentic and that it belongs to you."], details: [piece], cta: { label: "Open my order", url } } };
+      return { whatsapp: wa("order_delivered", i.title), subject: `${q(short(i.title))} has arrived`, category: "transactional", layout: { audience, heading: "Your artwork has arrived", paragraphs: ["It was marked delivered, and its certificate and provenance passport are in your account. Tap the NFC chip on the back of the piece with your phone to open the passport: the record that it's authentic and that it belongs to you."], details: [piece], cta: { label: "Open my order", url } } };
     case "cancelled":
-      return { subject: `Order cancelled: ${q(short(i.title))}`, category: "transactional", layout: { audience, heading: "Your order was cancelled", paragraphs: ["This order has been cancelled. If you were charged, the refund is on its way to the original payment method."], details: [piece], cta } };
+      return { whatsapp: wa("order_cancelled", i.title), subject: `Order cancelled: ${q(short(i.title))}`, category: "transactional", layout: { audience, heading: "Your order was cancelled", paragraphs: ["This order has been cancelled. If you were charged, the refund is on its way to the original payment method."], details: [piece], cta } };
     default:
       return null;
   }
@@ -493,13 +511,13 @@ export function orderStatusArtist(i: OrderStatusInput, c: Ctx): Content | null {
   const piece = ["Artwork", i.title] as [string, string];
   switch (i.status) {
     case "confirmed":
-      return { subject: `Order confirmed: ${q(short(i.title))}, your sale`, category: "transactional", layout: { audience, heading: "Your order is confirmed", paragraphs: ["Please pack the piece to the standard in your agreement and mark it packed in your dashboard."], details: [piece], cta } };
+      return { whatsapp: wa("sale_confirmed", i.title), subject: `Order confirmed: ${q(short(i.title))}, your sale`, category: "transactional", layout: { audience, heading: "Your order is confirmed", paragraphs: ["Please pack the piece to the standard in your agreement and mark it packed in your dashboard."], details: [piece], cta } };
     case "transit":
-      return { subject: `${q(short(i.title))} is on its way, your sale`, category: "transactional", layout: { audience, heading: "Your artwork is in transit", paragraphs: ["The piece you sold is in transit to its new owner."], details: [piece], cta } };
+      return { whatsapp: wa("sale_shipped", i.title), subject: `${q(short(i.title))} is on its way, your sale`, category: "transactional", layout: { audience, heading: "Your artwork is in transit", paragraphs: ["The piece you sold is in transit to its new owner."], details: [piece], cta } };
     case "delivered":
-      return { subject: `${q(short(i.title))} was delivered, your sale`, category: "transactional", layout: { audience, heading: "Delivered", paragraphs: ["The piece has been delivered. Your settlement is released to you after the return window closes."], details: [piece], cta } };
+      return { whatsapp: wa("sale_delivered", i.title), subject: `${q(short(i.title))} was delivered, your sale`, category: "transactional", layout: { audience, heading: "Delivered", paragraphs: ["The piece has been delivered. Your settlement is released to you after the return window closes."], details: [piece], cta } };
     case "cancelled":
-      return { subject: `Order cancelled: ${q(short(i.title))}, your sale`, category: "transactional", layout: { audience, heading: "Your order was cancelled", paragraphs: ["This order was cancelled, so the piece returns to the marketplace."], details: [piece], cta } };
+      return { whatsapp: wa("sale_cancelled", i.title), subject: `Order cancelled: ${q(short(i.title))}, your sale`, category: "transactional", layout: { audience, heading: "Your order was cancelled", paragraphs: ["This order was cancelled, so the piece returns to the marketplace."], details: [piece], cta } };
     default:
       return null;
   }
@@ -508,6 +526,7 @@ export function orderStatusArtist(i: OrderStatusInput, c: Ctx): Content | null {
 /** The buyer got as far as the gateway and it didn't go through. Nothing was said, so the cart just died. */
 export function paymentFailed(i: { orderId: string; title: string; totalPaise: number }, c: Ctx): Content {
   return {
+    whatsapp: wa("payment_failed", i.title, inr(i.totalPaise)),
     subject: `Your payment for ${q(short(i.title))} didn't go through`,
     category: "transactional",
     layout: {
@@ -523,6 +542,7 @@ export function paymentFailed(i: { orderId: string; title: string; totalPaise: n
 export function abandonedCart(i: { title: string; extraCount: number }, c: Ctx): Content {
   const extra = i.extraCount > 0 ? ` and ${i.extraCount} other piece${i.extraCount > 1 ? "s" : ""}` : "";
   return {
+    whatsapp: wa("cart_reminder", i.title),
     subject: `Still thinking about ${q(short(i.title))}?`,
     category: "reminder",
     layout: {
@@ -548,6 +568,7 @@ export function transferInvite(
     ? rich`${strong(i.fromName)} is transferring it to you for ${strong(inr(i.givingPricePaise!))}. If you confirm, ${i.fromName} pays the GalleryZone platform fee (5% of that price, with GST) and ownership passes to you.`
     : null;
   return {
+    whatsapp: wa("transfer_invite", i.title, i.fromName, ownership ? "transfer" : "lend"),
     subject: `${i.fromName} wants to ${what} ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -573,6 +594,7 @@ export function transferFeeDue(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("transfer_fee_due", i.title, i.toName, inr(i.feeTotalPaise)),
     subject: `${i.toName} accepted ${q(short(i.title))} — pay the transfer fee to finish`,
     category: "transactional",
     layout: {
@@ -590,6 +612,7 @@ export function transferFeeDue(
 export function transferAccepted(i: { artworkId: string; title: string; toName: string; kind: string; role: string }, c: Ctx): Content {
   const ownership = i.kind === "ownership";
   return {
+    whatsapp: wa("transfer_accepted", i.title, i.toName),
     subject: `${i.toName} accepted ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -604,6 +627,7 @@ export function transferAccepted(i: { artworkId: string; title: string; toName: 
 export function transferCancelled(i: { title: string; fromName: string; kind: string }): Content {
   const ownership = i.kind === "ownership";
   return {
+    whatsapp: wa("transfer_not_done", i.title, `cancelled by ${i.fromName}`),
     subject: `The ${ownership ? "transfer" : "display loan"} of ${q(short(i.title))} was cancelled`,
     category: "transactional",
     layout: {
@@ -619,6 +643,7 @@ export function transferCancelled(i: { title: string; fromName: string; kind: st
 export function transferDeclined(i: { artworkId: string; title: string; toName: string; kind: string; role: string }, c: Ctx): Content {
   const ownership = i.kind === "ownership";
   return {
+    whatsapp: wa("transfer_not_done", i.title, `declined by ${i.toName}`),
     subject: `${i.toName} declined ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -650,6 +675,7 @@ export function complianceDecided(i: { kind: "gst" | "kyc" | "payout"; approved:
         ? "We couldn't verify your KYC documents. Re-upload from your profile and we'll review again."
         : "We couldn't approve your bank details. Correct them in your profile and resubmit — settlements won't release until they're approved.";
   return {
+    whatsapp: i.approved ? wa("check_approved", label) : wa("check_rejected", label, i.reason ?? "see your profile"),
     subject: i.approved ? `${label} verified` : `${label} needs another look`,
     category: "transactional",
     layout: {
@@ -665,6 +691,7 @@ export function complianceDecided(i: { kind: "gst" | "kyc" | "payout"; approved:
 export function mouSigned(i: { party: "artist" | "aggregator"; version: string; signatureName: string; signedAt: Date; name: string }, c: Ctx): Content {
   const which = i.party === "artist" ? "Artist" : "Aggregator";
   return {
+    whatsapp: wa("agreement_signed", i.party, i.version),
     subject: `You've signed the GalleryZone ${which} MOU`,
     category: "transactional",
     layout: {
@@ -686,6 +713,7 @@ export function mouSigned(i: { party: "artist" | "aggregator"; version: string; 
 
 export function holdingReservedAggregator(i: { title: string; until: Date; advancePaise: number; displayPricePaise: number }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_reserved", i.title, inr(i.advancePaise)),
     subject: `Reserved: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -706,6 +734,7 @@ export function holdingReservedAggregator(i: { title: string; until: Date; advan
 /** The artist's work is leaving their studio. */
 export function holdingReservedArtist(i: { title: string; gallery: string; until: Date; tagLocked: boolean }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_reserved_artist", i.title, i.gallery),
     subject: `${q(short(i.title))} has been reserved by a gallery`,
     category: "transactional",
     layout: {
@@ -753,6 +782,7 @@ export function artistOrderConfirmedMarketplace(
     ["Pickup", "To be scheduled by Galleryzone"],
   ];
   return {
+    whatsapp: wa("sale_marketplace", i.title, inr(i.listedPricePaise)),
     subject: `Order Confirmed – ${i.title} (ID: ${i.artworkId}) | GalleryZone Online Marketplace`,
     category: "transactional",
     layout: {
@@ -812,6 +842,7 @@ export function artistConsignmentReservedAggregator(
     ["Pickup", "To be scheduled by Galleryzone"],
   ];
   return {
+    whatsapp: wa("pickup_booked_artist", i.title),
     subject: `Artwork Reserved for Consignment – ${i.title} (ID: ${i.artworkId}) | GalleryZone Aggregator Channel`,
     category: "transactional",
     layout: {
@@ -873,6 +904,7 @@ export function consignmentDispatchedAggregator(
       : []),
   ];
   return {
+    whatsapp: wa("holding_dispatched", i.title, i.artistName),
     subject: `Consignment in transit — ${q(short(i.title))} by ${i.artistName}`,
     category: "transactional",
     layout: {
@@ -955,6 +987,7 @@ export function orphanPaymentAdmin(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("team_alert", `${inr(i.amountPaise)} was captured with no order to match it`),
     subject: `Orphan payment: ${inr(i.amountPaise)} captured ${i.secondPayment ? "twice for one order" : "on a cancelled order"}`,
     category: "transactional",
     layout: {
@@ -996,6 +1029,7 @@ export function newSaleAdmin(i: { orderId: string; title: string; totalPaise: nu
 /** The buyer paid for a piece their order could no longer have (BH-02): say so, and that the money is coming back. */
 export function paidConflictBuyer(i: { orderId: string; title: string; amountPaise: number; reason: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("order_refund", i.title, inr(i.amountPaise)),
     subject: `Refund for ${q(short(i.title))}: it is no longer available`,
     category: "transactional",
     layout: {
@@ -1017,6 +1051,7 @@ export function paidConflictAdmin(
 ): Content {
   const failed = i.refundStatus === "failed";
   return {
+    whatsapp: failed ? wa("team_alert", `a refund of ${inr(i.amountPaise)} failed for ${i.title}`) : undefined,
     subject: failed ? `Refund failed: ${inr(i.amountPaise)} on a paid conflict` : `Paid conflict: ${inr(i.amountPaise)} refunded automatically`,
     category: "transactional",
     layout: {
@@ -1070,6 +1105,7 @@ export function holdingExtensionRequested(i: { title: string; aggregatorName: st
 
 export function holdingExtensionDecided(i: { title: string; approved: boolean; newUntil: Date | null; note: string | null }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_extension", i.title, i.approved ? "approved" : "not approved"),
     subject: i.approved ? `You can keep ${q(short(i.title))} longer` : `Your request for ${q(short(i.title))} was not approved`,
     category: "transactional",
     layout: {
@@ -1085,6 +1121,7 @@ export function holdingExtensionDecided(i: { title: string; approved: boolean; n
 /** The window ended and the piece moved on. The advance is released the same day. */
 export function holdingPeriodEnded(i: { title: string; advancePaise: number }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_ended", i.title, inr(i.advancePaise)),
     subject: `Your period has ended: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1108,6 +1145,7 @@ export function holdingPeriodEnded(i: { title: string; advancePaise: number }, c
  */
 export function holdingDisplayDay20(i: { title: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_10_days_left", i.title),
     subject: `10 days left on display: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1128,6 +1166,7 @@ export function holdingDisplayDay20(i: { title: string }, c: Ctx): Content {
 /** The aggregator sent an unsold piece back before its window ran out. */
 export function holdingReturnedAggregator(i: { title: string; advancePaise: number }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_returned", i.title, inr(i.advancePaise)),
     subject: `You returned ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1145,6 +1184,7 @@ export function holdingReturnedAggregator(i: { title: string; advancePaise: numb
 
 export function holdingReturnedArtist(i: { title: string; gallery: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("holding_returned_artist", i.title, i.gallery),
     subject: `${q(short(i.title))} is coming back to the marketplace`,
     category: "transactional",
     layout: {
@@ -1165,6 +1205,7 @@ export function saleRecordedAggregator(i: { title: string; soldPricePaise: numbe
   ];
   if (i.cash && i.remitBy) rows.push(["Remit by", longDate(i.remitBy)]);
   return {
+    whatsapp: wa("gallery_sale_recorded", i.title, inr(i.soldPricePaise)),
     subject: `Sale recorded: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1179,6 +1220,7 @@ export function saleRecordedAggregator(i: { title: string; soldPricePaise: numbe
 
 export function saleRecordedArtist(i: { title: string; gallery: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("sale_at_gallery", i.title, i.gallery),
     subject: `Sold through ${i.gallery}: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1205,6 +1247,7 @@ export function walletTopupReceived(i: { amountPaise: number; paidAt: Date; meth
   ];
   if (i.method) rows.push(["Paid by", methodLabel(i.method)]);
   return {
+    whatsapp: wa("payment_received", "payment", inr(i.amountPaise)),
     subject: `Payment received: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1225,6 +1268,7 @@ export function remittanceReceived(i: { amountPaise: number; paidAt: Date; saleC
   ];
   if (i.method) rows.push(["Paid by", methodLabel(i.method)]);
   return {
+    whatsapp: wa("payment_received", "cash sale payment", inr(i.amountPaise)),
     subject: `Remittance received: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1241,6 +1285,7 @@ export function remittanceReceived(i: { amountPaise: number; paidAt: Date; saleC
 export function reservationRefunded(i: { title: string | null; amountPaise: number }, c: Ctx): Content {
   const piece = i.title ? q(i.title) : "the piece";
   return {
+    whatsapp: wa("reservation_refund", inr(i.amountPaise)),
     subject: "Your reservation payment is being refunded",
     category: "transactional",
     layout: {
@@ -1256,6 +1301,7 @@ export function reservationRefunded(i: { title: string | null; amountPaise: numb
 /** A refund that the gateway refused is a person's job: the aggregator has paid and has nothing. */
 export function refundFailedAdmin(i: { intentId: string; aggregatorName: string; amountPaise: number; reason: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("team_alert", `a refund of ${inr(i.amountPaise)} to ${i.aggregatorName} failed`),
     subject: `Refund failed: ${inr(i.amountPaise)} for ${i.aggregatorName}`,
     category: "transactional",
     layout: {
@@ -1296,6 +1342,7 @@ export function holdingReportFiledAdmin(i: { title: string; aggregatorName: stri
 
 export function holdingReportResolved(i: { title: string; resolutionNote: string | null }, c: Ctx): Content {
   return {
+    whatsapp: wa("report_resolved", i.title),
     subject: `Your report on ${q(short(i.title))} is resolved`,
     category: "transactional",
     layout: {
@@ -1312,6 +1359,7 @@ export function holdingReportResolved(i: { title: string; resolutionNote: string
 
 export function withdrawalRequested(i: { amountPaise: number; role: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("withdrawal_requested", inr(i.amountPaise)),
     subject: `Withdrawal request received: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1342,6 +1390,7 @@ export function withdrawalRequestedAdmin(i: { name: string; amountPaise: number 
 
 export function withdrawalDecided(i: { amountPaise: number; approved: boolean; role: string }, c: Ctx): Content {
   return {
+    whatsapp: wa(i.approved ? "payout_sent" : "payout_not_sent", inr(i.amountPaise)),
     subject: i.approved ? `Payout sent: ${inr(i.amountPaise)}` : `Withdrawal not approved: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1359,6 +1408,7 @@ export function withdrawalDecided(i: { amountPaise: number; approved: boolean; r
 export function supportAck(i: { subject: string; role: string }, c: Ctx): Content {
   const path: Record<string, string> = { artist: "/dashboard/support", aggregator: "/aggregator/support" };
   return {
+    whatsapp: wa("support_received", i.subject),
     subject: `We've got your message: ${i.subject}`,
     category: "transactional",
     layout: {
@@ -1383,6 +1433,325 @@ export function supportNewAdmin(i: { subject: string; message: string; name: str
       footnote: "Reply to this email to answer them directly.",
     },
     ...(i.email ? { replyTo: i.email } : {}),
+  };
+}
+
+// ── Stages that used to pass in silence (25 Dec 2026) ───────────────────
+
+const homePath = (role: string): string => (role === "artist" ? "/dashboard" : role === "aggregator" ? "/aggregator/dashboard" : role === "admin" ? "/admin" : "/account");
+
+/** Their number is confirmed. On WhatsApp this is the welcome: it is the first moment there is a number to write to. */
+export function phoneConfirmed(i: { name: string; role: string; whatsapp: boolean }, c: Ctx): Content {
+  return {
+    whatsapp: i.whatsapp ? wa(i.role === "artist" ? "welcome_artist" : i.role === "aggregator" ? "welcome_aggregator" : "welcome_collector", first(i.name)) : undefined,
+    subject: "Your phone number is confirmed",
+    category: "security",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Your number is confirmed",
+      paragraphs: [
+        i.whatsapp ? "Your phone number is now confirmed on GalleryZone, and we'll send your account and order updates to it on WhatsApp. You can switch that off in your settings, or by replying STOP." : "Your phone number is now confirmed on GalleryZone.",
+        "If you didn't do this, reply to this email straight away.",
+      ],
+      cta: { label: "Open my account", url: `${c.site}${homePath(i.role)}` },
+    },
+  };
+}
+
+export function passwordChanged(i: { name: string; role: string; at: Date }): Content {
+  const when = i.at.toLocaleString("en-IN", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  return {
+    whatsapp: wa("password_changed", when),
+    subject: "Your GalleryZone password was changed",
+    category: "security",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Your password was changed",
+      paragraphs: [`Hi ${first(i.name)}, the password on your GalleryZone account was changed on ${when}.`, rich`${strong("If this wasn't you")}, reset your password now from the sign-in page and reply to this email so we can help.`],
+    },
+  };
+}
+
+/** The account is created but a step is missing. Two of these at most: day 2 and day 7. */
+export function setupReminder(i: { name: string; role: string; step: string; path: string }, c: Ctx): Content {
+  return {
+    whatsapp: wa("setup_reminder", first(i.name), i.step),
+    subject: `Next step: ${i.step}`,
+    category: "reminder",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Your account is almost ready",
+      paragraphs: [rich`Hi ${first(i.name)}, your GalleryZone account is set up except for one thing. Next, ${strong(i.step)}.`, "It only takes a few minutes, and you can reply to this email if you get stuck."],
+      cta: { label: "Continue setup", url: `${c.site}${i.path}` },
+    },
+  };
+}
+
+const CHECK_LABEL = { gst: "GSTIN", kyc: "KYC", payout: "payout details" } as const;
+export type CheckKind = keyof typeof CHECK_LABEL;
+
+export function checkSubmitted(i: { kind: CheckKind; role: string }, c: Ctx): Content {
+  return {
+    whatsapp: wa("check_submitted", CHECK_LABEL[i.kind]),
+    subject: `We're checking your ${CHECK_LABEL[i.kind]}`,
+    category: "transactional",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Received, and in review",
+      paragraphs: [`We've received your ${CHECK_LABEL[i.kind]}. Our team checks each one by hand, and we'll tell you as soon as it's decided. There is nothing more for you to do.`],
+      cta: { label: "Open my profile", url: `${c.site}${profilePath(i.role)}` },
+    },
+  };
+}
+
+export function checkSubmittedAdmin(i: { kind: CheckKind; name: string; role: string }, c: Ctx): Content {
+  const queue = { gst: "gst", kyc: "kyc", payout: "payouts" }[i.kind];
+  return {
+    subject: `To check: ${CHECK_LABEL[i.kind]} from ${i.name}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: `New ${CHECK_LABEL[i.kind]} to check`,
+      paragraphs: [rich`${strong(i.name)} (${i.role}) has submitted their ${CHECK_LABEL[i.kind]} for review.`],
+      cta: { label: "Open the queue", url: `${c.site}/admin/moderation/${queue}` },
+    },
+  };
+}
+
+export function deletionRequested(i: { role: string }): Content {
+  return {
+    whatsapp: wa("account_request_received", "delete"),
+    subject: "We've received your account deletion request",
+    category: "security",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Your deletion request is with us",
+      paragraphs: ["We'll review it and write to you once it's done. Until then you can cancel it from your settings.", "If you didn't ask for this, cancel it now and reply to this email."],
+    },
+  };
+}
+
+export function deletionRequestedAdmin(i: { name: string; reason: string }, c: Ctx): Content {
+  return {
+    subject: `Account deletion requested by ${i.name}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "Account deletion request",
+      paragraphs: [rich`${strong(i.name)} has asked for their account to be deleted.`],
+      note: { label: "Reason given", text: i.reason },
+      cta: { label: "Review the request", url: `${c.site}/admin/account-deletions` },
+    },
+  };
+}
+
+export function deletionDeclined(i: { role: string; note: string | null }): Content {
+  return {
+    whatsapp: wa("account_request_declined", "delete"),
+    subject: "We couldn't delete your account yet",
+    category: "transactional",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "Your deletion request is on hold",
+      paragraphs: ["We can't delete the account yet. Usually that means something is still open, such as an order on its way or money still to be paid out. You can ask again once it's settled."],
+      ...(i.note ? { note: { label: "Note from the reviewer", text: i.note } } : {}),
+    },
+  };
+}
+
+export function outForDelivery(i: { orderId: string; title: string }, c: Ctx): Content {
+  return {
+    whatsapp: wa("order_out_for_delivery", i.title),
+    subject: `${q(short(i.title))} is out for delivery`,
+    category: "transactional",
+    layout: {
+      audience: "collector",
+      heading: "Arriving today",
+      paragraphs: [rich`${q(i.title)} is with the delivery person. Please keep your phone nearby in case they call.`, "Record a video while you open the parcel. If anything is damaged, it is the proof we need to help you."],
+      details: [["Artwork", i.title]],
+      cta: { label: "View my order", url: `${c.site}/account/orders/${i.orderId}` },
+    },
+  };
+}
+
+const COURIER_PROBLEM: Record<string, string> = {
+  ndr: "delivery attempt failed",
+  rto: "being returned to the sender",
+  rto_delivered: "returned to the sender",
+  lost: "lost",
+  damaged: "damaged",
+  pickup_failed: "pickup failed",
+};
+
+/** The courier has a problem only a person can sort out. */
+export function deliveryProblemAdmin(i: { reference: string; title: string; problem: string; courierStatus: string }, c: Ctx): Content {
+  const problem = COURIER_PROBLEM[i.problem] ?? i.problem;
+  return {
+    whatsapp: wa("team_alert", `the courier reports a problem with ${i.title} (${problem})`),
+    subject: `Delivery problem: ${q(short(i.title))} (${problem})`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "A delivery needs attention",
+      paragraphs: [rich`The courier has reported a problem with ${strong(i.title)}.`],
+      details: [["Shipment", i.reference], ["Problem", problem], ["Courier's words", i.courierStatus]],
+      cta: { label: "Open orders", url: `${c.site}/admin/orders` },
+    },
+  };
+}
+
+export function holdingArrived(i: { title: string; until: Date }, c: Ctx): Content {
+  return {
+    whatsapp: wa("holding_arrived", i.title, longDate(i.until)),
+    subject: `${q(short(i.title))} has reached your venue`,
+    category: "transactional",
+    layout: {
+      audience: "aggregator",
+      heading: "The artwork has arrived",
+      paragraphs: [rich`${q(i.title)} was delivered to your venue, so your display period starts today and runs until ${strong(longDate(i.until))}.`, "Please check the piece now and report any damage today, with photos."],
+      details: [["Artwork", i.title], ["Display until", longDate(i.until)]],
+      cta: { label: "Open my collection", url: `${c.site}/aggregator/collection` },
+    },
+  };
+}
+
+/** GalleryZone called a piece back. To the gallery. */
+export function holdingRecalled(i: { title: string; advancePaise: number }, c: Ctx): Content {
+  return {
+    whatsapp: wa("holding_recalled", i.title),
+    subject: `GalleryZone has called back ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "aggregator",
+      heading: "This piece has been called back",
+      paragraphs: [rich`GalleryZone has ended your display of ${q(i.title)}. Please take it off display and keep it packed and safe until it is collected. If you'd like to know why, reply to this email.`],
+      details: [["Artwork", i.title], ["Advance released", inr(i.advancePaise)]],
+      cta: { label: "Open my collection", url: `${c.site}/aggregator/collection` },
+    },
+  };
+}
+
+export function soldElsewhereArtist(i: { title: string; amountPaise: number }, c: Ctx): Content {
+  return {
+    whatsapp: wa("sold_elsewhere_received", i.title, inr(i.amountPaise)),
+    subject: `Marked as sold elsewhere: ${q(short(i.title))}`,
+    category: "transactional",
+    layout: {
+      audience: "artist",
+      heading: "Your artwork has left the marketplace",
+      paragraphs: [rich`You marked ${q(i.title)} as sold outside GalleryZone, so it is no longer listed. Your agreement has a fee for this, and our team will review it before it is confirmed.`],
+      details: [["Artwork", i.title], ["Fee under review", inr(i.amountPaise)]],
+      cta: { label: "View my earnings", url: `${c.site}/dashboard/earnings` },
+      footnote: "If you did this by mistake, reply to this email.",
+    },
+  };
+}
+
+export function soldElsewhereAdmin(i: { title: string; artistName: string; amountPaise: number }, c: Ctx): Content {
+  return {
+    subject: `Sold elsewhere: ${q(short(i.title))} by ${i.artistName}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "An outside sale to review",
+      paragraphs: [rich`${strong(i.artistName)} marked ${q(i.title)} as sold outside GalleryZone.`],
+      details: [["Fee to decide", inr(i.amountPaise)]],
+      cta: { label: "Decide the fee", url: `${c.site}/admin/moderation/external-fees` },
+    },
+  };
+}
+
+export function loanEnded(i: { artworkId: string; title: string; ownerName: string; forOwner: boolean; borrowerName: string }, c: Ctx): Content {
+  return {
+    whatsapp: wa("loan_ended", i.title, i.forOwner ? "you" : i.ownerName),
+    subject: `The display loan of ${q(short(i.title))} has ended`,
+    category: "transactional",
+    layout: {
+      audience: "anyone",
+      heading: "The display loan has ended",
+      paragraphs: [i.forOwner ? rich`You ended the display loan of ${q(i.title)} to ${strong(i.borrowerName)}. Please arrange the return with them.` : rich`${strong(i.ownerName)} has ended the display loan of ${q(i.title)}. Please arrange the return with them.`],
+      cta: { label: "See the passport", url: `${c.site}/verify/${i.artworkId}` },
+    },
+  };
+}
+
+/** Money sent to an artist by hand, outside the withdrawal flow. */
+export function settlementPaid(i: { amountPaise: number; royalty: boolean; reference: string | null }, c: Ctx): Content {
+  return {
+    whatsapp: wa("payout_sent", inr(i.amountPaise)),
+    subject: `${i.royalty ? "Royalty" : "Settlement"} paid: ${inr(i.amountPaise)}`,
+    category: "transactional",
+    layout: {
+      audience: "artist",
+      heading: i.royalty ? "Your resale royalty has been paid" : "Your settlement has been paid",
+      paragraphs: [i.royalty ? "One of your artworks changed hands, and your royalty from it has been sent to the bank account on your profile." : "The money from your sale has been sent to the bank account on your profile.", "Allow 1 to 2 working days for it to appear."],
+      details: [["Amount", inr(i.amountPaise)], ...(i.reference ? ([["Bank reference", i.reference]] as Array<[string, string]>) : [])],
+      cta: { label: "View my earnings", url: `${c.site}/dashboard/earnings` },
+    },
+  };
+}
+
+export function remittanceReminder(i: { title: string; amountPaise: number; dueAt: Date; overdue: boolean }, c: Ctx): Content {
+  const due = longDate(i.dueAt);
+  return {
+    whatsapp: wa(i.overdue ? "remittance_overdue" : "remittance_due", i.title, inr(i.amountPaise), due),
+    subject: i.overdue ? `Overdue: ${inr(i.amountPaise)} from your sale of ${q(short(i.title, 40))}` : `Due soon: ${inr(i.amountPaise)} from your sale of ${q(short(i.title, 40))}`,
+    category: "reminder",
+    layout: {
+      audience: "aggregator",
+      heading: i.overdue ? "A cash sale payment is overdue" : "A cash sale payment is due soon",
+      paragraphs: [i.overdue ? rich`The cash you collected for ${q(i.title)} was due to GalleryZone on ${strong(due)} and has not reached us. Please pay it now.` : rich`The cash you collected for ${q(i.title)} is due to GalleryZone by ${strong(due)}.`, "If you have already paid, you can ignore this."],
+      details: [["Artwork", i.title], ["Amount", inr(i.amountPaise)], ["Due", due]],
+      cta: { label: "Pay now", url: `${c.site}/aggregator/settlements` },
+    },
+  };
+}
+
+/** The public "Get in touch" form. The sender may have no account, so this is only an email. */
+export function enquiryReceived(i: { name: string }, c: Ctx): Content {
+  return {
+    subject: "Thanks for writing to GalleryZone",
+    category: "transactional",
+    layout: {
+      audience: "anyone",
+      heading: "Thanks, we've got your message",
+      paragraphs: [`Hi ${first(i.name)}, your message has reached our team and someone will write back to you.`, "You can reply to this email to add anything else."],
+      cta: { label: "Open GalleryZone", url: `${c.site}/marketplace` },
+      reason: "You're getting this because this address was entered on the GalleryZone contact form. If that wasn't you, ignore this email.",
+    },
+  };
+}
+
+export function enquiryAdmin(i: { type: string; name: string; email: string; senderRole: string; message: string }, c: Ctx): Content {
+  return {
+    subject: `New enquiry (${i.type}) from ${short(i.name, 50)}`,
+    category: "transactional",
+    layout: {
+      audience: "admin",
+      heading: "New message from the website",
+      paragraphs: [rich`${strong(i.name)} (${i.email}, ${i.senderRole}) wrote:`],
+      note: { label: i.type, text: i.message },
+      cta: { label: "Open enquiries", url: `${c.site}/admin/enquiries` },
+      footnote: "Reply to this email to answer them directly.",
+    },
+    replyTo: i.email,
+  };
+}
+
+/** Only to people who switched the weekly round-up on. */
+export function weeklyDigest(i: { name: string; role: string; total: number; pieces: Array<{ title: string; artist: string }> }, c: Ctx): Content {
+  const settings = i.role === "artist" ? "/dashboard/settings" : i.role === "aggregator" ? "/aggregator/settings" : "/account/settings";
+  return {
+    subject: `${i.total} new artwork${i.total === 1 ? "" : "s"} on GalleryZone this week`,
+    category: "reminder",
+    layout: {
+      audience: audienceOf(i.role),
+      heading: "New this week",
+      paragraphs: [`Hi ${first(i.name)}, ${i.total === 1 ? "one new artwork" : `${i.total} new artworks`} joined the GalleryZone marketplace this week.`],
+      details: i.pieces.map((p) => [p.title, p.artist]),
+      cta: { label: "See what's new", url: `${c.site}/marketplace` },
+      reason: `You're getting this because you switched on the weekly digest. Switch it off here: ${c.site}${settings}`,
+    },
   };
 }
 
@@ -1431,7 +1800,7 @@ export const catalogue: CatalogueEntry[] = [
   { id: "transfer-cancelled", who: "Collector", when: "The sender cancels an invite", make: () => transferCancelled({ title: T, fromName: "Arjun Mehta", kind: "ownership" }) },
   { id: "transfer-declined", who: "Collector", when: "The person they invited says no", make: (c) => transferDeclined({ artworkId: "art_44", title: T, toName: "Priya Sharma", kind: "ownership", role: "customer" }, c) },
   { id: "coa-dispatched", who: "Collector", when: "The artist posts the printed certificate", make: (c) => physicalCoaDispatched({ title: T, courierRef: "DL1042233", role: "customer" }, c) },
-  { id: "abandoned-cart", who: "Collector", when: "A cart sits unpaid (built, nothing fires it yet)", make: (c) => abandonedCart({ title: T, extraCount: 1 }, c) },
+  { id: "abandoned-cart", who: "Collector", when: "A cart sits unpaid for a day, unless they switched cart reminders off", make: (c) => abandonedCart({ title: T, extraCount: 1 }, c) },
 
   { id: "artwork-submitted", who: "Artist", when: "They submit an artwork", make: (c) => artworkSubmitted({ title: T }, c) },
   { id: "artwork-approved", who: "Artist", when: "An admin approves it", make: (c) => artworkApproved({ title: T, artworkId: "art_44", certificateNumber: "GZ-2026-000417" }, c) },
@@ -1489,10 +1858,36 @@ export const catalogue: CatalogueEntry[] = [
   { id: "holding-report-filed", who: "Admin", when: "An aggregator reports a problem with a piece", make: (c) => holdingReportFiledAdmin({ title: T, aggregatorName: "Kala Ghar Gallery", artistName: "Meera Iyer", issueType: "damaged_in_transit", description: "The frame corner arrived cracked." }, c) },
   { id: "refund-failed-admin", who: "Admin", when: "An automatic reservation refund fails", make: (c) => refundFailedAdmin({ intentId: "ri_77", aggregatorName: "Kala Ghar Gallery", amountPaise: 370_000, reason: "BAD_REQUEST_ERROR: payment is not captured" }, c) },
   { id: "courier-booking-failed-admin", who: "Admin", when: "A packed order's courier could not be booked", make: (c) => courierBookingFailedAdmin({ orderId: "ord_abc123", title: T, reason: "ShipRocket order create failed (422): wrong pincode" }, c) },
+
+  // Added 25 Dec 2026: the stages that used to pass in silence.
+  { id: "phone-confirmed", who: "Everyone", when: "They confirm their phone number (on WhatsApp, this is the welcome)", make: (c) => phoneConfirmed({ name: "Priya Sharma", role: "customer", whatsapp: true }, c) },
+  { id: "phone-confirmed-artist", who: "Everyone", when: "The same, for an artist", make: (c) => phoneConfirmed({ name: "Meera Iyer", role: "artist", whatsapp: true }, c) },
+  { id: "phone-confirmed-aggregator", who: "Everyone", when: "The same, for an aggregator", make: (c) => phoneConfirmed({ name: "Kabir Anand", role: "aggregator", whatsapp: true }, c) },
+  { id: "password-changed", who: "Everyone", when: "Their password is changed with the emailed code", make: () => passwordChanged({ name: "Priya Sharma", role: "customer", at: D }) },
+  { id: "deletion-requested", who: "Everyone", when: "They ask for their account to be deleted", make: () => deletionRequested({ role: "customer" }) },
+  { id: "deletion-declined", who: "Everyone", when: "An admin declines the deletion", make: () => deletionDeclined({ role: "customer", note: "An order is still on its way to you." }) },
+  { id: "enquiry-received", who: "Everyone", when: "Someone writes through the public contact form", make: (c) => enquiryReceived({ name: "Rohan Kapoor" }, c) },
+  { id: "weekly-digest", who: "Everyone", when: "Monday morning, if they switched the weekly digest on and there is something new", make: (c) => weeklyDigest({ name: "Priya Sharma", role: "customer", total: 6, pieces: [{ title: T, artist: "Meera Iyer" }, { title: "Monsoon Study", artist: "Arjun Mehta" }] }, c) },
+  { id: "loan-ended", who: "Collector", when: "The owner ends a display loan early (both sides hear)", make: (c) => loanEnded({ artworkId: "art_44", title: T, ownerName: "Arjun Mehta", borrowerName: "Priya Sharma", forOwner: false }, c) },
+  { id: "order-out-for-delivery", who: "Collector", when: "The courier has it out for delivery", make: (c) => outForDelivery({ orderId: "ord_8f3k2", title: T }, c) },
+  { id: "setup-reminder", who: "Artist", when: "Setup is unfinished 2 days after joining, and once more at 7 days (aggregators too)", make: (c) => setupReminder({ name: "Meera Iyer", role: "artist", step: "sign the artist agreement", path: "/dashboard/profile" }, c) },
+  { id: "check-submitted", who: "Artist", when: "They submit KYC, GSTIN or bank details (aggregators too)", make: (c) => checkSubmitted({ kind: "kyc", role: "artist" }, c) },
+  { id: "sold-elsewhere", who: "Artist", when: "They mark a piece as sold outside GalleryZone", make: (c) => soldElsewhereArtist({ title: T, amountPaise: 240_000 }, c) },
+  { id: "settlement-paid", who: "Artist", when: "An admin marks a settlement or resale royalty as paid", make: (c) => settlementPaid({ amountPaise: 1_480_000, royalty: false, reference: "HDFC2291" }, c) },
+  { id: "holding-arrived", who: "Aggregator", when: "The courier delivers a reserved piece to their venue", make: (c) => holdingArrived({ title: T, until: D }, c) },
+  { id: "holding-recalled", who: "Aggregator", when: "An admin calls a piece back (the artist hears it is returning)", make: (c) => holdingRecalled({ title: T, advancePaise: 370_000 }, c) },
+  { id: "remittance-due", who: "Aggregator", when: "A cash sale's payment is due within 2 days", make: (c) => remittanceReminder({ title: T, amountPaise: 2_100_000, dueAt: D, overdue: false }, c) },
+  { id: "remittance-overdue", who: "Aggregator", when: "That date has passed and it is still unpaid", make: (c) => remittanceReminder({ title: T, amountPaise: 2_100_000, dueAt: D, overdue: true }, c) },
+  { id: "check-submitted-admin", who: "Admin", when: "Someone submits KYC, GSTIN or bank details", make: (c) => checkSubmittedAdmin({ kind: "gst", name: "Kala Ghar Gallery", role: "aggregator" }, c) },
+  { id: "deletion-requested-admin", who: "Admin", when: "Someone asks for their account to be deleted", make: (c) => deletionRequestedAdmin({ name: "Priya Sharma", reason: "I no longer use it." }, c) },
+  { id: "sold-elsewhere-admin", who: "Admin", when: "An artist marks a piece as sold elsewhere", make: (c) => soldElsewhereAdmin({ title: T, artistName: "Meera Iyer", amountPaise: 240_000 }, c) },
+  { id: "delivery-problem-admin", who: "Admin", when: "The courier reports a failed, lost, damaged or returning parcel", make: (c) => deliveryProblemAdmin({ reference: "order-ord_8f3k2", title: T, problem: "ndr", courierStatus: "UNDELIVERED" }, c) },
+  { id: "enquiry-admin", who: "Admin", when: "A message arrives through the public contact form", make: (c) => enquiryAdmin({ type: "collaboration", name: "Rohan Kapoor", email: "rohan@example.in", senderRole: "collector", message: "I'd like to talk about an exhibition." }, c) },
 ];
 
 export function courierBookingFailedAdmin(i: { orderId: string; title: string; reason: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("team_alert", `no courier could be booked for ${i.title}`),
     subject: `Courier not booked: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1544,6 +1939,7 @@ export function oeuvreTransferReceived(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_transfer_received", i.title, i.senderName, longDate(i.expiresAt)),
     subject: `${q(i.senderName)} wants to transfer ${q(short(i.title))} to you`,
     category: "transactional",
     layout: {
@@ -1570,6 +1966,7 @@ export function oeuvreTransferSent(
   const fee = `₹${(i.feeAmountPaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const price = `₹${(i.givingPricePaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return {
+    whatsapp: wa("oeuvre_fee_due", i.title, fee),
     subject: `Pay ${fee} to complete your transfer of ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1619,6 +2016,7 @@ export function oeuvreTransferFeePaidSender(
 ): Content {
   const inr = (p: number) => `₹${(p / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   return {
+    whatsapp: wa("oeuvre_fee_paid", i.title, inr(i.feeAmountPaise)),
     subject: `Transfer fee paid — ${q(i.recipientContact)} can accept ${q(short(i.title))} now`,
     category: "transactional",
     layout: {
@@ -1640,6 +2038,7 @@ export function oeuvreTransferAcceptedSender(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_transfer_done", i.title, i.recipientName),
     subject: `${q(i.recipientName)} accepted ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1660,6 +2059,7 @@ export function oeuvreTransferAcceptedRecipient(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_transfer_done", i.title, "you"),
     subject: `Welcome to ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1679,6 +2079,7 @@ export function oeuvreTransferRejected(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_transfer_not_done", i.title, `declined by ${i.recipientName}`),
     subject: `${q(i.recipientName)} declined ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1699,6 +2100,7 @@ export function oeuvreTransferCancelled(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_transfer_not_done", i.title, `cancelled by ${i.senderName}`),
     subject: `${q(i.senderName)} cancelled the transfer of ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1719,6 +2121,7 @@ export function oeuvreWithdrawalRequested(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_payout_requested", inr(i.amountPaise)),
     subject: `Oeuvre payout request received: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1755,6 +2158,7 @@ export function oeuvreWithdrawalPaid(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_payout_sent", inr(i.amountPaise)),
     subject: `Oeuvre payout sent: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1777,6 +2181,7 @@ export function oeuvreWithdrawalFailed(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa("oeuvre_payout_not_sent", inr(i.amountPaise)),
     subject: `Oeuvre payout couldn't be sent: ${inr(i.amountPaise)}`,
     category: "transactional",
     layout: {
@@ -1796,6 +2201,7 @@ export function oeuvreWithdrawalDecided(
   c: Ctx,
 ): Content {
   return {
+    whatsapp: wa(i.approved ? "oeuvre_payout_sent" : "oeuvre_payout_not_sent", inr(i.amountPaise)),
     subject: i.approved
       ? `Oeuvre payout sent: ${inr(i.amountPaise)}`
       : `Oeuvre payout not approved: ${inr(i.amountPaise)}`,
@@ -1824,6 +2230,7 @@ export function oeuvreTransferExpired(
     ? rich`Your transfer of ${q(i.title)} to ${strong(i.counterpartName)} expired without being accepted. The piece stays in your collection; you can initiate a new transfer any time.`
     : rich`The transfer of ${q(i.title)} from ${strong(i.counterpartName)} expired without being accepted. If they re-send, you'll hear about it again.`;
   return {
+    whatsapp: wa("oeuvre_transfer_not_done", i.title, "not accepted in time"),
     subject,
     category: "transactional",
     layout: {
@@ -1840,6 +2247,7 @@ export function oeuvreTransferExpired(
 /** User just submitted a piece for review — confirms receipt. */
 export function oeuvreSubmittedForReview(i: { title: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("oeuvre_piece_received", i.title),
     subject: `We've got your submission: ${q(short(i.title))}`,
     category: "transactional",
     layout: {
@@ -1876,6 +2284,7 @@ export function oeuvreSubmittedForReviewAdmin(
 /** Admin approved — owner can now link NFC + see passport. */
 export function oeuvreApproved(i: { title: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("oeuvre_piece_approved", i.title),
     subject: `Approved: ${q(short(i.title))} is live on Oeuvre`,
     category: "transactional",
     layout: {
@@ -1892,6 +2301,7 @@ export function oeuvreApproved(i: { title: string }, c: Ctx): Content {
 /** Admin rejected — owner edits + resubmits. */
 export function oeuvreRejected(i: { title: string; reason: string }, c: Ctx): Content {
   return {
+    whatsapp: wa("oeuvre_piece_returned", i.title, i.reason),
     subject: `${q(short(i.title))} needs changes`,
     category: "transactional",
     layout: {

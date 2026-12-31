@@ -109,6 +109,8 @@ function NavLink({
   return (
     <Link
       href={item.href}
+      // Preloading the sign-in page would download the Firebase SDK on every public page.
+      prefetch={item.href === "/login" ? false : undefined}
       onClick={onClick}
       className={cn(
         "flex flex-1 flex-col items-center justify-center gap-0.5 pt-1 text-[10px] font-medium transition-colors",

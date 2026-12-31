@@ -281,7 +281,7 @@ function PassportSlide({ artwork, qr }: { artwork: ArtworkSummary; qr: string | 
           artist verification, so you can collect with complete confidence.
         </p>
         <Link href="/about#how-it-works" className={OUTLINE_CTA}>
-          Learn more
+          How the passport works
           <ArrowRight className="size-4" strokeWidth={1.75} />
         </Link>
       </div>

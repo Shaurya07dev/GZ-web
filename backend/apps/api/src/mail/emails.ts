@@ -12,6 +12,8 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   Collections,
+  accountsForEmails,
+  notificationIdFor,
   readNotificationPreferences,
   recordNotifications,
   type AggregatorHoldingDoc,
@@ -23,7 +25,10 @@ import {
   type HoldingReportRow,
   type OrderDoc,
   type PhysicalCoaRequestDoc,
+  type RemittanceReminder,
   type ReservationIntentDoc,
+  type SettlementDoc,
+  type SetupReminder,
   type UserDoc,
   type WalletTopupDoc,
 } from "@galleryzone/db";
@@ -37,6 +42,9 @@ import { MailOutbox } from "./outbox.ts";
 import { PushSender } from "./push.ts";
 import { asText } from "./rich.ts";
 import * as T from "./templates.ts";
+import { buildTemplateMessage, carriesSecret, linkSuffix, whatsappTemplates } from "./whatsapp-messages.ts";
+import { normalisePhoneForWhatsApp } from "../sms/whatsapp-helpers.ts";
+import { WhatsAppOutbox } from "../sms/whatsapp-outbox.ts";
 
 export { inr } from "./templates.ts";
 
@@ -49,8 +57,8 @@ export function oobCodeOf(actionLink: string): string | null {
   }
 }
 
-/** A one-time link is not kept in the in-app inbox: it goes to whoever typed the address, and works once. */
-const NOT_IN_INBOX = ["password-reset/", "verify-email/"];
+/** One-time links and codes only ever travel by email: they go to whoever typed the address, and work once. */
+const EMAIL_ONLY = ["password-reset/", "verify-email/", "signup-email-otp/", "password-reset-otp/"];
 
 /**
  * Sent inside the request, not queued: someone is waiting for it, or it carries
@@ -72,6 +80,7 @@ export class Emails {
     private readonly mailer: Mailer,
     private readonly push: PushSender,
     private readonly outbox: MailOutbox,
+    private readonly whatsapp: WhatsAppOutbox,
   ) {
     this.ctx = {
       site: (process.env.PUBLIC_SITE_URL || env.corsOrigins[0] || "https://www.galleryzone.in").replace(/\/$/, ""),
@@ -112,43 +121,47 @@ export class Emails {
 
   /** A CTA on our own site, as a path; anything else isn't kept in the inbox. */
   private inAppPath(url: string | undefined): string | null {
-    if (!url || !url.startsWith(this.ctx.site) || url.includes("oobCode")) return null;
+    if (!url || !url.startsWith(this.ctx.site) || carriesSecret(url)) return null;
     return url.slice(this.ctx.site.length) || "/";
   }
 
   /**
-   * Writes the email, records its in-app copy FIRST (so a mail-provider outage
-   * can't lose it), then sends the mail and fires a mobile push alongside.
-   * Nothing is sent when there is nobody to send to or the template had
+   * Tells people about one event on every channel they have: the in-app copy
+   * FIRST (so a mail-provider outage can't lose it), then a push to their
+   * phones, a WhatsApp message if the event has one and they said yes, and the
+   * email. Nothing is sent when there is nobody to send to or the template had
    * nothing to say.
    *
-   * Push notifications piggy-back on every in-app-visible mail: same key, same
-   * recipients, same first paragraph as the body. The one-time account links
-   * (password reset, email verify) are deliberately skipped because they go
-   * to the typed address and don't belong to any device yet. [PushSender]
-   * honours the recipient's `pushEnabled` preference and silently no-ops
-   * without Firebase credentials, so no transactional flow fails on a push
-   * failure.
+   * The push goes only with a NEW in-app copy, so a repeated webhook can't buzz
+   * a phone twice. `once` holds the email to that rule too, for reminders found
+   * again on every sweep; other emails rely on their idempotency key, so a
+   * retry after a crash still sends them.
    */
   private async deliver(
     key: string,
     to: string | string[],
     content: T.Content | null,
     attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>,
+    { once = false } = {},
   ): Promise<void> {
     if (!content) return;
     const recipients = [...new Set((Array.isArray(to) ? to : [to]).filter(Boolean))];
     if (!recipients.length) return;
     const { layout } = content;
-    const inApp = !NOT_IN_INBOX.some((p) => key.startsWith(p));
-    if (inApp) {
-      await recordNotifications(this.db, {
-        key,
-        emails: recipients,
-        title: content.subject,
-        body: asText(layout.paragraphs[0] ?? ""),
-        url: this.inAppPath(layout.cta?.url),
-      }).catch((error: unknown) => this.logger.warn(`in-app notification ${key} failed: ${error instanceof Error ? error.message : String(error)}`));
+    if (!EMAIL_ONLY.some((p) => key.startsWith(p))) {
+      try {
+        const accounts = await accountsForEmails(this.db, recipients);
+        const copy = { title: content.subject, body: asText(layout.paragraphs[0] ?? ""), url: this.inAppPath(layout.cta?.url) };
+        const fresh = await recordNotifications(this.db, { key, uids: accounts.map((a) => a.uid), ...copy });
+        if (once && !fresh.length) return;
+        // Not awaited: the request shouldn't wait for Google.
+        void this.push.sendToUsers(this.db, fresh, { ...copy, notificationId: notificationIdFor(key) }).catch(this.swallow(`push ${key}`));
+        await this.queueWhatsApp(key, accounts, content);
+      } catch (error) {
+        this.logger.warn(`in-app, push or WhatsApp for ${key} failed: ${String(error)}`);
+        // The next sweep tries again; an email now would go out a second time then.
+        if (once) return;
+      }
     }
     const { html, text } = renderEmail(this.ctx, layout);
     const mail = {
@@ -170,19 +183,20 @@ export class Emails {
     } else {
       await this.mailer.send({ ...mail, ...(attachments && attachments.length ? { attachments } : {}) });
     }
-    if (inApp) {
-      // Push mirrors the in-app notification. Non-blocking: the mail has
-      // already landed and PushSender swallows its own errors, but awaiting
-      // it in the request path would slow transactional flows for no gain.
-      void this.push
-        .sendToEmails(this.db, recipients, {
-          title: content.subject,
-          body: asText(layout.paragraphs[0] ?? ""),
-          url: this.inAppPath(layout.cta?.url),
-        })
-        .catch((error: unknown) =>
-          this.logger.warn(`push ${key} failed: ${error instanceof Error ? error.message : String(error)}`),
-        );
+  }
+
+  /** Queues the event's WhatsApp message for everyone who confirmed their number and has WhatsApp updates on. */
+  private async queueWhatsApp(key: string, accounts: Array<UserDoc & { uid: string }>, content: T.Content): Promise<void> {
+    const message = content.whatsapp;
+    if (!message || !this.whatsapp.enabled) return;
+    const template = whatsappTemplates[message.template];
+    const base = (template.oeuvre ? this.ctx.oeuvreSite : undefined) ?? this.ctx.site;
+    for (const account of accounts) {
+      if (!account.phone || !account.phoneVerifiedAt) continue;
+      const prefs = await readNotificationPreferences(this.db, account.uid);
+      if (!prefs.whatsappEnabled || (template.marketing && !prefs.marketing)) continue;
+      const body = buildTemplateMessage(normalisePhoneForWhatsApp(account.phone), message, linkSuffix(content.layout.cta?.url, base));
+      await this.whatsapp.queue(key, account.uid, { phone: account.phone, body });
     }
   }
 
@@ -243,6 +257,57 @@ export class Emails {
       email,
       T.passwordResetOtp({ code, name }),
     );
+  }
+
+  /** The welcome on WhatsApp: a number is only ours to write to once its owner has confirmed it. */
+  async phoneConfirmed(uid: string) {
+    const u = await this.user(uid);
+    if (!u) return;
+    const { whatsappEnabled } = await readNotificationPreferences(this.db, uid);
+    await this.deliver(`phone-confirmed/${uid}/${again()}`, u.email, T.phoneConfirmed({ name: u.name, role: u.role, whatsapp: whatsappEnabled && this.whatsapp.enabled }, this.ctx));
+  }
+
+  async passwordChanged(uid: string) {
+    const u = await this.user(uid);
+    if (u) await this.deliver(`password-changed/${uid}/${again()}`, u.email, T.passwordChanged({ name: u.name, role: u.role, at: new Date() }));
+  }
+
+  async setupReminder(input: SetupReminder) {
+    const u = await this.user(input.uid);
+    if (u) await this.deliver(`setup-reminder/${input.uid}/${input.stage}`, u.email, T.setupReminder({ name: u.name, role: u.role, step: input.step, path: input.path }, this.ctx), undefined, { once: true });
+  }
+
+  /** KYC, GSTIN or bank details are in: the person hears we have them, the admins hear there is something to check. */
+  async checkSubmitted(uid: string, kind: T.CheckKind) {
+    const [u, admins] = await Promise.all([this.user(uid), this.admins()]);
+    if (!u) return;
+    const n = again();
+    await this.deliver(`check-submitted/${kind}/${uid}/${n}`, u.email, T.checkSubmitted({ kind, role: u.role }, this.ctx));
+    await this.deliver(`check-submitted-admin/${kind}/${uid}/${n}`, admins, T.checkSubmittedAdmin({ kind, name: u.name, role: u.role }, this.ctx));
+  }
+
+  async deletionRequested(input: { userId: string; reason: string }) {
+    const [u, admins] = await Promise.all([this.user(input.userId), this.admins()]);
+    if (!u) return;
+    const n = again();
+    await this.deliver(`deletion-requested/${input.userId}/${n}`, u.email, T.deletionRequested({ role: u.role }));
+    await this.deliver(`deletion-requested-admin/${input.userId}/${n}`, admins, T.deletionRequestedAdmin({ name: u.name, reason: input.reason }, this.ctx));
+  }
+
+  async deletionDeclined(input: { userId: string; note: string | null }) {
+    const u = await this.user(input.userId);
+    if (u) await this.deliver(`deletion-declined/${input.userId}/${again()}`, u.email, T.deletionDeclined({ role: u.role, note: input.note }));
+  }
+
+  /** The website's contact form. Only an email to the sender, who may not have an account. */
+  async enquiryReceived(input: { id: string; type: string; name: string; email: string; senderRole: string; message: string }) {
+    await this.deliver(`enquiry-received/${input.id}`, input.email, T.enquiryReceived({ name: input.name }, this.ctx));
+    await this.deliver(`enquiry-admin/${input.id}`, await this.admins(), T.enquiryAdmin(input, this.ctx));
+  }
+
+  async weeklyDigest(input: { uid: string; week: string; total: number; pieces: Array<{ title: string; artist: string }> }) {
+    const u = await this.user(input.uid);
+    if (u) await this.deliver(`weekly-digest/${input.uid}/${input.week}`, u.email, T.weeklyDigest({ name: u.name, role: u.role, total: input.total, pieces: input.pieces }, this.ctx), undefined, { once: true });
   }
 
   async accountStatusChanged(input: { userId: string; status: string }) {
@@ -423,6 +488,20 @@ export class Emails {
         extras,
       );
     }
+  }
+
+  /** `day` is in the key: after a failed attempt the parcel goes out again, and that is worth another message. */
+  async outForDelivery(input: { orderId: string; day: string }) {
+    const order = await this.read<OrderDoc>(Collections.orders, input.orderId);
+    if (!order) return;
+    const [buyer, artwork] = await Promise.all([this.user(order.customerId), this.artwork(order.artworkId)]);
+    if (buyer) await this.deliver(`order-out-for-delivery/${input.orderId}/${input.day}`, buyer.email, T.outForDelivery({ orderId: input.orderId, title: artwork?.title ?? "Your artwork" }, this.ctx));
+  }
+
+  /** Lost, damaged, refused, coming back: only a person can sort these out. */
+  async deliveryProblem(input: { reference: string; artworkId: string | null; problem: string; courierStatus: string; day: string }) {
+    const artwork = input.artworkId ? await this.artwork(input.artworkId) : undefined;
+    await this.deliver(`delivery-problem/${input.reference}/${input.problem}/${input.day}`, await this.admins(), T.deliveryProblemAdmin({ reference: input.reference, title: artwork?.title ?? "a shipment", problem: input.problem, courierStatus: input.courierStatus }, this.ctx));
   }
 
   /** The buyer got as far as the gateway and it didn't go through. */
@@ -784,14 +863,46 @@ export class Emails {
   }
 
   /** The aggregator sent an unsold piece back early. Both sides hear it. */
-  async holdingReturned(holdingId: string) {
+  async holdingReturned(holdingId: string, { recalled = false } = {}) {
     const holding = await this.read<AggregatorHoldingDoc>(Collections.aggregatorHoldings, holdingId);
     if (!holding) return;
     const artwork = await this.artwork(holding.artworkId);
     const [aggregator, artist] = await Promise.all([this.user(holding.aggregatorId), artwork ? this.user(artwork.artistId) : null]);
     const title = artwork?.title ?? "your piece";
-    if (aggregator) await this.deliver(`holding-returned-aggregator/${holdingId}`, aggregator.email, T.holdingReturnedAggregator({ title, advancePaise: holding.advanceAmountPaise }, this.ctx));
+    if (aggregator) await this.deliver(`holding-returned-aggregator/${holdingId}`, aggregator.email, (recalled ? T.holdingRecalled : T.holdingReturnedAggregator)({ title, advancePaise: holding.advanceAmountPaise }, this.ctx));
     if (artist) await this.deliver(`holding-returned-artist/${holdingId}`, artist.email, T.holdingReturnedArtist({ title, gallery: aggregator?.name ?? "A gallery" }, this.ctx));
+  }
+
+  /** The courier delivered a reserved piece to the gallery, which starts its display period. */
+  async holdingArrived(holdingId: string) {
+    const holding = await this.read<AggregatorHoldingDoc>(Collections.aggregatorHoldings, holdingId);
+    if (!holding) return;
+    const [aggregator, artwork] = await Promise.all([this.user(holding.aggregatorId), this.artwork(holding.artworkId)]);
+    if (aggregator) await this.deliver(`holding-arrived/${holdingId}`, aggregator.email, T.holdingArrived({ title: artwork?.title ?? "Your reserved piece", until: holding.expiresAt.toDate() }, this.ctx));
+  }
+
+  async remittanceReminder(input: RemittanceReminder) {
+    const u = await this.user(input.aggregatorId);
+    if (u) await this.deliver(`remittance-${input.overdue ? "overdue" : "due"}/${input.saleId}`, u.email, T.remittanceReminder(input, this.ctx), undefined, { once: true });
+  }
+
+  async soldElsewhere(input: { penaltyId: string; artistId: string; title: string; amountPaise: number }) {
+    const [artist, admins] = await Promise.all([this.user(input.artistId), this.admins()]);
+    if (artist) await this.deliver(`sold-elsewhere/${input.penaltyId}`, artist.email, T.soldElsewhereArtist(input, this.ctx));
+    await this.deliver(`sold-elsewhere-admin/${input.penaltyId}`, admins, T.soldElsewhereAdmin({ title: input.title, artistName: artist?.name ?? "An artist", amountPaise: input.amountPaise }, this.ctx));
+  }
+
+  async loanEnded(input: { transferId: string; artworkId: string; title: string; fromUserId: string | null; fromName: string; toEmail: string | null; toName: string }) {
+    const owner = input.fromUserId ? await this.user(input.fromUserId) : null;
+    const facts = { artworkId: input.artworkId, title: input.title, ownerName: input.fromName, borrowerName: input.toName };
+    if (input.toEmail) await this.deliver(`loan-ended/${input.transferId}`, input.toEmail, T.loanEnded({ ...facts, forOwner: false }, this.ctx));
+    if (owner) await this.deliver(`loan-ended-owner/${input.transferId}`, owner.email, T.loanEnded({ ...facts, forOwner: true }, this.ctx));
+  }
+
+  async settlementPaid(settlementId: string, reference: string | null) {
+    const s = await this.read<SettlementDoc>(Collections.settlements, settlementId);
+    const artist = s ? await this.user(s.artistId) : null;
+    if (s && artist) await this.deliver(`settlement-paid/${settlementId}`, artist.email, T.settlementPaid({ amountPaise: s.artistAmountPaise, royalty: s.kind === "artist_royalty", reference }, this.ctx));
   }
 
   /** A sale at a gallery: the aggregator gets the record, the artist hears their piece sold. */

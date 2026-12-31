@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import {
   animate,
   motion,
@@ -420,11 +421,14 @@ function WheelCard({
       className="absolute overflow-hidden rounded-xl shadow-[0_24px_40px_-18px_rgb(0_0_0/0.7)] ring-1 ring-white/10"
     >
       {item.src ? (
-        <img
+        // Lazy and resized: a reel hidden on phones downloads nothing.
+        <Image
           src={item.src}
           alt={decorative ? "" : (item.alt ?? "")}
+          fill
+          sizes={`${Math.round(width)}px`}
           draggable={false}
-          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover"
+          className="pointer-events-none select-none object-cover"
         />
       ) : (
         <div

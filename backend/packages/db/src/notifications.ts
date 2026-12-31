@@ -36,21 +36,26 @@ export const notificationIdFor = (key: string) => key.replace(/\//g, "__").slice
 
 const ALREADY_EXISTS = 6;
 
-/** Notify every account behind these email addresses. Returns how many were newly created. */
-export async function recordNotifications(
-  db: Firestore,
-  input: { key: string; emails: string[]; title: string; body: string; url: string | null },
-): Promise<number> {
+/** The accounts behind these email addresses; an address with no account is left out. */
+export async function accountsForEmails(db: Firestore, addresses: string[]): Promise<(UserDoc & { uid: string })[]> {
   // Registration stores the address as typed, so match it as given AND lower-cased.
-  const emails = [...new Set(input.emails.flatMap((e) => [e.trim(), e.trim().toLowerCase()]).filter(Boolean))];
-  const uids = new Set<string>();
+  const emails = [...new Set(addresses.flatMap((e) => [e.trim(), e.trim().toLowerCase()]).filter(Boolean))];
+  const accounts = new Map<string, UserDoc & { uid: string }>();
   // "in" takes at most 30 values per query.
   for (let i = 0; i < emails.length; i += 30) {
     const snap = await db.collection(Collections.users).where("email", "in", emails.slice(i, i + 30)).get();
-    for (const d of snap.docs) if ((d.data() as UserDoc).email) uids.add(d.id);
+    for (const d of snap.docs) accounts.set(d.id, { ...(d.data() as UserDoc), uid: d.id });
   }
-  let created = 0;
-  for (const uid of uids) {
+  return [...accounts.values()];
+}
+
+/** Adds the notification to these accounts' inboxes. Returns the ones that did not have it yet. */
+export async function recordNotifications(
+  db: Firestore,
+  input: { key: string; uids: string[]; title: string; body: string; url: string | null },
+): Promise<string[]> {
+  const created: string[] = [];
+  for (const uid of input.uids) {
     const doc: Omit<NotificationDoc, "createdAt"> & { createdAt: FieldValue } = {
       title: input.title.slice(0, 200),
       body: input.body.slice(0, 500),
@@ -60,7 +65,7 @@ export async function recordNotifications(
     };
     try {
       await db.collection(userNotificationsCol(uid)).doc(notificationIdFor(input.key)).create(doc);
-      created++;
+      created.push(uid);
     } catch (error) {
       if ((error as { code?: number }).code !== ALREADY_EXISTS) throw error;
     }

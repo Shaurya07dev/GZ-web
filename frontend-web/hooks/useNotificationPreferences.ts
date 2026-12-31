@@ -6,6 +6,7 @@ export interface NotificationPreferences {
   marketing: boolean;
   weeklyDigest: boolean;
   pushEnabled: boolean;
+  whatsappEnabled: boolean;
 }
 
 const QUERY_KEY = ["notification-preferences"] as const;
