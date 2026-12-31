@@ -155,8 +155,9 @@ export function HeroSection() {
 
       <motion.div
         className="relative z-10 flex max-w-2xl flex-col items-center px-6 text-center"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
+        // No fade: text at opacity 0 stays invisible until the JavaScript loads.
+        initial={{ y: 16 }}
+        animate={{ y: 0 }}
         transition={{ duration: 0.7, ease: "easeOut" }}
       >
         <h1 className="text-balance font-display text-5xl leading-[1.1] font-semibold sm:text-6xl">

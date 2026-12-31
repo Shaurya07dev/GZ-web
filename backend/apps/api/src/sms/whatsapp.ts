@@ -23,6 +23,7 @@
 
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import type { AppEnv } from "@galleryzone/config";
+import type { WhatsAppSendResult } from "@galleryzone/db";
 import { ENV } from "../db.module.ts";
 
 /** Meta's Graph API base. We pin a specific version so a breaking change
@@ -67,12 +68,14 @@ export class WhatsAppSender {
   private readonly phoneNumberId: string | null;
   private readonly wabaId: string | null;
   private readonly templateName: string | null;
+  private readonly updates: boolean;
 
   constructor(@Inject(ENV) env: AppEnv) {
     this.accessToken = env.whatsapp?.accessToken ?? null;
     this.phoneNumberId = env.whatsapp?.phoneNumberId ?? null;
     this.wabaId = env.whatsapp?.businessAccountId ?? null;
     this.templateName = env.whatsapp?.otpTemplateName ?? null;
+    this.updates = env.whatsapp?.updatesEnabled ?? false;
     if (!this.enabled) {
       this.logger.warn(
         "WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_BUSINESS_ACCOUNT_ID / WHATSAPP_OTP_TEMPLATE_NAME not all set — phone-OTP endpoint will answer 503 (WhatsApp is the only channel)",
@@ -84,6 +87,11 @@ export class WhatsAppSender {
     return Boolean(
       this.accessToken && this.phoneNumberId && this.wabaId && this.templateName,
     );
+  }
+
+  /** Whether account and order updates may go out, not just login codes. */
+  get updatesEnabled(): boolean {
+    return this.enabled && this.updates;
   }
 
   /** WABA id. Exposed for the health endpoint — it does NOT appear on
@@ -119,7 +127,28 @@ export class WhatsAppSender {
       templateName: this.templateName,
       code: input.code,
     });
+    await this.post(body, to);
+  }
 
+  /** Sends one ready-made update (mail/whatsapp-messages.ts). Never throws: the queue decides what to do next. */
+  async sendUpdate(body: Record<string, unknown>): Promise<WhatsAppSendResult> {
+    try {
+      return { ok: true, messageId: await this.post(body, String(body.to)) };
+    } catch (error) {
+      const code = error instanceof WhatsAppSendError ? error.code : "upstream_error";
+      return { ok: false, retry: code !== "invalid_recipient" && code !== "template_rejected", error: `${code}: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+
+  /** Plain words, which WhatsApp only allows as an answer to someone who just wrote to us. */
+  async sendText(phone: string, text: string): Promise<void> {
+    const to = phone.replace(/\D/g, "");
+    await this.post({ messaging_product: "whatsapp", to, type: "text", text: { body: text } }, to).catch(() => undefined);
+  }
+
+  /** One call to Meta. Returns the message id, or throws WhatsAppSendError. */
+  private async post(body: Record<string, unknown>, to: string): Promise<string> {
+    if (!this.accessToken || !this.phoneNumberId) throw new WhatsAppSendError("WhatsApp sender not configured", "not_configured");
     const url = `${GRAPH_BASE}/${this.phoneNumberId}/messages`;
     let res: Response;
     try {
@@ -159,7 +188,7 @@ export class WhatsAppSender {
           to: `***${to.slice(-5)}`,
         }),
       );
-      return;
+      return payload.messages[0].id;
     }
 
     // Map Meta's error codes to fallback-relevant categories so the

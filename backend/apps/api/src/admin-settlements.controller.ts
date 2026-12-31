@@ -24,6 +24,7 @@ import {
 } from "@galleryzone/db";
 import type { AppEnv } from "@galleryzone/config";
 import { Roles } from "./auth/roles.decorator.ts";
+import { Emails } from "./mail/emails.ts";
 import { ZodValidationPipe } from "./zod-validation.pipe.ts";
 import { DB, ENV } from "./db.module.ts";
 import { FirestoreRateConfigStore } from "@galleryzone/db";
@@ -45,6 +46,7 @@ export class AdminSettlementsController {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(ENV) private readonly env: AppEnv,
+    private readonly emails: Emails,
   ) {}
 
   @Roles("admin")
@@ -111,6 +113,8 @@ export class AdminSettlementsController {
         });
       throw error;
     }
+
+    void this.emails.settlementPaid(id, body.paymentRef === "PENDING" ? null : body.paymentRef).catch(this.emails.swallow("settlement paid mail"));
 
     // Attempt purchase-bill stamp. Only applies to settlements of
     // kind="sale" — royalty rows don't have an underlying order so

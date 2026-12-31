@@ -2,8 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { affiliateService } from "@/services/affiliateService";
 import type { AffiliateProductInput } from "@/types/affiliate";
 
+export const affiliateProductsQuery = { queryKey: ["affiliate-products"], queryFn: () => affiliateService.list(), staleTime: 5 * 60_000 };
+
 export function useAffiliateProducts() {
-  return useQuery({ queryKey: ["affiliate-products"], queryFn: () => affiliateService.list(), staleTime: 5 * 60_000 });
+  return useQuery(affiliateProductsQuery);
 }
 
 export function useAdminAffiliateProducts() {

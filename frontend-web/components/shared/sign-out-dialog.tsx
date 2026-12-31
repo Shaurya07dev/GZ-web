@@ -11,7 +11,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { authService } from "@/services/authService";
+import { signOut } from "@/lib/session";
 
 interface SignOutDialogProps {
   open: boolean;
@@ -25,8 +25,8 @@ interface SignOutDialogProps {
 // every portal's account menu so the two cannot drift on wording or on the
 // logout call itself.
 //
-// authService.logout() clears the session cookie first and only then calls
-// Firebase, so landing at /login is correct even if the Firebase call
+// The session cookie is cleared first; only then is Firebase loaded (this
+// dialog is on public pages, which must not ship the SDK) and called, so landing at /login is correct even if the Firebase call
 // fails. A full-page navigation, not router.push, so the next person on
 // this browser can't inherit this account's cached queries.
 export function SignOutDialog({ open, onOpenChange }: SignOutDialogProps) {
@@ -35,6 +35,8 @@ export function SignOutDialog({ open, onOpenChange }: SignOutDialogProps) {
   async function handleConfirm() {
     setSigningOut(true);
     try {
+      signOut();
+      const { authService } = await import("@/services/authService");
       await authService.logout();
     } finally {
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination

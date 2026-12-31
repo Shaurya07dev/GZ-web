@@ -41,6 +41,7 @@ export function PromoBanner() {
           >
             <Link
               href={promo.href}
+              prefetch={promo.href.startsWith("/register") ? false : undefined}
               className="group flex h-full min-w-0 items-start gap-5 rounded-2xl border border-gold/25 bg-gradient-to-br from-gold/10 via-card/60 to-transparent p-6 transition-colors hover:border-gold/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-bright sm:p-8"
             >
               <span className="flex size-12 shrink-0 items-center justify-center rounded-full border border-gold/30 bg-gold/10 text-gold-bright">

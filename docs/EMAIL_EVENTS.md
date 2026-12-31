@@ -1,7 +1,7 @@
 # Email events
 
 Every email GalleryZone sends, who receives it, and what is not built. The catalogue
-in `backend/apps/api/src/mail/templates.ts` is the source of truth (66 emails); this
+in `backend/apps/api/src/mail/templates.ts` is the source of truth; this
 page is its readable form, and `npm run check:email` fails if an email is in the
 catalogue but missing here. Rewritten 2 Nov 2026. It replaces the 19/22 Sep version,
 which still listed the insurance emails and showed the admin-delist email as live
@@ -14,6 +14,9 @@ although nothing called it.
 - **Not built**: no template and no trigger.
 
 ## How sending works
+
+Email is one of four channels. What goes out in the app, as a push and on WhatsApp for the
+same events, and how to switch those on, is in [NOTIFICATIONS.md](NOTIFICATIONS.md).
 
 1. Something happens, and a controller, a payment webhook or a timer calls one method
    on `Emails` (`mail/emails.ts`) as `void this.emails.x(...).catch(this.emails.swallow("label"))`.
@@ -52,7 +55,7 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 
 ## The catalogue
 
-### Everyone with an account (11)
+### Everyone with an account (19)
 
 | Email | Sends when | Status | Template id |
 | --- | --- | --- | --- |
@@ -68,8 +71,15 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | Your deactivation was approved or put on hold | An admin decides the request | Live | `deactivation-decided` |
 | Your account deletion has been processed | An admin completes a deletion request (PII scrubbed, transaction records retained 8yr per section 194-O) | Live | `account-deletion-confirmed` |
 | We've got your message | They send a support message | Live | `support-ack` |
+| Your number is confirmed | They confirm their phone number. On WhatsApp this is the welcome | Live | `phone-confirmed` |
+| The same, for an artist and for an aggregator | The same | Live | `phone-confirmed-artist` and `phone-confirmed-aggregator` |
+| Your password was changed | They set a new password with the emailed code | Live | `password-changed` |
+| We've received your deletion request | They ask for their account to be deleted | Live | `deletion-requested` |
+| Your deletion request is on hold | An admin declines it | Live | `deletion-declined` |
+| Thanks, we've got your message | Anyone writes through the public contact form (email only) | Live | `enquiry-received` |
+| New this week | Monday from 10:00, to people who switched the weekly digest on, when there is something new | Live | `weekly-digest` |
 
-### Collectors (13)
+### Collectors (15)
 
 | Email | Sends when | Status | Template id |
 | --- | --- | --- | --- |
@@ -86,9 +96,11 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | The transfer or loan was cancelled | The sender cancels an invite | Live | `transfer-cancelled` |
 | Your transfer or loan was declined | The person they invited says no | Live | `transfer-declined` |
 | Your printed certificate is on its way | The artist posts the printed certificate | Live | `coa-dispatched` |
-| Your cart is waiting | A cart sits unpaid (built, nothing fires it yet) | Built, not triggered | `abandoned-cart` |
+| Your cart is waiting | A cart sits unpaid for a day, unless they switched cart reminders off | Live | `abandoned-cart` |
+| Out for delivery | The courier has it out for delivery (again after a failed attempt) | Live | `order-out-for-delivery` |
+| The display loan has ended | The owner ends a display loan; both sides hear | Live | `loan-ended` |
 
-### Artists (26)
+### Artists (30)
 
 | Email | Sends when | Status | Template id |
 | --- | --- | --- | --- |
@@ -119,8 +131,12 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | Withdrawal request received | They request a withdrawal (aggregators too) | Live | `withdrawal-requested` |
 | Payout sent | An admin pays it out | Live | `withdrawal-paid` |
 | Withdrawal not approved | An admin declines it | Live | `withdrawal-declined` |
+| Next step to finish your account | Setup is unfinished on day 2, and once more on day 7 (aggregators too) | Live | `setup-reminder` |
+| We're checking your KYC, GSTIN or bank details | They submit one of them (aggregators too) | Live | `check-submitted` |
+| Your artwork has left the marketplace | They mark a piece as sold outside GalleryZone | Live | `sold-elsewhere` |
+| Your settlement or royalty has been paid | An admin marks it paid | Live | `settlement-paid` |
 
-### Aggregators (13)
+### Aggregators (17)
 
 | Email | Sends when | Status | Template id |
 | --- | --- | --- | --- |
@@ -137,8 +153,12 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | Your problem report is resolved | An admin resolves their problem report | Live | `holding-report-resolved` |
 | Your agreement is signed | They sign the aggregator agreement | Live | `mou-signed-aggregator` |
 | GSTIN verified (or needs another look) | An admin approves their GSTIN | Live | `gst-verified` |
+| The artwork has arrived | The courier delivers a reserved piece, which starts the display period | Live | `holding-arrived` |
+| This piece has been called back | An admin pulls a piece back (the artist gets `holding-returned-artist`) | Live | `holding-recalled` |
+| A cash sale payment is due soon | Due within 2 days and unpaid | Live | `remittance-due` |
+| A cash sale payment is overdue | The date has passed and it is unpaid | Live | `remittance-overdue` |
 
-### Admins (9)
+### Admins (14)
 
 | Email | Sends when | Status | Template id |
 | --- | --- | --- | --- |
@@ -156,31 +176,30 @@ Then read them in real inboxes: `npm run email:send-sample -- you@example.com --
 | An aggregator reported a problem | An aggregator reports a problem with a piece | Live | `holding-report-filed` |
 | A refund needs doing by hand | An automatic reservation refund fails | Live | `refund-failed-admin` |
 | A courier needs booking | A packed order's courier could not be booked | Live | `courier-booking-failed-admin` |
+| KYC, GSTIN or bank details to check | Someone submits one | Live | `check-submitted-admin` |
+| Account deletion request | Someone asks for it | Live | `deletion-requested-admin` |
+| An outside sale to review | An artist marks a piece as sold elsewhere | Live | `sold-elsewhere-admin` |
+| A delivery needs attention | The courier reports a failed, lost, damaged or returning parcel | Live | `delivery-problem-admin` |
+| New message from the website | The public contact form is used | Live | `enquiry-admin` |
 
 ## Not built
 
 | Email | Why not yet |
 | --- | --- |
-| Password changed, email address changed (to the old and the new address) | Both happen inside Firebase Auth, not in our handlers: they need a Firebase Function on the auth events, or a server step on the reset page. |
+| Password changed through the old Firebase link, email address changed | Both happen inside Firebase Auth, not in our handlers. A change made with the emailed code does send one. |
 | Order refunded | There is no refund action for marketplace orders. The cancelled email only says a refund is on its way. |
 | Payout actually paid out (bank reference) | Approval and the bank transfer are separate events and only approval is mailed. Needs the payout integration. |
 | GST invoice issued | The invoice PDF now exists (`invoice-pdf.ts`), so this is a small addition to the order-confirmed email. |
 | Settlement released after delivery | Nothing holds a payout: the artist's ledger credit posts when the order is paid. The artist emails still say it is released after delivery and after the return window, so the owner must decide the rule first. |
 | Payment captured, to admins | No ops notification on a sale. |
-| Cart reminder | Built (`abandoned-cart`), nothing fires it. Needs a daily job over carts and the owner's go-ahead; the preference is on by default for every collector. |
-| Placement window closing (7 days out), cash sale due or overdue | Needs a daily job. The sale already stores `remitDueAt`. |
 | Free edit window closing, listing expiring (180 days) | Needs a daily job. |
 | Artist or aggregator MOU version bumped, re-signature required | Today they find out at next sign-in. |
 | Sales crossed the TDS threshold in the financial year | The artist should know why a payout came in lower. |
-| KYC or GSTIN submitted, to admins | Admins find submissions by opening the queue. |
-| Artist declares a sale made elsewhere | The fee decision is emailed; the declaration is not. |
-| Admin pulled a piece back from a gallery | Neither side is told. |
 | Shipping instructions after a reservation | |
 | Support ticket replied to | There is no admin reply action; support answers by replying to the email. |
 | Pricing rule proposed or approved | The second admin is not nudged; a change is not recorded by mail. |
 | NFC tag linked | Low priority; the app confirms it. |
 | Free access ending | Nothing bills artists yet. |
-| Sign-in or verification code by email or WhatsApp | On the client's list. Today people confirm with a link. |
 | Bounce and complaint alerts | Resend reports them as webhook events; nothing here listens, so nobody hears that a customer's address does not work. |
 
 ## Removed

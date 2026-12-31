@@ -106,6 +106,7 @@ export function EarlyProgramSection() {
 
               <Link
                 href="/register?role=artist"
+                prefetch={false}
                 className="group mt-8 inline-flex items-center gap-2 rounded-md bg-gradient-to-b from-gold-bright to-gold px-8 py-4 text-sm font-semibold text-[#171310] shadow-[0_18px_40px_-14px_rgba(200,154,74,0.55)] transition-transform hover:scale-[1.02]"
               >
                 Become an Early Artist

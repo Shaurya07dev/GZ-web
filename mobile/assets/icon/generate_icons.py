@@ -144,10 +144,11 @@ def main() -> None:
         side = round(108 * k)
         night.resize((side, side), Image.LANCZOS).save(folder / "ic_launcher_foreground.png")
 
-    # Splash, on brand black: the dark mark, so the G shows. Android 12+ masks
+    # Splash, on the app's stone page colour (client, 23 Dec 2026: no black at
+    # launch): the light mark, so the G shows. Android 12+ masks
     # the splash icon to a 192dp circle in a 288dp box, hence its tighter crop.
-    on_canvas(dark, 0.5).save("assets/icon/splash.png")
-    on_canvas(dark, 0.44).save("assets/icon/splash_android12.png")
+    on_canvas(light, 0.5).save("assets/icon/splash.png")
+    on_canvas(light, 0.44).save("assets/icon/splash_android12.png")
 
 
 if __name__ == "__main__":

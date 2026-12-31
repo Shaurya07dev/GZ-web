@@ -208,17 +208,16 @@ flutter_launcher_icons:
   min_sdk_android: 21
 
 flutter_native_splash:
-  # The launch continues the app icon: the same brand black with the same gold
-  # GZ, so the system's zoom from the icon runs straight into it. SplashScreen
-  # starts from exactly this frame and warms it to the app's light page, so
-  # nothing flashes on the way in. Same in both device modes: it is the icon.
-  color: "#0B0A08"
+  # The app's creamish-white page colour with the logo as designed (client, 23
+  # Dec 2026: no black at launch). SplashScreen starts from exactly this frame,
+  # so nothing flashes on the way in. Same in both device modes.
+  color: "#F3EFE9"
   image: assets/icon/splash.png
-  color_dark: "#0B0A08"
+  color_dark: "#F3EFE9"
   image_dark: assets/icon/splash.png
   android_12:
-    color: "#0B0A08"
-    color_dark: "#0B0A08"
+    color: "#F3EFE9"
+    color_dark: "#F3EFE9"
     # Android 12+ masks the splash icon to a circle and shows only the inner
     # two-thirds, so it gets the tighter image (the same GZ size; see
     # assets/icon/generate_icons.py).

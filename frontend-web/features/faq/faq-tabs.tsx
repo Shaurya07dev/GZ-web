@@ -62,6 +62,7 @@ export function FaqTabs({
           <TabsContent
             key={audience.value}
             value={audience.value}
+            keepMounted
             className="mt-8"
           >
             <motion.div
@@ -70,7 +71,8 @@ export function FaqTabs({
               transition={{ duration: 0.3, ease: "easeOut" }}
               className="rounded-2xl border border-border bg-card px-6 sm:px-8"
             >
-              <Accordion multiple>
+              {/* Closed answers stay in the HTML: searchable by Google and Ctrl+F. */}
+              <Accordion multiple hiddenUntilFound>
                 {items.map((item, index) => (
                   <AccordionItem
                     key={item.question}

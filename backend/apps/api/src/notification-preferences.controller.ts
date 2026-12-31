@@ -38,6 +38,7 @@ const preferencesPatchSchema = z
     marketing: z.boolean().optional(),
     weeklyDigest: z.boolean().optional(),
     pushEnabled: z.boolean().optional(),
+    whatsappEnabled: z.boolean().optional(),
   })
   .strict();
 type PreferencesPatchBody = z.infer<typeof preferencesPatchSchema>;

@@ -7,7 +7,7 @@ import '../../../data/models/notification_prefs.dart';
 import '../../marketplace/widgets/artwork_card.dart' show EmptyState;
 import '../providers/account_providers.dart';
 
-/// Four opt-in notification toggles, mirroring the web
+/// Five opt-in notification toggles, mirroring the web
 /// `NotificationPreferencesCard` on /account/settings. Transactional emails
 /// (order confirmations, invoices, password resets) are always sent and have
 /// no toggle here.
@@ -67,10 +67,18 @@ class _NotificationSettingsScreenState
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
             Text(
-              'Transactional emails like order confirmations, invoices, and password resets are always sent — these controls only cover reminders and news.',
+              'Emails about your orders, money and account are always sent. Here you choose what else reaches you, and where.',
               style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
             ),
             const SizedBox(height: 20),
+            _ToggleTile(
+              title: 'WhatsApp updates',
+              subtitle:
+                  'Order, artwork and account updates on your confirmed WhatsApp number. Replying STOP also switches this off.',
+              value: prefs.whatsappEnabled,
+              busy: _savingKey == 'whatsappEnabled',
+              onChanged: (v) => _toggle(prefs, 'whatsappEnabled', v),
+            ),
             _ToggleTile(
               title: 'Abandoned cart reminders',
               subtitle:
@@ -89,7 +97,7 @@ class _NotificationSettingsScreenState
             ),
             _ToggleTile(
               title: 'Weekly digest',
-              subtitle: 'A once-a-week roundup of marketplace activity.',
+              subtitle: 'New artworks on the marketplace, once a week.',
               value: prefs.weeklyDigest,
               busy: _savingKey == 'weeklyDigest',
               onChanged: (v) => _toggle(prefs, 'weeklyDigest', v),

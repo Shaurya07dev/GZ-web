@@ -154,7 +154,7 @@ class _OnboardingVerifyScreenState
       if (!mounted) return;
       setState(() {
         _phoneSent = true;
-        _info = 'Code sent by SMS.';
+        _info = 'Code sent on WhatsApp.';
       });
     } catch (error) {
       if (!mounted) return;
@@ -219,7 +219,7 @@ class _OnboardingVerifyScreenState
                 : 'Verify your phone',
             description: _step == _Step.email
                 ? "We sent a six-digit code to ${widget.email}. Enter it below."
-                : 'An SMS code finishes setting up your account. You can add this later from your profile.',
+                : "We'll send a six-digit code on WhatsApp. Once it's confirmed, your order and account updates come there too. You can switch that off in your notification settings.",
             icon: _step == _Step.email ? LucideIcons.mail : LucideIcons.phone,
           ),
           const SizedBox(height: 20),
@@ -291,7 +291,7 @@ class _OnboardingVerifyScreenState
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(LucideIcons.send, size: 16),
-            label: Text(_phoneSent ? 'Resend SMS code' : 'Send SMS code'),
+            label: Text(_phoneSent ? 'Resend WhatsApp code' : 'Send WhatsApp code'),
           ),
         ),
         if (_phoneSent) ...[

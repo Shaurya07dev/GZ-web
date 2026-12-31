@@ -6,7 +6,7 @@
 // unchanged against real responses.
 
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
-import { currentIdToken } from "@/lib/firebase";
+import { requestIdToken } from "@/lib/id-token";
 
 export interface ProblemDetails {
   type: string;
@@ -70,7 +70,7 @@ export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:808
 export const api = axios.create({ baseURL: API_URL, timeout: 20_000 });
 
 api.interceptors.request.use(async (config) => {
-  const token = await currentIdToken();
+  const token = await requestIdToken();
   if (token) config.headers.set("Authorization", `Bearer ${token}`);
   return config;
 });

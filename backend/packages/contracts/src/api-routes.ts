@@ -218,6 +218,8 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/payments/razorpayx/webhook", authRole: "public", summary: "RazorpayX payout webhook: drives processing → completed / failed. Reversed payouts credit the ledger back.", replaces: "n/a — new" },
   { method: "POST", path: "/v1/profile/gstin/verify", authRole: "artist", summary: "Verify the saved GSTIN against the GST registry via Cashfree Secure ID", replaces: "n/a — new" },
   { method: "POST", path: "/v1/profile/aadhaar/digilocker", authRole: "artist", summary: "Open a DigiLocker consent URL to verify Aadhaar identity", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/whatsapp/webhook", authRole: "public", summary: "Meta's one-time handshake when the webhook URL is saved", replaces: "n/a — new" },
+  { method: "POST", path: "/v1/whatsapp/webhook", authRole: "public", summary: "WhatsApp replies (STOP / START) and delivery reports, signature-verified", replaces: "n/a — new" },
   { method: "POST", path: "/v1/verification/cashfree/webhook", authRole: "public", summary: "Cashfree Secure ID webhook: DigiLocker outcome (signature-verified)", replaces: "n/a — new" },
   { method: "POST", path: "/v1/shipping/courier-webhook", authRole: "public", summary: "ShipRocket shipment-status webhook (shared-token verified; unsigned is logged and ignored)", replaces: "n/a — new" },
   { method: "POST", path: "/v1/auth/password-reset", authRole: "public", summary: "Legacy email-link password reset; new flow uses email-otp/send", replaces: "authService.forgotPassword" },

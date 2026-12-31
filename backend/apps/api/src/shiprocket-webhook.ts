@@ -104,6 +104,17 @@ export interface OrderStatusNotice {
   status: OrderStatus;
 }
 
+/** What else a courier event means for people, beyond a new order status. */
+export type CourierNotice =
+  | { kind: "out_for_delivery"; orderId: string }
+  | { kind: "arrived"; holdingId: string }
+  | { kind: "problem"; reference: string; artworkId: string | null; problem: FulfilmentException; courierStatus: string };
+
+/** A problem worth waking an admin for: a new one, and not just a late parcel. */
+export function newProblem(before: FulfilmentException | null | undefined, after: FulfilmentException | null): FulfilmentException | null {
+  return after && after !== before && after !== "delayed" ? after : null;
+}
+
 export type WebhookResult =
   | { received: true; matched: false }
   | { received: true; matched: true; unmapped: true }
@@ -156,6 +167,7 @@ export async function applyShiprocketWebhook(
   body: WebhookPayload,
   notify: (notice: OrderStatusNotice) => void,
   log: WebhookLog,
+  courier: (notice: CourierNotice) => void = () => undefined,
 ): Promise<WebhookResult> {
   const reference = text(body.order_id);
   const currentStatus = text(body.current_status);
@@ -190,19 +202,21 @@ export async function applyShiprocketWebhook(
     if (!reference.startsWith(prefix)) continue;
     const ref = db.collection(collection).doc(reference.slice(prefix.length));
     const f = LEG_FIELDS[leg];
-    const stage = await db.runTransaction(async (tx) => {
+    const { stage, problem, artworkId, arrived } = await db.runTransaction(async (tx) => {
       const current = ((await tx.get(ref)).data() ?? {}) as Record<string, unknown>;
       const before = (current[f.stage] as ShiprocketStage | null | undefined) ?? null;
       const after = nextStage(before, event.stage);
       if (event.stage && after !== event.stage) {
         log.warn(`shiprocket webhook refused: ${reference} is at ${before}, won't rewind to ${event.stage}`);
       }
+      const exception = nextException(current[f.exception] as FulfilmentException | null | undefined, event);
+      const arrived = leg === "inbound" && after === "delivered" && !current.receivedAt;
       const patch: Record<string, unknown> = {
         [f.stage]: after,
         [f.trackedAt]: now,
         [f.status]: event.status,
         [f.statusId]: event.statusId,
-        [f.exception]: nextException(current[f.exception] as FulfilmentException | null | undefined, event),
+        [f.exception]: exception,
         ...(event.awb ? { [f.trackingId]: event.awb } : {}),
         ...(event.carrier ? { [f.carrier]: event.carrier } : {}),
       };
@@ -213,13 +227,15 @@ export async function applyShiprocketWebhook(
       // null, so a repeated "delivered" webhook can't push the window out.
       // 30 is hardcoded because rates.aggregatorPlacementDays is the same
       // number and reading it here would need loadActiveRates plumbing.
-      if (leg === "inbound" && after === "delivered" && !current.receivedAt) {
+      if (arrived) {
         patch.receivedAt = now;
         patch.expiresAt = Timestamp.fromMillis(now.toMillis() + 30 * 24 * 60 * 60 * 1000);
       }
       tx.set(ref, patch, { merge: true });
-      return after;
+      return { stage: after, problem: newProblem(current[f.exception] as FulfilmentException | null | undefined, exception), artworkId: (current.artworkId as string | undefined) ?? null, arrived };
     });
+    if (problem) courier({ kind: "problem", reference, artworkId, problem, courierStatus: currentStatus });
+    if (arrived) courier({ kind: "arrived", holdingId: reference.slice(prefix.length) });
     return { received: true, matched: true, leg, stage };
   }
 
@@ -292,7 +308,8 @@ export async function applyShiprocketWebhook(
           changedAt: Timestamp.fromMillis(now.toMillis() + i),
         });
       });
-      return { stage, status, changed: hops.length > 0, firstNotice, order };
+      const outToday = event.stage === "out_for_delivery" && stage === "out_for_delivery" && (order.shiprocketStage !== "out_for_delivery" || order.fulfilmentException === "ndr");
+      return { stage, status, changed: hops.length > 0, firstNotice, order, outToday, problem: newProblem(order.fulfilmentException, exception) };
     });
 
     if (outcome === "duplicate") return { received: true, matched: true, duplicate: true };
@@ -309,6 +326,8 @@ export async function applyShiprocketWebhook(
         status: outcome.status,
       });
     }
+    if (outcome.outToday) courier({ kind: "out_for_delivery", orderId });
+    if (outcome.problem) courier({ kind: "problem", reference, artworkId: outcome.order.artworkId, problem: outcome.problem, courierStatus: currentStatus });
     return { received: true, matched: true, leg: "order", stage: outcome.stage, status: outcome.changed ? outcome.status : null };
   }
 

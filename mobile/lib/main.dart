@@ -111,18 +111,14 @@ class GalleryZoneApp extends ConsumerWidget {
       if (!ref.read(remoteBackendProvider)) return;
       next.whenData(ref.read(sessionProvider.notifier).reconcile);
       // FCM registration follows sign-in state. A fresh sign-in registers
-      // the device's token with the backend; a sign-out revokes it so
-      // pushes stop landing on this device. Initialize is idempotent and
-      // safe to call on every emission.
+      // the device's token with the backend; SessionNotifier.signOut takes it
+      // off again, while the session can still say whose it is. Initialize
+      // is idempotent and safe to call on every emission.
       final fcm = ref.read(fcmServiceProvider);
       next.whenData((user) async {
         await fcm.initialize();
         if (user != null) {
           await fcm.registerForCurrentUser();
-        } else if (prev?.value != null) {
-          // User just signed out — revoke the token so the next
-          // sign-in on this device starts clean.
-          await fcm.unregisterCurrentDevice();
         }
       });
     });
@@ -143,8 +139,8 @@ class GalleryZoneApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      // Dark is the app's default (matches .in and .art's defaultTheme=
-      // "dark"), overridable via the account-screen toggle. User's choice
+      // Light (cream) is the app's default: the client wants no black by
+      // default. Overridable via the account-screen toggle. User's choice
       // persists to SharedPreferences through themeModeProvider and is
       // read synchronously on cold start so there's no first-frame flash.
       themeMode: ref.watch(themeModeProvider),
