@@ -48,3 +48,12 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Play Store signing — NEVER commit these. The .jks keystore + its
+# passwords are the only thing standing between a legitimate upload and
+# someone else publishing as GalleryZone. key.properties holds the
+# passwords in plain text; the .jks is the private key itself. Losing
+# either means Play Store rejects all future updates.
+/android/key.properties
+/android/*.jks
+/android/*.keystore
