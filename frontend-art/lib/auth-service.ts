@@ -12,14 +12,26 @@ import { http } from "./api";
 // writes. Safe to call on every sign-in/sign-up without risk of
 // duplication.
 //
-// Role is always `customer` on .art: Oeuvre is for private collectors.
-// The `oeuvre` role is added separately by oeuvreService.enable(),
-// which flips a flag on the already-created user doc.
+// Role is `oeuvre` on .art — was `customer` briefly (earlier 31 Dec
+// 2026 commit 791d3dd) but the client immediately flagged that Oeuvre
+// users signed into the mobile app as collectors. Reason: the mobile
+// login reads the user doc's primary `role` field and routes on it
+// (mobile/lib/features/auth/screens/login_screen.dart:80), and
+// `role=customer` sent them to /account instead of /oeuvre. With
+// role=oeuvre here, the same user lands on the Oeuvre portal in the
+// app — NFC button, transfer flow, everything — without needing a
+// separate account.
+//
+// oeuvreService.enable() is still called after bootstrap, but now it's
+// a no-op for brand-new signups (role already set to oeuvre). It's
+// kept in the flow so existing marketplace users who sign into .art
+// with the same email still get the `oeuvre` role APPENDED to their
+// roles[] array.
 export const authService = {
   bootstrap: async (name?: string): Promise<void> => {
     try {
       await http.post("/v1/auth/bootstrap", {
-        role: "customer" as const,
+        role: "oeuvre" as const,
         ...(name ? { name } : {}),
       });
     } catch (error) {

@@ -47,18 +47,31 @@ import type { AuthenticatedRequest } from "./roles.guard.ts";
 import { DB } from "../db.module.ts";
 import { ZodValidationPipe } from "../zod-validation.pipe.ts";
 
-const selfServeRole = z.enum(["artist", "aggregator", "customer"]);
+// .in marketplace roles — the three a user can pick in the standard
+// email+password sign-up form. `oeuvre` is deliberately absent from
+// this list: the .in register UI doesn't offer it, and anyone opting
+// into Oeuvre goes through the .art bootstrap path instead (see
+// bootstrapRole below).
+const registerRole = z.enum(["artist", "aggregator", "customer"]);
+// Roles the Firebase-auth-first bootstrap endpoint accepts. Adds
+// `oeuvre` on top of the register roles so a user signing up purely
+// on .art lands in Firestore with role="oeuvre" directly — without
+// this, they get role="customer" and mobile/.in treats them as a
+// shopper (client flag 31 Dec 2026: Oeuvre users saw the collector
+// interface in the app because their primary role was customer).
+const bootstrapRole = z.enum(["artist", "aggregator", "customer", "oeuvre"]);
+
 // Same rules the frontend's registerBaseSchema enforces (8+ chars, a letter
 // and a digit) so a request that passes the form can't fail here.
 const password = z.string().min(8).regex(/[A-Za-z]/, "needs a letter").regex(/\d/, "needs a number");
 const phone = z.string().regex(/^\d{10}$/, "10-digit Indian mobile number").optional();
 
 const registerSchema = z
-  .object({ email: z.string().email(), password, name: z.string().trim().min(2).max(120), role: selfServeRole, phone })
+  .object({ email: z.string().email(), password, name: z.string().trim().min(2).max(120), role: registerRole, phone })
   .strict();
 type RegisterBody = z.infer<typeof registerSchema>;
 
-const bootstrapSchema = z.object({ role: selfServeRole, name: z.string().trim().min(2).max(120).optional(), phone }).strict();
+const bootstrapSchema = z.object({ role: bootstrapRole, name: z.string().trim().min(2).max(120).optional(), phone }).strict();
 type BootstrapBody = z.infer<typeof bootstrapSchema>;
 
 const emailOnlySchema = z.object({ email: z.string().email() }).strict();
