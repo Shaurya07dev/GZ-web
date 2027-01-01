@@ -359,6 +359,8 @@ type PushPayoutBody = z.infer<typeof pushPayoutSchema>;
 
 @Controller("v1/admin/payouts")
 export class AdminPushPayoutController {
+  private readonly pushLogger = new Logger(AdminPushPayoutController.name);
+
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly emails: Emails,
@@ -392,6 +394,12 @@ export class AdminPushPayoutController {
         reference: body.reference ?? null,
       });
     } catch (error) {
+      // Log the raw cause so Railway logs name the real problem even
+      // when rethrow wraps it. Admin-only route; no customer sees this.
+      this.pushLogger.error(
+        `push payout failed for ${body.userId} (${body.accountType}, ₹${body.amountPaise / 100}): ` +
+          (error instanceof Error ? error.stack ?? error.message : String(error)),
+      );
       rethrow(error);
     }
     // Completion email — same template as the approve path, best-effort,

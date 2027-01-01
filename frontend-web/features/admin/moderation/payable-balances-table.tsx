@@ -84,12 +84,12 @@ export function PayableBalancesTable() {
     },
     {
       key: "available",
-      header: "Available to push",
+      header: "Amount to pay",
       render: (row) => {
         // When the user also has a pending self-request in flight, the
-        // admin can't push the FULL balance — the request has already
-        // earmarked some of it. Show the net available so admin doesn't
-        // type an amount that'll bounce at the balance check.
+        // admin can't pay the FULL balance — the request has already
+        // earmarked some of it. Show the net amount so admin doesn't
+        // record more than the ledger allows.
         if (row.availableRupees === row.balanceRupees) {
           return (
             <span className="text-sm tabular-nums text-foreground">
@@ -149,15 +149,15 @@ export function PayableBalancesTable() {
         isLoading={isPending}
         getRowKey={(row) => row.userId}
         onRowClick={(row) => setActive(row)}
-        getRowLabel={(row) => `Push payout to ${row.userName}`}
+        getRowLabel={(row) => `Record payment to ${row.userName}`}
         searchPlaceholder="Search by name"
         searchValue={(row) => row.userName}
         emptyTitle="Nothing owed right now"
-        emptyDescription="When a sale settles, the artist's payout will show here — push it once the bank transfer is done."
+        emptyDescription="When a sale settles, the artist's payout shows here. Transfer the money from your bank, then mark it as paid."
         emptyIcon={Wallet}
       />
 
-      <PushPayoutDialog
+      <RecordPaymentDialog
         row={active}
         accountType={accountType}
         onClose={() => setActive(null)}
@@ -166,7 +166,7 @@ export function PayableBalancesTable() {
   );
 }
 
-function PushPayoutDialog({
+function RecordPaymentDialog({
   row,
   accountType,
   onClose,
@@ -192,20 +192,23 @@ function PushPayoutDialog({
     }
   }
 
-  async function handlePush() {
+  async function handleRecord() {
     if (!row) return;
+    if (!row.hasBankOnFile) {
+      toast.error(
+        `${row.userName} hasn't added bank details yet — they need to fill those in before you can send money.`,
+      );
+      return;
+    }
     const amountRupees = Number(amount);
     if (!Number.isFinite(amountRupees) || amountRupees <= 0) {
-      toast.error("Enter an amount greater than zero");
+      toast.error("Enter the amount you transferred");
       return;
     }
     if (amountRupees > available) {
       toast.error(
-        `Amount exceeds available (${formatINR(available)}). Reduce and try again.`,
+        `Amount exceeds what's owed (${formatINR(available)}). Reduce and try again.`,
       );
-      return;
-    }
-    if (!row.hasBankOnFile && !confirm("This user has no bank account on file. Push payout anyway (you'll need to record the reference after you transfer it)?")) {
       return;
     }
     try {
@@ -215,10 +218,12 @@ function PushPayoutDialog({
         amountRupees,
         reference: reference.trim() || undefined,
       });
-      toast.success(`Payout of ${formatINR(amountRupees)} pushed to ${row.userName}`);
+      toast.success(
+        `Recorded ${formatINR(amountRupees)} paid to ${row.userName}`,
+      );
       handleOpenChange(false);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Push failed";
+      const message = error instanceof Error ? error.message : "Couldn't record the payment";
       toast.error(message);
     }
   }
@@ -229,19 +234,24 @@ function PushPayoutDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Send className="size-4" />
-            Push payout
+            Record payment
           </DialogTitle>
         </DialogHeader>
 
         {row && (
           <div className="space-y-4">
+            <p className="text-xs text-muted-foreground">
+              Transfer the money from your bank to the account below, then come
+              back here and mark it as paid.
+            </p>
+
             <div className="rounded-md border border-border bg-muted/30 p-3 text-sm">
               <p className="font-medium text-foreground">{row.userName}</p>
               <p className="text-xs text-muted-foreground capitalize">
                 {row.userRole} · {ACCOUNT_LABELS[accountType]}
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
-                Available to push:{" "}
+                Owed:{" "}
                 <span className="font-medium tabular-nums text-foreground">
                   {formatINR(available)}
                 </span>
@@ -253,14 +263,15 @@ function PushPayoutDialog({
               ) : (
                 <p className="mt-1 inline-flex items-center gap-1 text-xs text-destructive">
                   <TriangleAlert className="size-3" />
-                  No bank account on file yet
+                  No bank details yet — can&rsquo;t record a payment until the
+                  artist adds them.
                 </p>
               )}
             </div>
 
             <div className="space-y-1">
               <label className="text-xs font-medium text-foreground">
-                Amount (₹)
+                Amount paid (₹)
               </label>
               <Input
                 type="number"
@@ -282,7 +293,7 @@ function PushPayoutDialog({
               />
               <p className="text-xs text-muted-foreground">
                 Reference from the bank transfer you just did. Can be left
-                blank and recorded later.
+                blank and added later.
               </p>
             </div>
 
@@ -291,11 +302,11 @@ function PushPayoutDialog({
                 Cancel
               </Button>
               <Button
-                onClick={handlePush}
-                disabled={push.isPending || !amount}
+                onClick={handleRecord}
+                disabled={push.isPending || !amount || !row.hasBankOnFile}
               >
                 <Banknote className="mr-2 size-4" />
-                Push {amount ? formatINR(Number(amount) || 0) : "payout"}
+                {push.isPending ? "Recording…" : "Mark as paid"}
               </Button>
             </div>
           </div>

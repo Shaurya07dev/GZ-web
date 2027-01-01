@@ -210,6 +210,12 @@ export async function pushWithdrawalAsAdmin(
 
   const ref = db.collection(Collections.withdrawalRequests).doc();
   const { transactionId } = await withPayoutLock(db, accountType, userId, async (tx) => {
+    // ALL READS FIRST (Firestore transactions refuse a read after any
+    // write). getWalletBalance + pendingRequested both read; the
+    // account lookup inside postLedgerEntriesInTx also reads. Writes
+    // happen only inside alsoInTransaction so they run AFTER every
+    // read — same pattern approveWithdrawal uses and the reason this
+    // function worked in settlement but 500'd here before this fix.
     const [{ balancePaise }, pending] = await Promise.all([
       getWalletBalance(db, accountType, userId, tx),
       pendingRequested(db, userId, accountType, tx),
@@ -221,27 +227,26 @@ export async function pushWithdrawalAsAdmin(
       );
     }
 
-    const doc: WithdrawalRequestDoc = {
-      userId,
-      amountPaise,
-      status: "pending",
-      requestedAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
-      processedAt: null,
-      accountType,
-    };
-    tx.create(ref, doc);
-
     const postings = withdrawalPayoutPostings({ accountType, ownerId: userId, amountPaise });
     return postLedgerEntriesInTx(db, tx, {
       postings,
       idempotencyPrefix: `withdrawal:${ref.id}`,
-      alsoInTransaction: () =>
-        tx.update(ref, {
+      alsoInTransaction: () => {
+        // Write the withdrawal doc directly in `completed` state —
+        // admin is recording a payment they've already made out of
+        // band, there's no pending-then-approve dance for them.
+        const doc: WithdrawalRequestDoc = {
+          userId,
+          amountPaise,
           status: "completed",
-          processedAt: FieldValue.serverTimestamp(),
+          requestedAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+          processedAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp | null,
           processedBy: adminId,
+          accountType,
           providerUtr: reference ?? null,
-        }),
+        };
+        tx.create(ref, doc);
+      },
     });
   });
 

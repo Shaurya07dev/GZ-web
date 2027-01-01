@@ -10,7 +10,7 @@ export default function AdminArtistBalancesPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Artist balances"
-        description="Every user with money owed in the escrow ledger. Push payouts directly without waiting for the user to file a request."
+        description="Every user with money owed. Transfer the amount from your bank, then mark it as paid here — the ledger updates automatically and the artist gets a confirmation email."
       />
       <PayableBalancesTable />
     </div>
