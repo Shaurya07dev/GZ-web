@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,79 +7,23 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/models/oeuvre.dart';
 import '../providers/oeuvre_providers.dart';
 
-/// Oeuvre resale-royalty earnings. Users accumulate 2% on every resale
-/// of a piece they originally registered. Payout is request-then-
-/// admin-approve, same shape as the .in artist earnings.
-class OeuvreEarningsScreen extends ConsumerStatefulWidget {
+/// Oeuvre resale-royalty earnings — read-only view. The artist sees
+/// what's owed + bank details + past payouts. GalleryZone transfers
+/// the money directly within 7 days of each transaction; no self-serve
+/// request form anymore.
+///
+/// Simplified 1 Jan 2027 per owner directive: "Remove minimum
+/// withdrawal as we don't have any wallet system — all money will be
+/// in our bank accounts only, whenever a transaction happens within 7
+/// days it's duty of GalleryZone to pay them." Matches the parallel
+/// simplification of the .in artist wallet (web task #345).
+class OeuvreEarningsScreen extends ConsumerWidget {
   const OeuvreEarningsScreen({super.key});
 
   static const String path = '/oeuvre/earnings';
 
   @override
-  ConsumerState<OeuvreEarningsScreen> createState() =>
-      _OeuvreEarningsScreenState();
-}
-
-class _OeuvreEarningsScreenState
-    extends ConsumerState<OeuvreEarningsScreen> {
-  final _amount = TextEditingController();
-  bool _submitting = false;
-
-  @override
-  void dispose() {
-    _amount.dispose();
-    super.dispose();
-  }
-
-  Future<void> _request(OeuvreEarnings data) async {
-    final rupees = int.tryParse(_amount.text.trim());
-    if (rupees == null || rupees <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter an amount in rupees')),
-      );
-      return;
-    }
-    final amountPaise = rupees * 100;
-    if (amountPaise < data.minWithdrawalPaise) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Minimum payout is ₹${(data.minWithdrawalPaise / 100).toStringAsFixed(0)}',
-          ),
-        ),
-      );
-      return;
-    }
-    if (amountPaise > data.balancePaise) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'That is more than your available balance of ₹${(data.balancePaise / 100).toStringAsFixed(2)}',
-          ),
-        ),
-      );
-      return;
-    }
-    setState(() => _submitting = true);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref.read(oeuvreRepositoryProvider).requestPayout(amountPaise);
-      ref.invalidate(oeuvreEarningsProvider);
-      if (!mounted) return;
-      messenger.showSnackBar(const SnackBar(
-        content: Text("Payout requested — we'll email you within 2 working days."),
-      ));
-      _amount.clear();
-    } catch (error) {
-      if (!mounted) return;
-      messenger.showSnackBar(SnackBar(content: Text(_errorMessage(error))));
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final earningsAsync = ref.watch(oeuvreEarningsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Earnings')),
@@ -101,20 +44,20 @@ class _OeuvreEarningsScreenState
               ),
             ],
           ),
-          data: (data) => _body(data),
+          data: (data) => _body(context, data),
         ),
       ),
     );
   }
 
-  Widget _body(OeuvreEarnings data) {
+  Widget _body(BuildContext context, OeuvreEarnings data) {
     final theme = Theme.of(context);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: theme.colorScheme.primary.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(12),
@@ -123,19 +66,24 @@ class _OeuvreEarningsScreenState
             ),
           ),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Available to withdraw',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.tertiary,
-                  )),
-              const SizedBox(height: 4),
+              Text(
+                'Owed to you',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.tertiary,
+                ),
+              ),
+              const SizedBox(height: 8),
               Text(
                 _formatInr(data.balancePaise),
                 style: theme.textTheme.displaySmall,
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Text(
-                'Minimum payout ${_formatInr(data.minWithdrawalPaise)}',
+                'GalleryZone transfers this to your bank within 7 days of '
+                'each transaction. No minimum — whatever you\'re owed gets '
+                'paid.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.tertiary,
                 ),
@@ -144,7 +92,7 @@ class _OeuvreEarningsScreenState
           ),
         ),
         const SizedBox(height: 16),
-        if (!data.bankAccountOnFile) ...[
+        if (!data.bankAccountOnFile && data.balancePaise > 0) ...[
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -156,15 +104,22 @@ class _OeuvreEarningsScreenState
               children: [
                 Row(
                   children: [
-                    Icon(LucideIcons.triangleAlert, size: 18, color: theme.colorScheme.error),
+                    Icon(
+                      LucideIcons.triangleAlert,
+                      size: 18,
+                      color: theme.colorScheme.error,
+                    ),
                     const SizedBox(width: 8),
-                    const Text('Add your bank account first',
-                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    const Text(
+                      'Add your bank account',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'We need an account number + IFSC on your profile before we can send a payout.',
+                  'We need an account number + IFSC on your profile '
+                  'before we can send the payout.',
                 ),
                 const SizedBox(height: 10),
                 FilledButton.icon(
@@ -177,45 +132,6 @@ class _OeuvreEarningsScreenState
           ),
           const SizedBox(height: 16),
         ],
-        Text('Request a payout', style: theme.textTheme.titleSmall),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _amount,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          enabled: data.canWithdraw && !_submitting,
-          decoration: InputDecoration(
-            labelText: 'Amount (₹)',
-            hintText: '${(data.minWithdrawalPaise / 100).toStringAsFixed(0)} or more',
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 10),
-        FilledButton.icon(
-          onPressed: _submitting || !data.canWithdraw
-              ? null
-              : () => _request(data),
-          icon: _submitting
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(LucideIcons.send, size: 18),
-          label: const Text('Request payout'),
-        ),
-        if (!data.canWithdraw && data.bankAccountOnFile) ...[
-          const SizedBox(height: 6),
-          Text(
-            data.balancePaise < data.minWithdrawalPaise
-                ? 'You need at least ${_formatInr(data.minWithdrawalPaise)} in your balance to request a payout.'
-                : 'Payout is unavailable right now.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.tertiary,
-            ),
-          ),
-        ],
-        const SizedBox(height: 24),
         if (data.withdrawals.isNotEmpty) ...[
           Text('History', style: theme.textTheme.titleSmall),
           const SizedBox(height: 8),
@@ -260,11 +176,13 @@ class _HistoryRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_formatInr(withdrawal.amountPaise),
-                    style: theme.textTheme.bodyMedium),
                 Text(
-                  'Requested ${_formatDate(withdrawal.requestedAt)}'
-                  '${withdrawal.processedAt == null ? "" : " · Decided ${_formatDate(withdrawal.processedAt!)}"}',
+                  _formatInr(withdrawal.amountPaise),
+                  style: theme.textTheme.bodyMedium,
+                ),
+                Text(
+                  '${_formatDate(withdrawal.requestedAt)}'
+                  '${withdrawal.processedAt == null ? "" : " · ${withdrawal.status == OeuvreWithdrawalStatus.completed ? "Paid" : "Decided"} ${_formatDate(withdrawal.processedAt!)}"}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.tertiary,
                   ),
@@ -272,11 +190,13 @@ class _HistoryRow extends StatelessWidget {
               ],
             ),
           ),
-          Text(label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w600,
-              )),
+          Text(
+            label,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
     );
@@ -292,8 +212,21 @@ String _formatDate(DateTime d) {
   return '${d.day.toString().padLeft(2, '0')} ${_month(d.month)} ${d.year}';
 }
 
-String _month(int m) =>
-    const ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m];
+String _month(int m) => const [
+  '',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+][m];
 
 String _errorMessage(Object error) {
   final text = error.toString();

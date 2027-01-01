@@ -1,22 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { SiteHeader } from "../../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
 import { oeuvreService, type OeuvreEarnings } from "@/lib/oeuvre-service";
 
-// Oeuvre resale-royalty earnings. Users accumulate 2% on every resale of
-// a piece they originally registered (passport.chain[0] = artist in
-// Oeuvre's ownership model, per owner feedback 18 Dec 2026). Payout is
-// request-then-admin-approve, same shape as the .in artist earnings.
+// Oeuvre resale-royalty earnings — read-only view matching the
+// simplified .in artist wallet (task #345) and the client directive
+// 1 Jan 2027: "Remove minimum withdrawal as we don't have any wallet
+// system — all money will be in our bank accounts only, whenever a
+// transaction happens within 7 days it's duty of GalleryZone to pay
+// them."
+//
+// No self-serve request form anymore. The artist sees what's owed +
+// their bank details + any past payouts. Admin pushes the money via
+// /admin/moderation/artist-balances → Oeuvre artist royalty tab.
 export default function OeuvreEarningsPage() {
   const { ready } = useRequireAuth();
-  const qc = useQueryClient();
-  const [amount, setAmount] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const earnings = useQuery<OeuvreEarnings>({
     queryKey: ["oeuvre-earnings"],
@@ -24,44 +25,7 @@ export default function OeuvreEarningsPage() {
     enabled: ready,
   });
 
-  const amountRupees = Number.parseFloat(amount.replace(/,/g, "").trim());
-  const amountPaise =
-    Number.isFinite(amountRupees) && amountRupees > 0
-      ? Math.round(amountRupees * 100)
-      : 0;
-
-  const request = useMutation({
-    mutationFn: () => oeuvreService.requestPayout(amountPaise),
-    onSuccess: () => {
-      setAmount("");
-      setNotice("Payout request submitted. You'll hear back within 2 working days.");
-      qc.invalidateQueries({ queryKey: ["oeuvre-earnings"] });
-    },
-    onError: (err: Error) => setError(err.message),
-  });
-
   if (!ready) return null;
-
-  function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    const data = earnings.data;
-    if (!data) return;
-    if (amountPaise < data.minWithdrawalPaise) {
-      setError(
-        `Minimum payout is ${formatInr(data.minWithdrawalPaise)}.`,
-      );
-      return;
-    }
-    if (amountPaise > data.balancePaise) {
-      setError(
-        `Requested amount exceeds your available balance of ${formatInr(data.balancePaise)}.`,
-      );
-      return;
-    }
-    request.mutate();
-  }
 
   const data = earnings.data;
 
@@ -78,8 +42,9 @@ export default function OeuvreEarningsPage() {
           <h1 className="wordmark">Artist royalties</h1>
           <p className="page-intro-sub">
             You earn 2% of the sale price every time a piece you originally
-            registered is resold on Oeuvre. Request a payout to your registered
-            bank account — admin approval, remitted within 2 working days.
+            registered is resold on Oeuvre. GalleryZone transfers what you&rsquo;re
+            owed to your registered bank account directly — we aim to pay
+            within 7 days of each resale. No request needed.
           </p>
         </div>
 
@@ -96,15 +61,16 @@ export default function OeuvreEarningsPage() {
         {data && (
           <div className="stack-cards">
             <div className="card">
-              <p className="eyebrow">Available to withdraw</p>
+              <p className="eyebrow">Owed to you</p>
               <p className="earnings-headline">{formatInr(data.balancePaise)}</p>
               <p className="hint">
-                Pending requests already subtracted. Minimum payout{" "}
-                {formatInr(data.minWithdrawalPaise)}.
+                GalleryZone will transfer this to your bank account within 7
+                days of each transaction. No minimum — whatever you&rsquo;re
+                owed gets paid.
               </p>
             </div>
 
-            {!data.bankAccountOnFile && (
+            {!data.bankAccountOnFile && data.balancePaise > 0 && (
               <div className="card card-nudge">
                 <p>
                   <strong>Add your bank account first.</strong> We need an
@@ -115,57 +81,6 @@ export default function OeuvreEarningsPage() {
                 </Link>
               </div>
             )}
-
-            <div className="card">
-              <h2 className="card-h2">Request a payout</h2>
-              <form onSubmit={submit} className="mt-4">
-                <div className="field">
-                  <label className="label" htmlFor="payout-amount">
-                    Amount (₹)
-                  </label>
-                  <input
-                    id="payout-amount"
-                    type="number"
-                    min={data.minWithdrawalPaise / 100}
-                    max={data.balancePaise / 100}
-                    step="1"
-                    required
-                    className="input"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    disabled={request.isPending || !data.canWithdraw}
-                    placeholder={`${data.minWithdrawalPaise / 100} or more`}
-                  />
-                  <p className="hint">
-                    Min {formatInr(data.minWithdrawalPaise)} · Max{" "}
-                    {formatInr(data.balancePaise)} available right now.
-                  </p>
-                </div>
-
-                {error && <p className="error">{error}</p>}
-                {notice && <p className="notice">{notice}</p>}
-
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-block btn-lg"
-                  disabled={
-                    request.isPending ||
-                    !data.canWithdraw ||
-                    amountPaise < data.minWithdrawalPaise ||
-                    amountPaise > data.balancePaise
-                  }
-                >
-                  {request.isPending ? "Requesting…" : "Request payout"}
-                </button>
-                {!data.canWithdraw && data.bankAccountOnFile && (
-                  <p className="hint mt-2">
-                    {data.balancePaise < data.minWithdrawalPaise
-                      ? `You need at least ${formatInr(data.minWithdrawalPaise)} in your balance to request a payout. Earn more royalties by registering and reselling more pieces.`
-                      : "Payout is unavailable right now. Please try again later."}
-                  </p>
-                )}
-              </form>
-            </div>
 
             {data.withdrawals.length > 0 && (
               <div className="card">
