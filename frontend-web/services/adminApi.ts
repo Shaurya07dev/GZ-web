@@ -124,6 +124,26 @@ interface PayableBalanceDto {
   bankAccountMasked: string | null;
 }
 
+interface PayableBalanceTransactionDto {
+  id: string;
+  amountPaise: number;
+  reason: string;
+  relatedOrderId: string | null;
+  relatedHoldingId: string | null;
+  createdAt: string;
+}
+
+export interface PayableBalanceTransaction {
+  id: string;
+  amountRupees: number;
+  /** e.g. "marketplace_settlement", "aggregator_commission",
+   *  "oeuvre_resale_royalty" — helpful context for the admin. */
+  reason: string;
+  relatedOrderId: string | null;
+  relatedHoldingId: string | null;
+  createdAt: string;
+}
+
 export interface PayableBalance {
   userId: string;
   userName: string;
@@ -458,6 +478,23 @@ export const adminApi = {
       availableRupees: paiseToRupees(b.availablePaise),
       hasBankOnFile: b.hasBankOnFile,
       bankAccountMasked: b.bankAccountMasked,
+    }));
+  },
+
+  async listPayableBalanceTransactions(
+    accountType: PayableAccountType,
+    ownerId: string,
+  ): Promise<PayableBalanceTransaction[]> {
+    const { transactions } = await http.get<{ transactions: PayableBalanceTransactionDto[] }>(
+      `/v1/admin/payable-balances/${encodeURIComponent(ownerId)}/transactions?accountType=${encodeURIComponent(accountType)}`,
+    );
+    return transactions.map((t) => ({
+      id: t.id,
+      amountRupees: paiseToRupees(t.amountPaise),
+      reason: t.reason,
+      relatedOrderId: t.relatedOrderId,
+      relatedHoldingId: t.relatedHoldingId,
+      createdAt: t.createdAt,
     }));
   },
 

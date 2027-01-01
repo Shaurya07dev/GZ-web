@@ -17,6 +17,7 @@ import {
 } from "@/features/admin/admin-data-table";
 import {
   useAdminPayableBalances,
+  useAdminPayableBalanceTransactions,
   usePushPayoutMutation,
 } from "@/hooks/useAdminModeration";
 import { formatINR } from "@/lib/utils";
@@ -269,6 +270,8 @@ function RecordPaymentDialog({
               )}
             </div>
 
+            <BalanceBreakdown ownerId={row.userId} accountType={accountType} />
+
             <div className="space-y-1">
               <label className="text-xs font-medium text-foreground">
                 Amount paid (₹)
@@ -314,4 +317,100 @@ function RecordPaymentDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+// Client 1 Jan 2027: "how do we have so many owed?" — admin couldn't
+// tell which balances were from real sales vs seeded/test data. This
+// breakdown shows the underlying ledger entries so admin can see
+// "this ₹1,12,320 is from three historic sales from Nov" before
+// deciding to transfer money.
+function BalanceBreakdown({
+  ownerId,
+  accountType,
+}: {
+  ownerId: string;
+  accountType: PayableAccountType;
+}) {
+  const { data, isPending } = useAdminPayableBalanceTransactions(accountType, ownerId);
+
+  if (isPending) {
+    return (
+      <p className="text-xs text-muted-foreground">Loading breakdown…</p>
+    );
+  }
+  if (!data || data.length === 0) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        No individual ledger entries — the balance may have been set by a
+        seed or backfill.
+      </p>
+    );
+  }
+
+  const credits = data.filter((t) => t.amountRupees > 0);
+  const debits = data.filter((t) => t.amountRupees < 0);
+  const visible = credits.slice(0, 5);
+  const moreCount = credits.length - visible.length;
+
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-medium text-foreground">
+        What this balance is made of
+      </p>
+      <ul className="space-y-1 rounded-md border border-border bg-muted/20 p-2 text-xs">
+        {visible.map((t) => (
+          <li
+            key={t.id}
+            className="flex items-center justify-between gap-2"
+          >
+            <span className="min-w-0 truncate text-foreground">
+              {humanizeReason(t.reason)}
+              {t.relatedOrderId && (
+                <span className="ml-1 text-muted-foreground">
+                  · order {t.relatedOrderId.slice(0, 8)}
+                </span>
+              )}
+              <span className="ml-1 text-muted-foreground">
+                · {formatShortDate(t.createdAt)}
+              </span>
+            </span>
+            <span className="shrink-0 font-mono tabular-nums text-emerald-400">
+              +{formatINR(t.amountRupees)}
+            </span>
+          </li>
+        ))}
+        {moreCount > 0 && (
+          <li className="pt-1 text-muted-foreground">
+            + {moreCount} older entr{moreCount === 1 ? "y" : "ies"}
+          </li>
+        )}
+        {debits.length > 0 && (
+          <li className="pt-1 text-muted-foreground">
+            {debits.length} payout(s) already deducted
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function humanizeReason(reason: string): string {
+  switch (reason) {
+    case "marketplace_settlement":
+      return "Marketplace sale";
+    case "aggregator_commission":
+      return "Aggregator commission";
+    case "oeuvre_resale_royalty":
+      return "Oeuvre resale royalty";
+    case "withdrawal_payout":
+      return "Payout";
+    default:
+      return reason.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }

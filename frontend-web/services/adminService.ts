@@ -26,7 +26,7 @@ import type {
 } from "@/types/admin";
 import type { Address } from "@/types/customer";
 import type { AggregatorHolding, HoldingExtensionRequest } from "@/types/aggregator";
-import { adminApi, type PayableAccountType, type PayableBalance } from "@/services/adminApi";
+import { adminApi, type PayableAccountType, type PayableBalance, type PayableBalanceTransaction } from "@/services/adminApi";
 import { artistService } from "@/services/artworkService";
 import { http, isApiError } from "@/lib/api";
 import { paiseToRupees, toArtworkSummary, type ArtworkDto } from "@/lib/api-mappers";
@@ -267,6 +267,12 @@ export const adminService = {
 
   listPayableBalances: (accountType?: PayableAccountType): Promise<PayableBalance[]> =>
     adminApi.listPayableBalances(accountType),
+
+  listPayableBalanceTransactions: (
+    accountType: PayableAccountType,
+    ownerId: string,
+  ): Promise<PayableBalanceTransaction[]> =>
+    adminApi.listPayableBalanceTransactions(accountType, ownerId),
 
   pushPayout: (input: {
     userId: string;

@@ -203,6 +203,20 @@ export function useAdminPayableBalances(accountType: PayableAccountType = "artis
   });
 }
 
+/** Ledger entries that add up to one user's balance — the breakdown
+ *  admin opens from a row to see which sales contributed. */
+export function useAdminPayableBalanceTransactions(
+  accountType: PayableAccountType,
+  ownerId: string | null,
+) {
+  return useQuery({
+    queryKey: ["admin-payable-balance-txns", accountType, ownerId],
+    queryFn: () =>
+      adminService.listPayableBalanceTransactions(accountType, ownerId!),
+    enabled: !!ownerId,
+  });
+}
+
 export function usePushPayoutMutation() {
   const queryClient = useQueryClient();
   return useMutation({

@@ -90,29 +90,49 @@ export async function listPositivePayableBalances(
     .where("type", "==", accountType)
     .get();
 
+  // Group account docs by ownerId FIRST. The previous version returned
+  // one row per ledger-account doc — a bug when a user somehow has
+  // multiple accounts of the same type (race-condition write in
+  // getOrCreateAccountId, or legacy backfill): admin saw the same
+  // artist three times with the same row. Client flag 1 Jan 2027
+  // ("how do we have so many owed"). Sum entries across EVERY account
+  // a user owns of this type so they appear exactly once.
+  const accountsByOwner = new Map<string, string[]>();
+  for (const accountDoc of accountSnap.docs) {
+    const account = accountDoc.data() as LedgerAccountDoc;
+    if (!account.ownerId) continue;
+    const existing = accountsByOwner.get(account.ownerId) ?? [];
+    existing.push(accountDoc.id);
+    accountsByOwner.set(account.ownerId, existing);
+  }
+
   const rows = await Promise.all(
-    accountSnap.docs.map(async (accountDoc) => {
-      const account = accountDoc.data() as LedgerAccountDoc;
-      const ownerId = account.ownerId;
-      if (!ownerId) return null;
-
-      const [entriesSnap, pendingSnap, userSnap, profileSnap] =
-        await Promise.all([
-          db.collection(Collections.ledgerEntries).where("accountId", "==", accountDoc.id).get(),
-          db
-            .collection(Collections.withdrawalRequests)
-            .where("userId", "==", ownerId)
-            .where("status", "==", "pending")
-            .get(),
-          db.collection(Collections.users).doc(ownerId).get(),
-          db.collection(userProfileCol(ownerId)).doc("data").get(),
-        ]);
-
-      const balancePaise = -entriesSnap.docs.reduce(
-        (total, doc) => total + (doc.data() as LedgerEntryDoc).amountPaise,
+    Array.from(accountsByOwner.entries()).map(async ([ownerId, accountIds]) => {
+      // Sum entries across every account this user holds of the type.
+      // Firestore where-in supports up to 30 values; payable accounts
+      // per user are 1-2 in practice, so this is safe.
+      const entriesSnaps = await Promise.all(
+        accountIds.map((accountId) =>
+          db.collection(Collections.ledgerEntries).where("accountId", "==", accountId).get(),
+        ),
+      );
+      const balancePaise = -entriesSnaps.reduce(
+        (total, snap) =>
+          total +
+          snap.docs.reduce((sum, doc) => sum + (doc.data() as LedgerEntryDoc).amountPaise, 0),
         0,
       );
       if (balancePaise <= 0) return null;
+
+      const [pendingSnap, userSnap, profileSnap] = await Promise.all([
+        db
+          .collection(Collections.withdrawalRequests)
+          .where("userId", "==", ownerId)
+          .where("status", "==", "pending")
+          .get(),
+        db.collection(Collections.users).doc(ownerId).get(),
+        db.collection(userProfileCol(ownerId)).doc("data").get(),
+      ]);
 
       // Scope pending by accountType the same way pendingRequested in
       // withdrawals.ts does — an Oeuvre pending request doesn't eat
@@ -144,6 +164,65 @@ export async function listPositivePayableBalances(
   }
   positive.sort((a, b) => b.balancePaise - a.balancePaise);
   return positive;
+}
+
+/**
+ * Every ledger entry that makes up a user's balance on the given
+ * payable account — the detail view admin needs to know what they're
+ * paying for. Joins relatedOrderId so admin can see "this ₹200 came
+ * from order o-abc-123 on 30 Dec" rather than a bare amount. Sums of
+ * these entries equal the balance listPositivePayableBalances reports
+ * for the same user + type.
+ */
+export interface PayableAccountTransaction {
+  id: string;
+  amountPaise: number;
+  reason: string;
+  relatedOrderId: string | null;
+  relatedHoldingId: string | null;
+  createdAt: Date;
+}
+
+export async function listPayableAccountTransactionsForAdmin(
+  db: Firestore,
+  accountType: WalletAccountType,
+  ownerId: string,
+): Promise<PayableAccountTransaction[]> {
+  const accountSnap = await db
+    .collection(Collections.ledgerAccounts)
+    .where("type", "==", accountType)
+    .where("ownerId", "==", ownerId)
+    .get();
+  if (accountSnap.empty) return [];
+
+  const accountIds = accountSnap.docs.map((d) => d.id);
+  // Same union reasoning as listPositivePayableBalances — one user can
+  // hold multiple accounts of the same type if a race ever created a
+  // duplicate; show every entry across all of them.
+  const entriesSnaps = await Promise.all(
+    accountIds.map((accountId) =>
+      db.collection(Collections.ledgerEntries).where("accountId", "==", accountId).get(),
+    ),
+  );
+  const rows: PayableAccountTransaction[] = [];
+  for (const snap of entriesSnaps) {
+    for (const doc of snap.docs) {
+      const data = doc.data() as LedgerEntryDoc;
+      rows.push({
+        id: doc.id,
+        // Sign-flip same as getWalletBalance: credit to a payable
+        // account is a negative ledger entry; expose positive amounts
+        // as "money credited to this user".
+        amountPaise: -data.amountPaise,
+        reason: data.reason,
+        relatedOrderId: data.relatedOrderId ?? null,
+        relatedHoldingId: data.relatedHoldingId ?? null,
+        createdAt: data.createdAt?.toDate() ?? new Date(0),
+      });
+    }
+  }
+  rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return rows;
 }
 
 export async function listWalletTransactions(db: Firestore, accountType: WalletAccountType, ownerId: string): Promise<WalletTransaction[]> {

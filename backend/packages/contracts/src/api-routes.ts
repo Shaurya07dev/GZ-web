@@ -135,6 +135,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "POST", path: "/v1/admin/withdrawals/:id/reject", authRole: "admin", summary: "Reject a payout, reason required", replaces: "adminService.rejectWithdrawal" },
   { method: "POST", path: "/v1/admin/withdrawals/:id/retry", authRole: "admin", summary: "Move a failed automated payout back to pending so Approve can re-run", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/payable-balances", authRole: "admin", summary: "Every user with a positive artist_payable / aggregator_payable / oeuvre_artist_payable balance — what admin needs to push payouts directly", replaces: "n/a — new" },
+  { method: "GET", path: "/v1/admin/payable-balances/:ownerId/transactions", authRole: "admin", summary: "The ledger entries making up a specific user's payable balance — shows admin which sales contributed so they can distinguish real sales from test data", replaces: "n/a — new" },
   { method: "POST", path: "/v1/admin/payouts/push", authRole: "admin", summary: "Admin pushes a payout directly (request + approve in one tx, skips min-withdrawal; for manual bank transfers, the NEFT/IMPS reference goes in providerUtr)", replaces: "n/a — new" },
   { method: "GET", path: "/v1/admin/settlements", authRole: "admin", summary: "Settlement ledger view", replaces: "adminService.listSettlements" },
   { method: "POST", path: "/v1/admin/settlements/:id/retry", authRole: "admin", summary: "Retry a failed settlement", replaces: "adminService.retrySettlement" },

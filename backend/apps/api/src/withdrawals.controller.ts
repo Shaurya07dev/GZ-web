@@ -12,6 +12,7 @@ import {
   attachPayoutId,
   cacheRazorpayxIds,
   getBankDetailsForPayout,
+  listPayableAccountTransactionsForAdmin,
   listPositivePayableBalances,
   markWithdrawalFailed,
   markWithdrawalProcessing,
@@ -22,6 +23,7 @@ import {
   FirestoreRateConfigStore,
   WithdrawalError,
   type Db,
+  type PayableAccountTransaction,
   type PositivePayableBalance,
   type WithdrawalRequestDoc,
 } from "@galleryzone/db";
@@ -328,6 +330,21 @@ export class AdminPayableBalancesController {
     const accountType = parseBalanceAccountType(accountTypeRaw);
     const balances = await listPositivePayableBalances(this.db, accountType);
     return { balances };
+  }
+
+  /** The ledger entries that add up to a user's balance on the given
+   *  account — the "where did this money come from" drawer. Client
+   *  flag 1 Jan 2027: admin saw ₹1,12,320 owed to a user and
+   *  couldn't tell if it was from real sales or test data. */
+  @Roles("admin")
+  @Get(":ownerId/transactions")
+  async transactions(
+    @Param("ownerId") ownerId: string,
+    @Query("accountType") accountTypeRaw?: string,
+  ): Promise<{ transactions: PayableAccountTransaction[] }> {
+    const accountType = parseBalanceAccountType(accountTypeRaw);
+    const transactions = await listPayableAccountTransactionsForAdmin(this.db, accountType, ownerId);
+    return { transactions };
   }
 }
 
