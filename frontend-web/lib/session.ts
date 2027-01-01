@@ -6,7 +6,15 @@
 // both sign-out buttons and the route guard all go through here, so the
 // cookie name, lifetime and landing routes can't drift apart across files.
 
-export type SessionRole = "artist" | "aggregator" | "customer" | "admin";
+// "oeuvre" added 1 Jan 2027 after an admin's gz_session cookie got
+// set to "oeuvre" by establishSession (backend returned
+// CurrentUser.role="oeuvre" for a user who enabled Oeuvre on .art).
+// Before this, readSessionRole's isSessionRole filter rejected it →
+// returned null → requestIdToken skipped Firebase → every API call
+// 401'd. Adding oeuvre to the enum makes the cookie round-trip
+// correctly. Route guard / landing treat oeuvre as "go to .art"
+// since the .in site has no oeuvre portal.
+export type SessionRole = "artist" | "aggregator" | "customer" | "admin" | "oeuvre";
 
 export const SESSION_COOKIE = "gz_session";
 
@@ -25,6 +33,10 @@ export const ROLE_LANDING: Record<SessionRole, string> = {
   aggregator: "/aggregator/dashboard",
   admin: "/admin",
   customer: "/marketplace",
+  // Oeuvre-primary users signing in on .in have no portal here; bounce
+  // them to the marketplace (public storefront). The "Open Oeuvre" link
+  // in the account menu gets them over to .art when they want it.
+  oeuvre: "/marketplace",
 };
 
 // Each role's own portal. Used by site-header's "My account" / "My
@@ -38,10 +50,19 @@ export const ROLE_SECTION_HOME: Record<SessionRole, string> = {
   aggregator: "/aggregator/dashboard",
   admin: "/admin",
   customer: "/account",
+  // Same reasoning as ROLE_LANDING — oeuvre-primary users have no .in
+  // portal; their "home" on .in is the public marketplace.
+  oeuvre: "/marketplace",
 };
 
 export function isSessionRole(value: string | undefined): value is SessionRole {
-  return value === "artist" || value === "aggregator" || value === "customer" || value === "admin";
+  return (
+    value === "artist" ||
+    value === "aggregator" ||
+    value === "customer" ||
+    value === "admin" ||
+    value === "oeuvre"
+  );
 }
 
 // Client-side read of the session cookie. The route guard reads it on the

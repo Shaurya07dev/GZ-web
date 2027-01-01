@@ -14,7 +14,20 @@ export function setTokenSource(next: TokenSource): void {
 
 export async function requestIdToken(): Promise<string | null> {
   if (!source) {
-    if (!readSessionRole()) return null;
+    // Try Firebase whenever there's ANY session-cookie presence OR a
+    // real Firebase session might exist. Previously this gated on
+    // `isSessionRole(cookie)` — but if the cookie ever got set to an
+    // unrecognized value (e.g. "oeuvre", which CurrentUser.role can
+    // hold since a .art-first user's role is oeuvre and authService
+    // writes me.role straight to the cookie), readSessionRole() would
+    // return null and we'd skip Firebase entirely. The request then
+    // went out unauthenticated and the backend 401'd. Client flag 1
+    // Jan 2027: admin's artist-balances page showed "Missing
+    // Authorization". Now: if ANY gz_session cookie exists, load
+    // Firebase and let it decide. No cookie at all → still cheap exit.
+    if (typeof document !== "undefined" && !document.cookie.includes("gz_session=")) {
+      return null;
+    }
     try {
       await import("@/lib/firebase");
     } catch (error) {

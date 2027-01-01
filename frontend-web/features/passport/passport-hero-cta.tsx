@@ -14,6 +14,9 @@ const DESTINATION: Record<SessionRole, { label: string; href: string }> = {
   artist: { label: "Open my dashboard", href: "/dashboard" },
   aggregator: { label: "Open my inventory", href: "/aggregator/collection" },
   admin: { label: "Browse artworks", href: "/marketplace" },
+  // Oeuvre-primary users have no .in portal; shown the marketplace
+  // same as admin. Their Oeuvre home is on .art.
+  oeuvre: { label: "Browse artworks", href: "/marketplace" },
 };
 
 const VISITOR = { label: "Browse artworks", href: "/marketplace" };
