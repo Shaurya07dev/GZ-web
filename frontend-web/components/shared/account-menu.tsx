@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CircleUserRound, LogOut, Settings } from "lucide-react";
+import { CircleUserRound, ExternalLink, LogOut, ScanLine, Settings } from "lucide-react";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { SignOutDialog } from "@/components/shared/sign-out-dialog";
 import {
@@ -66,6 +66,7 @@ export function AccountMenu({
             )}
           </div>
         )}
+        {me?.roles?.includes("oeuvre") && <OeuvreJumpLink onClick={() => setOpen(false)} />}
         <div className="mt-1 border-t border-border pt-1">
           <button
             type="button"
@@ -83,5 +84,29 @@ export function AccountMenu({
     </Popover>
     <SignOutDialog open={signOutOpen} onOpenChange={setSignOutOpen} />
     </>
+  );
+}
+
+// Surfaces for users who also have the `oeuvre` role — lets them jump
+// to galleryzone.art without hunting for the URL. Client flag 1 Jan
+// 2027: an artist-with-oeuvre signed into .in, saw the artist
+// dashboard, and thought their .art / Oeuvre account was broken
+// because nothing pointed back to it.
+function OeuvreJumpLink({ onClick }: { onClick: () => void }) {
+  const url = process.env.NEXT_PUBLIC_OEUVRE_SITE_URL ?? "https://galleryzone.art";
+  return (
+    <div className="mt-1 flex flex-col border-t border-border pt-1">
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        onClick={onClick}
+        className={`${ITEM} text-gold-bright`}
+      >
+        <ScanLine className="size-4" strokeWidth={1.75} />
+        <span className="flex-1">Open Oeuvre</span>
+        <ExternalLink className="size-3 opacity-60" strokeWidth={1.75} />
+      </a>
+    </div>
   );
 }

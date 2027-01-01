@@ -33,6 +33,14 @@ import type {
 export interface CurrentUser {
   uid: string;
   role: SessionRole;
+  /** Every role the user holds, including the primary [role]. Populated
+   *  by the backend at getCurrentUser; falls back to [role] for
+   *  pre-Oeuvre docs. Used by the shared account menu to surface a
+   *  "Open Oeuvre" link when a .in user also has the oeuvre role
+   *  (client flag 1 Jan 2027: Sai signed in on .in and saw the artist
+   *  dashboard with no indication that their .art / Oeuvre account
+   *  even existed). */
+  roles: string[];
   status: "pending" | "active" | "suspended" | "blocked";
   name: string;
   email: string;
