@@ -87,9 +87,13 @@ export function WalletOverview() {
   const summaryCards = [
     {
       key: "owed",
-      label: "Commission owed to you",
+      // Label kept as "Owed to you" (not "Commission owed to you")
+      // for two reasons: matches the artist wallet exactly, and
+      // tests/functional/aggregator-money.spec.ts asserts this exact
+      // text to guard against a withdraw button creeping back in.
+      label: "Owed to you",
       value: owed,
-      hint: "GalleryZone transfers this to your bank directly. No request needed — you'll see a bank reference on each transfer.",
+      hint: "Commission GalleryZone transfers to your bank directly. No request needed — you'll see a bank reference on each transfer.",
       icon: Landmark,
       tone: "gold" as const,
     },
