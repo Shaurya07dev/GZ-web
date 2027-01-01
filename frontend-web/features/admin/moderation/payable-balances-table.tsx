@@ -53,7 +53,7 @@ const ACCOUNT_ORDER: PayableAccountType[] = [
 export function PayableBalancesTable() {
   const [accountType, setAccountType] =
     useState<PayableAccountType>("artist_payable");
-  const { data: balances, isPending } = useAdminPayableBalances(accountType);
+  const { data: balances, isPending, error } = useAdminPayableBalances(accountType);
   const [active, setActive] = useState<PayableBalance | null>(null);
 
   const columns: AdminDataTableColumn<PayableBalance>[] = [
@@ -144,6 +144,22 @@ export function PayableBalancesTable() {
           </Button>
         ))}
       </div>
+
+      {/* Explicit error banner. Without this, a 500 on the backend
+          silently renders as "Nothing owed right now" — exactly the
+          symptom the client flagged 1 Jan 2027, where balances
+          existed in Firestore but the page showed empty.  */}
+      {error && (
+        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+          <div>
+            <p className="font-medium">Couldn&rsquo;t load balances</p>
+            <p className="mt-0.5 text-[11px] opacity-90">
+              {error instanceof Error ? error.message : "Unknown backend error"}
+            </p>
+          </div>
+        </div>
+      )}
 
       <AdminDataTable
         rows={balances ?? []}

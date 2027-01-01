@@ -23,8 +23,16 @@ export class HealthController {
 
   @Public()
   @Get()
-  check(): { status: "ok"; timestamp: string } {
-    return { status: "ok", timestamp: new Date().toISOString() };
+  check(): { status: "ok"; timestamp: string; commit: string } {
+    // Railway injects RAILWAY_GIT_COMMIT_SHA on every deploy. Exposing
+    // it in /v1/health means "is the latest commit actually live?" is
+    // a one-liner curl instead of guessing from log timestamps. Falls
+    // back to "unknown" in dev where the var doesn't exist.
+    return {
+      status: "ok",
+      timestamp: new Date().toISOString(),
+      commit: (process.env.RAILWAY_GIT_COMMIT_SHA ?? "unknown").slice(0, 7),
+    };
   }
 
   @Public()

@@ -5,6 +5,7 @@ import { use } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SiteHeader } from "../../../site-header";
 import { DisplayCard } from "@/components/display-card";
+import { useAuthState } from "@/lib/use-auth";
 import {
   oeuvrePhotoUrl,
   oeuvreService,
@@ -51,11 +52,19 @@ export default function PublicPassportPage(props: { params: Promise<{ passportId
 }
 
 function PassportView({ passport }: { passport: OeuvrePassport }) {
+  const { user } = useAuthState();
   const art = passport.artwork;
   const chainNewestFirst = [...passport.chain].reverse();
   const totalOwners = passport.chain.length;
   const cover = art?.photoPaths[0] ? oeuvrePhotoUrl(art.photoPaths[0]) : null;
   const passportUrl = typeof window !== "undefined" ? window.location.href : "";
+  // "Print passport" only for the signed-in current owner (the artist
+  // of this piece, since Oeuvre is artist-only per 1 Jan 2027). Other
+  // scanners just get a read-only view of the passport. Client 1 Jan
+  // 2027: "Print passport option missing (for artist only signed in
+  // person not others)".
+  const isCurrentOwner =
+    user != null && passport.currentOwnerId === user.uid;
 
   return (
     <article className="passport-page">
@@ -99,6 +108,22 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
             passportId={passport.passportId}
             passportUrl={passportUrl}
           />
+          {isCurrentOwner && (
+            <div className="passport-actions no-print">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.print()}
+              >
+                Print passport
+              </button>
+              <p className="hint">
+                Saves the display card above as a PDF via your
+                browser&rsquo;s print dialog. Only visible to you as the
+                current owner.
+              </p>
+            </div>
+          )}
         </section>
       )}
 

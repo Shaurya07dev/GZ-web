@@ -156,27 +156,49 @@ export function DisplayCard(props: DisplayCardProps) {
         {/* RIGHT: details + QR */}
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
           <div>
-            <p
+            {/* Brand lockup — logo mark + wordmark. Client 1 Jan 2027:
+                "logo is missing in the passport". */}
+            <div
               style={{
-                margin: 0,
-                fontSize: "1.5cqw",
-                letterSpacing: "0.22em",
-                textTransform: "uppercase",
-                color: GOLD,
+                display: "flex",
+                alignItems: "center",
+                gap: "1cqw",
+                marginBottom: "1.2cqw",
               }}
             >
-              GalleryZone · Oeuvre
-            </p>
+              <Image
+                src="/brand/gz-logo-mark.png"
+                alt="GalleryZone"
+                width={44}
+                height={44}
+                style={{
+                  width: "3.2cqw",
+                  height: "3.2cqw",
+                  objectFit: "contain",
+                }}
+              />
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: "1.5cqw",
+                  letterSpacing: "0.22em",
+                  textTransform: "uppercase",
+                  color: GOLD,
+                }}
+              >
+                GalleryZone · Oeuvre
+              </p>
+            </div>
             <h3
               style={{
-                margin: "0.8cqw 0 2cqw",
+                margin: "0 0 2cqw",
                 fontSize: "2cqw",
                 fontFamily: "ui-serif, Georgia, 'Times New Roman', serif",
                 fontWeight: 400,
                 color: "#f5efe6",
               }}
             >
-              Collector&rsquo;s passport
+              Digital passport
             </h3>
             <DetailRow label="Art form" value={formatArtForm(props.artForm)} />
             {props.medium && <DetailRow label="Medium" value={props.medium} />}

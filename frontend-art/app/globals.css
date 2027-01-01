@@ -1778,3 +1778,28 @@ strong.accent {
   .nav-primary { display: none; }
   .brand-name { font-size: 1rem; }
 }
+
+/* Passport "Print" affordance — only the current owner sees it,
+   per 1 Jan 2027 directive. */
+.passport-actions {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Print-only styling: strip the site header, chain of ownership and
+   verified-by cards; keep the display card + artist actions hidden so
+   the printed page is the passport card + nothing else. */
+@media print {
+  .no-print,
+  .site-header,
+  .passport-header,
+  .passport-grid,
+  .passport-gallery {
+    display: none !important;
+  }
+  body { background: #ffffff; }
+  .passport-page { page-break-inside: avoid; }
+}
