@@ -77,36 +77,35 @@ export function WalletOverview() {
   );
   const owed = wallet?.balance ?? 0;
 
+  // 1 Jan 2027: dropped the "Commission clearing" card. Backend
+  // doesn't post a clearing-hold step for aggregator commission
+  // either — same fake-₹0 problem the artist wallet had (#345).
+  // Kept the "Held in escrow against reservations" card because
+  // that IS real money in escrow (aggregator_held ledger balance)
+  // and the aggregator needs to know which of their pieces have
+  // cash tied up.
   const summaryCards = [
     {
       key: "owed",
-      label: "Owed to you",
+      label: "Commission owed to you",
       value: owed,
-      hint: "Commission GalleryZone will transfer to your bank after each clearing cycle.",
+      hint: "GalleryZone transfers this to your bank directly. No request needed — you'll see a bank reference on each transfer.",
       icon: Landmark,
       tone: "gold" as const,
     },
     {
       key: "held",
-      label: "Held in escrow against reservations",
+      label: "Held against reservations",
       value: heldFromHoldings,
-      hint: "Advance + delivery you paid per piece. Released back to this balance when a piece sells or returned to GalleryZone if the delivery leg was consumed.",
+      hint: "Advance + delivery you paid per piece. Released back to your commission when a piece sells.",
       icon: Lock,
-      tone: "neutral" as const,
-    },
-    {
-      key: "pending",
-      label: "Commission clearing",
-      value: wallet?.pendingBalance ?? 0,
-      hint: "Earned on sales, waiting for delivery to confirm before it moves to 'Owed to you'.",
-      icon: Clock3,
       tone: "neutral" as const,
     },
   ];
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {summaryCards.map((card, i) => (
           <motion.div
             key={card.key}
@@ -133,6 +132,12 @@ export function WalletOverview() {
       </div>
 
       <EscrowExplainerCard />
+
+      {/* Commission earned per sale — the equivalent of the artist's
+          "Recent sales" card. Reads the ledger transactions list and
+          surfaces just the commission-credit entries so aggregator
+          can tie a number to a specific piece. */}
+      <CommissionHistoryCard transactions={transactions ?? []} />
 
       {/* Per-reservation held breakdown — the new piece.  The ledger-side
           total above is the single source of truth; this table itemises
@@ -336,6 +341,75 @@ function TransactionsCard({
           </p>
         ) : (
           transactions.map((tx) => <TransactionRow key={tx.id} tx={tx} />)
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Commission-per-sale view — filters the transactions list to just the
+// commission-credit rows so the aggregator can see "piece X sold →
+// commission ₹Y" without wading through advance/hold/release noise.
+// The aggregator_payable ledger carries both commission credits AND
+// hold-release entries; the label text tells them apart (the repo
+// writes "aggregator_commission" reason on the commission leg).
+function CommissionHistoryCard({
+  transactions,
+}: {
+  transactions: WalletTransaction[];
+}) {
+  const commissionOnly = transactions.filter(
+    (t) =>
+      t.amount > 0 &&
+      // Positive credits on aggregator_payable are either the commission
+      // or the hold-return on a sale. Label hints drive the filter.
+      (/commission/i.test(t.label) || /sale/i.test(t.label)),
+  );
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-5 sm:p-6">
+      <h2 className="font-display text-base font-semibold text-foreground">
+        Recent commission
+      </h2>
+      <p className="mt-0.5 text-sm text-muted-foreground">
+        One row per sale you closed. Each commission is held in escrow
+        until GalleryZone pushes it to your bank.
+      </p>
+      <div
+        className={`mt-3 flex flex-col ${
+          commissionOnly.length > 5 ? "max-h-[320px] overflow-y-auto pr-1" : ""
+        }`}
+      >
+        {commissionOnly.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">
+            No commission yet — closes will appear here with the amount.
+          </p>
+        ) : (
+          commissionOnly.map((tx) => (
+            <div
+              key={tx.id}
+              className="flex items-center justify-between gap-3 border-b border-border py-3 last:border-b-0"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-400">
+                  <ArrowUpRight className="size-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-foreground">{tx.label}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {new Date(tx.date).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 font-mono text-sm tabular-nums text-emerald-400">
+                +{formatINR(Math.abs(tx.amount))}
+              </span>
+            </div>
+          ))
         )}
       </div>
     </div>
