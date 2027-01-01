@@ -39,6 +39,9 @@ class _OeuvreAddArtworkScreenState
   final _artistName = TextEditingController();
   final _yearCreated = TextEditingController();
   final _acquiredNote = TextEditingController();
+  // Price in rupees as typed. Optional — empty renders as "Price on
+  // request" on the passport. Added 1 Jan 2027 per owner directive.
+  final _price = TextEditingController();
   OeuvreArtForm _artForm = OeuvreArtForm.painting;
 
   bool _submitting = false;
@@ -69,6 +72,9 @@ class _OeuvreAddArtworkScreenState
     _artistName.text = existing.artistName;
     _yearCreated.text = existing.yearCreated?.toString() ?? '';
     _acquiredNote.text = existing.acquiredNote ?? '';
+    _price.text = existing.pricePaise != null
+        ? (existing.pricePaise! / 100).toStringAsFixed(0)
+        : '';
     setState(() {
       _artForm = existing.artForm;
       _loaded = true;
@@ -84,6 +90,7 @@ class _OeuvreAddArtworkScreenState
     _artistName.dispose();
     _yearCreated.dispose();
     _acquiredNote.dispose();
+    _price.dispose();
     super.dispose();
   }
 
@@ -96,6 +103,12 @@ class _OeuvreAddArtworkScreenState
       final repo = ref.read(oeuvreRepositoryProvider);
       final year = int.tryParse(_yearCreated.text.trim());
       final acquired = _acquiredNote.text.trim();
+      final priceRupees = double.tryParse(
+        _price.text.replaceAll(',', '').trim(),
+      );
+      final pricePaise = (priceRupees != null && priceRupees >= 0)
+          ? (priceRupees * 100).round()
+          : null;
       OeuvreArtwork saved;
       if (widget.artworkId == null) {
         saved = await repo.createArtwork(
@@ -107,6 +120,7 @@ class _OeuvreAddArtworkScreenState
           artistName: _artistName.text,
           yearCreated: year,
           acquiredNote: acquired.isEmpty ? null : acquired,
+          pricePaise: pricePaise,
         );
       } else {
         saved = await repo.updateArtwork(
@@ -119,6 +133,7 @@ class _OeuvreAddArtworkScreenState
           artistName: _artistName.text,
           yearCreated: year,
           acquiredNote: acquired,
+          pricePaise: pricePaise,
         );
       }
       ref.invalidate(oeuvreArtworksProvider);
@@ -161,6 +176,15 @@ class _OeuvreAddArtworkScreenState
                 label: 'Artist',
                 hint: 'Who made it',
                 validator: _required('Artist'),
+              ),
+              _field(
+                controller: _price,
+                label: 'Price (₹)',
+                hint: 'e.g. 25000 — leave blank for "Price on request"',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: false,
+                ),
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               ),
               _artFormDropdown(),
               _field(

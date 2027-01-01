@@ -182,6 +182,9 @@ export function ArtworkCertificate({
             size: artwork.dimensions ?? "—",
             artworkCode: passport?.productCode || artwork.id,
             artistName: artwork.artistName,
+            // .in Artwork model stores the listing price in rupees
+            // (customerPrice). DisplayCard expects rupees.
+            priceRupees: artwork.customerPrice ?? null,
           }}
         />
       )}

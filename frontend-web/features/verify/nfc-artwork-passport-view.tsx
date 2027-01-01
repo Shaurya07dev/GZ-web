@@ -256,6 +256,15 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
                   </Link>
                   {place && <p className="mt-1.5 text-base text-passport-ink-2">{place}</p>}
                 </div>
+                {/* Price row — sits below artist name, above the
+                    description/specs. Client directive 1 Jan 2027:
+                    "below the artwork title and above the description
+                    add the price row". */}
+                <p className="pp-in text-xl font-medium tabular-nums text-gold-bright">
+                  {artwork.customerPrice != null && artwork.customerPrice > 0
+                    ? `₹${artwork.customerPrice.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+                    : "Price on request"}
+                </p>
               </div>
 
               <div className="flex flex-col gap-9">
@@ -347,6 +356,7 @@ export function NfcArtworkPassportView({ artworkId }: { artworkId: string }) {
                   size: artwork.dimensions ?? "—",
                   artworkCode: passport?.productCode || artwork.id,
                   artistName: artwork.artistName,
+                  priceRupees: artwork.customerPrice ?? null,
                 }}
               />
             </div>

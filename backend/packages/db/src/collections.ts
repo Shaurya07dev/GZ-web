@@ -2303,6 +2303,23 @@ export interface OeuvreArtworkDoc {
   /** Optional until the user wants to initiate a transfer with a
    *  shipping leg (out of scope for Phase 1). */
   weightKg: number | null;
+  /** Asking price the artist attaches to the piece at registration (or
+   *  updates later). Shown on the public passport + display card under
+   *  the title. Optional — not every piece has a price (might be not
+   *  for sale, an heirloom, or the artist hasn't decided). Paise for
+   *  INR; currency is fixed at INR today because every known user is
+   *  India-based. Added 1 Jan 2027 per owner directive:
+   *  "we have not added price in our display card and digital passport". */
+  pricePaise?: number | null;
+  /** Short human-readable artwork ID (e.g. "GZO000001"). Assigned at
+   *  creation from a monotonic counter — separate from the marketplace
+   *  series so the two product lines have distinct numbering. Shown
+   *  on the passport + display card alongside the long
+   *  `passportId` which NFC scans resolve. Added 1 Jan 2027 per owner
+   *  flag: "No art work id in oeuvre" / "Art work ka koi number bhi
+   *  nhi hai". Optional on the type so pre-1-Jan docs round-trip
+   *  cleanly as null. */
+  productCode?: string | null;
   /** GCS paths — same bucket as marketplace, folder prefix
    *  `oeuvre/{userId}/...`. Private; signed URLs are issued on read. */
   photoPaths: string[];

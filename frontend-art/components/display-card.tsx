@@ -19,6 +19,12 @@ export interface DisplayCardProps {
   yearCreated: number | null;
   acquiredNote: string | null;
   isCommission: boolean;
+  /** Paise. Null = "price on request". Rendered under the title on
+   *  the passport per 1 Jan 2027 owner directive. */
+  pricePaise: number | null;
+  /** Short human-readable ID — "GZO000123". Client flag 1 Jan 2027:
+   *  "No art work id in oeuvre". */
+  productCode: string | null;
   coverImageUrl: string | null;
   passportId: string;
   passportUrl: string;
@@ -150,6 +156,24 @@ export function DisplayCard(props: DisplayCardProps) {
                 by {props.artistName}
               </p>
             )}
+            {/* Price row — sits under the title + artist name, per
+                1 Jan 2027 owner directive ("add a section for price
+                here, below the artwork title"). Null = "Price on
+                request"; a value renders in ₹. Not meant to act as a
+                marketplace CTA — passport is a provenance document;
+                buyers negotiate offline. */}
+            <p
+              style={{
+                margin: "1cqw 0 0",
+                fontSize: "2.2cqw",
+                fontFamily: "ui-serif, Georgia, 'Times New Roman', serif",
+                fontWeight: 500,
+                color: GOLD_BRIGHT,
+                letterSpacing: "0.01em",
+              }}
+            >
+              {formatPrice(props.pricePaise)}
+            </p>
           </div>
         </div>
 
@@ -205,6 +229,9 @@ export function DisplayCard(props: DisplayCardProps) {
             {props.dimensions && <DetailRow label="Dimensions" value={props.dimensions} />}
             {props.yearCreated !== null && <DetailRow label="Year" value={String(props.yearCreated)} />}
             {props.acquiredNote && <DetailRow label="Acquired" value={props.acquiredNote} />}
+            {props.productCode && (
+              <DetailRow label="Artwork ID" value={props.productCode} />
+            )}
             {props.isCommission && (
               <p
                 style={{
@@ -266,4 +293,12 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 function formatArtForm(a: string): string {
   const words = a.replace(/_/g, " ").split(" ");
   return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
+function formatPrice(paise: number | null): string {
+  if (paise == null || paise <= 0) return "Price on request";
+  return `₹${(paise / 100).toLocaleString("en-IN", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })}`;
 }

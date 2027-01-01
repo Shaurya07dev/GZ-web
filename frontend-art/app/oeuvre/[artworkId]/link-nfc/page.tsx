@@ -16,6 +16,16 @@ type NdefReaderWindow = Window & {
   };
 };
 
+// Client 1 Jan 2027: "Nfc scan is not supported its showing website
+// however link to apk its not providing". Falls back to both the
+// direct APK download (Railway-served file via env) and the Play
+// Store, so the user gets the mobile app one tap away instead of a
+// dead end.
+const APK_URL = process.env.NEXT_PUBLIC_APK_URL ?? "";
+const PLAY_STORE_URL =
+  process.env.NEXT_PUBLIC_PLAY_STORE_URL ??
+  "https://play.google.com/store/apps/details?id=in.galleryzone.app";
+
 export default function LinkNfcPage(props: { params: Promise<{ artworkId: string }> }) {
   const { artworkId } = use(props.params);
   const { ready } = useRequireAuth();
@@ -99,6 +109,25 @@ export default function LinkNfcPage(props: { params: Promise<{ artworkId: string
                 flow is the same, just in native code.
               </p>
               <div className="sp-16" />
+              {APK_URL && (
+                <a
+                  href={APK_URL}
+                  className="btn btn-primary btn-block btn-lg"
+                  download
+                >
+                  Download GalleryZone app (APK)
+                </a>
+              )}
+              <div className="sp-8" />
+              <Link
+                href={PLAY_STORE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-block"
+              >
+                Get it on Google Play
+              </Link>
+              <div className="sp-8" />
               <Link href={`/oeuvre/${encodeURIComponent(artworkId)}`} className="btn btn-block">
                 Back to piece
               </Link>

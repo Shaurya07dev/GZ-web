@@ -50,6 +50,12 @@ export interface OeuvreArtwork {
   yearCreated: number | null;
   acquiredNote: string | null;
   weightKg: number | null;
+  /** Asking price in paise. Shown on passport under the title. */
+  pricePaise: number | null;
+  /** Short human-readable ID — "GZO000123". Null on pre-1-Jan-2027
+   *  docs. Shown on the display card + artwork detail alongside the
+   *  long passportId. */
+  productCode: string | null;
   photoPaths: string[];
   passportId: string;
   hasNfc: boolean;
@@ -128,6 +134,8 @@ export interface OeuvrePassport {
     yearCreated: number | null;
     acquiredNote: string | null;
     isCommission: boolean;
+    pricePaise: number | null;
+    productCode: string | null;
     photoPaths: string[];
   } | null;
 }
@@ -151,6 +159,7 @@ export interface CreateOeuvreArtworkInput {
   yearCreated?: number | null;
   acquiredNote?: string | null;
   weightKg?: number | null;
+  pricePaise?: number | null;
 }
 
 export interface UpdateOeuvreArtworkInput {
@@ -164,6 +173,7 @@ export interface UpdateOeuvreArtworkInput {
   yearCreated?: number | null;
   acquiredNote?: string | null;
   weightKg?: number | null;
+  pricePaise?: number | null;
 }
 
 export interface InitiateOeuvreTransferInput {

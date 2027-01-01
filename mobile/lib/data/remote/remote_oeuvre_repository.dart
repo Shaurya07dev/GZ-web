@@ -47,6 +47,7 @@ class RemoteOeuvreRepository implements OeuvreRepository {
     int? yearCreated,
     String? acquiredNote,
     double? weightKg,
+    int? pricePaise,
   }) async {
     final json = asMap(await api.post('/v2/oeuvre/artworks', body: {
       'title': title.trim(),
@@ -59,6 +60,7 @@ class RemoteOeuvreRepository implements OeuvreRepository {
       if (acquiredNote != null && acquiredNote.trim().isNotEmpty)
         'acquiredNote': acquiredNote.trim(),
       if (weightKg != null) 'weightKg': weightKg,
+      if (pricePaise != null) 'pricePaise': pricePaise,
     }));
     return OeuvreArtwork.fromJson(json);
   }
@@ -75,6 +77,7 @@ class RemoteOeuvreRepository implements OeuvreRepository {
     int? yearCreated,
     String? acquiredNote,
     double? weightKg,
+    int? pricePaise,
   }) async {
     final json = asMap(await api.patch(
       '/v2/oeuvre/artworks/${Uri.encodeComponent(id)}',
@@ -88,6 +91,7 @@ class RemoteOeuvreRepository implements OeuvreRepository {
         if (yearCreated != null) 'yearCreated': yearCreated,
         if (acquiredNote != null) 'acquiredNote': acquiredNote.trim(),
         if (weightKg != null) 'weightKg': weightKg,
+        if (pricePaise != null) 'pricePaise': pricePaise,
       },
     ));
     return OeuvreArtwork.fromJson(json);

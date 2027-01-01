@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { Barcode, Eye, FileText, Flower2, Palette, Printer, Ruler, ShieldCheck, ShoppingCart, User } from "lucide-react";
+import { Barcode, Eye, FileText, Flower2, IndianRupee, Palette, Printer, Ruler, ShieldCheck, ShoppingCart, User } from "lucide-react";
 import { artworkQrDataUrl } from "@/lib/qr";
 
 // The "FOR SALE" display card that travels with a piece (artist MOU §8.2 and §13.1d): artwork details on the
@@ -22,6 +22,11 @@ export interface DisplayCardInput {
   /** The artwork's code (GZ000045), not its database id. */
   artworkCode: string;
   artistName: string;
+  /** Marketplace listing price in rupees. Null or 0 = "Price on
+   *  request". Shown under the artwork title on the card per owner
+   *  directive 1 Jan 2027: "we have not added price in our display
+   *  card". */
+  priceRupees: number | null;
 }
 
 const GOLD = "#d9a21b";
@@ -124,6 +129,16 @@ function Row({ icon, children, height = ROW_H }: { icon: ReactNode; children: Re
 const labelStyle: CSSProperties = { fontSize: u(2.1), letterSpacing: "0.01em" };
 
 /** A label and a one-line value, with the values lined up in one column. */
+// .in stores price in RUPEES on the Artwork model (customerPrice);
+// .art stores paise on OeuvreArtworkDoc. Both callers pass rupees or
+// null — keep the unit consistent here. Legacy display-card input
+// used "pricePaise" as the field name because Oeuvre was built first;
+// kept the name + the helper does the right thing for both.
+function formatDisplayPrice(amount: number | null): string {
+  if (amount == null || amount <= 0) return "Price on request";
+  return `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+}
+
 function FieldRow({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   const fit = lineFit(collapse(value));
   return (
@@ -181,6 +196,11 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
       {/* The details. Fixed row heights, so the spacing is identical however long a value is. */}
       <div style={abs({ left: u(3), top: u(24.6), width: u(54) })}>
         <FieldRow icon={<User style={icon} />} label="Artwork title" value={input.title} />
+        <FieldRow
+          icon={<IndianRupee style={icon} />}
+          label="Price"
+          value={formatDisplayPrice(input.priceRupees)}
+        />
         <Row icon={<FileText style={icon} />} height={7.9}>
           <FitDescription text={input.description} />
         </Row>

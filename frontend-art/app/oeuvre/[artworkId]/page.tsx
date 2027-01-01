@@ -89,7 +89,20 @@ export default function ArtworkDetailPage(props: { params: Promise<{ artworkId: 
                 <strong className="accent">{artwork.artistName}</strong>
               </p>
             )}
+            <p className="mt-2" style={{ fontSize: "1.1rem", fontWeight: 500 }}>
+              <span className="accent">
+                {artwork.pricePaise != null && artwork.pricePaise > 0
+                  ? `₹${(artwork.pricePaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+                  : "Price on request"}
+              </span>
+            </p>
             <p className="muted mt-2 passport-id-line">
+              {artwork.productCode && (
+                <>
+                  <code className="code-chip">{artwork.productCode}</code>
+                  {" · "}
+                </>
+              )}
               Passport <code className="code-chip">{artwork.passportId.slice(0, 12)}…</code>
               {artwork.isCommission && (
                 <span className="badge badge-gold badge-sm">Commissioned</span>

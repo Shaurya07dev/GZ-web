@@ -53,6 +53,11 @@ export interface OeuvreArtworkView {
   yearCreated: number | null;
   acquiredNote: string | null;
   weightKg: number | null;
+  /** Paise. Null means not priced yet. */
+  pricePaise: number | null;
+  /** Short human-readable ID — "GZO000123". Null on pre-1-Jan-2027
+   *  docs that were created before the counter was added. */
+  productCode: string | null;
   photoPaths: string[];
   passportId: string;
   hasNfc: boolean;
@@ -119,6 +124,8 @@ export interface OeuvrePassportView {
     yearCreated: number | null;
     acquiredNote: string | null;
     isCommission: boolean;
+    pricePaise: number | null;
+    productCode: string | null;
     photoPaths: string[];
   } | null;
 }
@@ -144,6 +151,8 @@ function serializeArtwork(id: string, doc: OeuvreArtworkDoc): OeuvreArtworkView 
     yearCreated: doc.yearCreated ?? null,
     acquiredNote: doc.acquiredNote ?? null,
     weightKg: doc.weightKg,
+    pricePaise: doc.pricePaise ?? null,
+    productCode: doc.productCode ?? null,
     photoPaths: doc.photoPaths,
     passportId: doc.passportId,
     hasNfc: doc.hasNfc,
@@ -210,6 +219,8 @@ function serializePassport(passportId: string, doc: OeuvrePassportDoc, art: Oeuv
           yearCreated: art.yearCreated ?? null,
           acquiredNote: art.acquiredNote ?? null,
           isCommission: art.isCommission ?? false,
+          pricePaise: art.pricePaise ?? null,
+          productCode: art.productCode ?? null,
           photoPaths: art.photoPaths,
         }
       : null,
@@ -233,6 +244,8 @@ export interface CreateOeuvreArtworkInput {
   yearCreated?: number | null;
   acquiredNote?: string | null;
   weightKg?: number | null;
+  /** Paise. Optional. */
+  pricePaise?: number | null;
 }
 
 /**
@@ -245,6 +258,24 @@ export interface CreateOeuvreArtworkInput {
  * zod schema; both exist as belt-and-braces (a direct DB call would
  * bypass the controller).
  */
+/** Monotonic Oeuvre productCode counter — "GZO000001", "GZO000002"…
+ *  Separate from the marketplace `_counters/artworks` doc so the two
+ *  series don't share numbering and one can't skip the other. Same
+ *  not-perfectly-gapless race tradeoff documented on nextProductCode
+ *  in artist-artworks.ts: two concurrent submissions reading before
+ *  either commits could compute the same next value, which the wider
+ *  app treats as acceptable. */
+async function nextOeuvreProductCode(db: Firestore): Promise<string> {
+  const counterRef = db.collection("_counters").doc("oeuvreArtworks");
+  const next = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(counterRef);
+    const n = ((snap.data()?.value as number) ?? 0) + 1;
+    tx.set(counterRef, { value: n }, { merge: true });
+    return n;
+  });
+  return `GZO${String(next).padStart(6, "0")}`;
+}
+
 export async function createOeuvreArtwork(
   db: Firestore,
   input: CreateOeuvreArtworkInput,
@@ -258,6 +289,13 @@ export async function createOeuvreArtwork(
   const artworkRef = db.collection(Collections.oeuvreArtworks).doc();
   const passportRef = db.collection(Collections.oeuvrePassports).doc();
   const nfcRef = db.collection(Collections.oeuvreNfc).doc(artworkRef.id);
+  // Short, human-readable ID — "GZO000123". Allocated outside the
+  // transaction because tx.get on a counter + the tx.set below would
+  // need to be the first reads in the tx; we already have several
+  // other reads (via the nested set) so we keep this simple. Same
+  // race-condition tradeoff the marketplace nextProductCode has,
+  // documented there.
+  const productCode = await nextOeuvreProductCode(db);
 
   await db.runTransaction(async (tx) => {
     const now = Timestamp.now();
@@ -273,6 +311,8 @@ export async function createOeuvreArtwork(
       yearCreated: input.yearCreated ?? null,
       acquiredNote: input.acquiredNote?.trim() || null,
       weightKg: input.weightKg ?? null,
+      pricePaise: input.pricePaise ?? null,
+      productCode,
       photoPaths: [],
       passportId: passportRef.id,
       hasNfc: false,
@@ -377,6 +417,7 @@ export interface UpdateOeuvreArtworkPatch {
   yearCreated?: number | null | undefined;
   acquiredNote?: string | null | undefined;
   weightKg?: number | null | undefined;
+  pricePaise?: number | null | undefined;
 }
 export async function updateOeuvreArtwork(
   db: Firestore,
@@ -424,6 +465,7 @@ export async function updateOeuvreArtwork(
     if (patch.yearCreated !== undefined) normalised.yearCreated = patch.yearCreated;
     if (patch.acquiredNote !== undefined) normalised.acquiredNote = patch.acquiredNote?.trim() || null;
     if (patch.weightKg !== undefined) normalised.weightKg = patch.weightKg;
+    if (patch.pricePaise !== undefined) normalised.pricePaise = patch.pricePaise;
     tx.update(ref, { ...normalised, updatedAt: Timestamp.now() });
   });
 }

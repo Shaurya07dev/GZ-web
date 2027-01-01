@@ -101,6 +101,10 @@ export default function NewArtworkPage() {
   const [yearText, setYearText] = useState("");
   const [acquiredNote, setAcquiredNote] = useState("");
   const [description, setDescription] = useState("");
+  // Price in rupees (what the user sees). Converted to paise at submit.
+  // Optional: empty means "no price set yet", displays as "Price on
+  // request" on the passport. Added 1 Jan 2027 per owner directive.
+  const [priceText, setPriceText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const createMutation = useMutation({
@@ -136,6 +140,13 @@ export default function NewArtworkPage() {
 
   function payload(): CreateOeuvreArtworkInput {
     const year = yearText.trim() ? parseInt(yearText.trim(), 10) : null;
+    const priceRupees = priceText.trim()
+      ? parseFloat(priceText.replace(/,/g, "").trim())
+      : null;
+    const pricePaise =
+      priceRupees != null && !Number.isNaN(priceRupees) && priceRupees >= 0
+        ? Math.round(priceRupees * 100)
+        : null;
     return {
       title: title.trim(),
       description: description.trim(),
@@ -146,6 +157,7 @@ export default function NewArtworkPage() {
       artistName: artistName.trim(),
       yearCreated: year && !Number.isNaN(year) ? year : null,
       acquiredNote: acquiredNote.trim() || null,
+      pricePaise,
     };
   }
 
@@ -225,6 +237,26 @@ export default function NewArtworkPage() {
               disabled={createMutation.isPending}
               placeholder="Who made this piece?"
             />
+          </div>
+
+          <div className="field">
+            <label className="label" htmlFor="price">Price (₹)</label>
+            <input
+              id="price"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step={100}
+              className="input"
+              value={priceText}
+              onChange={(e) => setPriceText(e.target.value)}
+              disabled={createMutation.isPending}
+              placeholder="e.g. 25000"
+            />
+            <p className="hint">
+              Shown on the public passport below the title. Leave blank for
+              &ldquo;Price on request&rdquo;.
+            </p>
           </div>
 
           <div className="field">

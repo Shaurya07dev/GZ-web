@@ -87,6 +87,8 @@ class OeuvreArtwork {
     this.yearCreated,
     this.acquiredNote,
     this.weightKg,
+    this.pricePaise,
+    this.productCode,
     this.rejectReason,
     this.submittedAt,
     this.reviewedAt,
@@ -106,6 +108,12 @@ class OeuvreArtwork {
   final int? yearCreated;
   final String? acquiredNote;
   final double? weightKg;
+  /// Asking price in paise. Null = "Price on request". Shown on
+  /// passport under the title per 1 Jan 2027 owner directive.
+  final int? pricePaise;
+  /// Short human-readable ID — "GZO000123". Null on pre-1-Jan-2027
+  /// pieces.
+  final String? productCode;
   final List<String> photoPaths;
   final String passportId;
   final bool hasNfc;
@@ -133,6 +141,8 @@ class OeuvreArtwork {
     yearCreated: (json['yearCreated'] as num?)?.toInt(),
     acquiredNote: json['acquiredNote'] as String?,
     weightKg: (json['weightKg'] as num?)?.toDouble(),
+    pricePaise: (json['pricePaise'] as num?)?.toInt(),
+    productCode: json['productCode'] as String?,
     photoPaths: ((json['photoPaths'] as List?) ?? const []).cast<String>(),
     passportId: json['passportId'] as String? ?? '',
     hasNfc: json['hasNfc'] as bool? ?? false,

@@ -25,6 +25,7 @@ abstract class OeuvreRepository {
     int? yearCreated,
     String? acquiredNote,
     double? weightKg,
+    int? pricePaise,
   });
 
   /// Edit a draft or rejected artwork. The server refuses edits once the
@@ -40,6 +41,7 @@ abstract class OeuvreRepository {
     int? yearCreated,
     String? acquiredNote,
     double? weightKg,
+    int? pricePaise,
   });
 
   /// Delete an unlinked artwork + its passport. The server refuses once an

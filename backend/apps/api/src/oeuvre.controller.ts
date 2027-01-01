@@ -92,6 +92,10 @@ const createArtworkSchema = z
     yearCreated: z.number().int().min(-5000).max(2100).nullable().optional(),
     acquiredNote: z.string().trim().max(240).nullable().optional(),
     weightKg: z.number().positive().max(500).nullable().optional(),
+    // Paise. Optional — artist can save a draft without pricing it
+    // yet. Upper bound 10 crore (in paise) catches an accidental
+    // extra zero without refusing a legitimate masterpiece.
+    pricePaise: z.number().int().nonnegative().max(100_000_000_00).nullable().optional(),
   })
   .strict();
 type CreateArtworkBody = z.infer<typeof createArtworkSchema>;
@@ -108,6 +112,10 @@ const updateArtworkSchema = z
     yearCreated: z.number().int().min(-5000).max(2100).nullable().optional(),
     acquiredNote: z.string().trim().max(240).nullable().optional(),
     weightKg: z.number().positive().max(500).nullable().optional(),
+    // Paise. Optional — artist can save a draft without pricing it
+    // yet. Upper bound 10 crore (in paise) catches an accidental
+    // extra zero without refusing a legitimate masterpiece.
+    pricePaise: z.number().int().nonnegative().max(100_000_000_00).nullable().optional(),
   })
   .strict();
 type UpdateArtworkBody = z.infer<typeof updateArtworkSchema>;
@@ -363,6 +371,7 @@ export class OeuvreController {
         yearCreated: body.yearCreated ?? null,
         acquiredNote: body.acquiredNote ?? null,
         weightKg: body.weightKg ?? null,
+        pricePaise: body.pricePaise ?? null,
       });
     } catch (error) {
       rethrow(error);

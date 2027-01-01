@@ -82,10 +82,22 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
             by <strong>{art.artistName}</strong>
           </p>
         )}
+        {/* Price row — sits between artist + the rest. Matches the
+            .in passport layout per 1 Jan 2027 directive. */}
+        {art && (
+          <p className="passport-price accent">
+            {art.pricePaise != null && art.pricePaise > 0
+              ? `₹${(art.pricePaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`
+              : "Price on request"}
+          </p>
+        )}
         <div className="passport-badges">
           <span className="badge badge-gold">
             Current owner · {passport.currentOwnerDisplayName}
           </span>
+          {art?.productCode && (
+            <span className="badge">ID {art.productCode}</span>
+          )}
           {art?.isCommission && (
             <span className="badge badge-gold">Commissioned work</span>
           )}
@@ -104,6 +116,8 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
             yearCreated={art.yearCreated}
             acquiredNote={art.acquiredNote}
             isCommission={art.isCommission}
+            pricePaise={art.pricePaise}
+            productCode={art.productCode}
             coverImageUrl={cover}
             passportId={passport.passportId}
             passportUrl={passportUrl}

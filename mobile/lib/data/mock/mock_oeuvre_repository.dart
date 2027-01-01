@@ -31,6 +31,7 @@ class MockOeuvreRepository implements OeuvreRepository {
     int? yearCreated,
     String? acquiredNote,
     double? weightKg,
+    int? pricePaise,
   }) async => _mockOnly();
 
   @override
@@ -45,6 +46,7 @@ class MockOeuvreRepository implements OeuvreRepository {
     int? yearCreated,
     String? acquiredNote,
     double? weightKg,
+    int? pricePaise,
   }) async => _mockOnly();
 
   @override
