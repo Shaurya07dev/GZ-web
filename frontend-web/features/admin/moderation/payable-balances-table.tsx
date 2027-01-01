@@ -19,6 +19,7 @@ import {
   useAdminPayableBalances,
   useAdminPayableBalanceTransactions,
   usePushPayoutMutation,
+  useWriteOffPayableBalanceMutation,
 } from "@/hooks/useAdminModeration";
 import { formatINR } from "@/lib/utils";
 import type { PayableAccountType, PayableBalance } from "@/services/adminApi";
@@ -178,7 +179,10 @@ function RecordPaymentDialog({
 }) {
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
+  const [showWriteoff, setShowWriteoff] = useState(false);
+  const [writeoffReason, setWriteoffReason] = useState("");
   const push = usePushPayoutMutation();
+  const writeoff = useWriteOffPayableBalanceMutation();
 
   // Default to the full available every time the dialog opens — most
   // of the time admin is clearing the whole balance, not a partial.
@@ -189,7 +193,31 @@ function RecordPaymentDialog({
     if (!next) {
       setAmount("");
       setReference("");
+      setShowWriteoff(false);
+      setWriteoffReason("");
       onClose();
+    }
+  }
+
+  async function handleWriteoff() {
+    if (!row) return;
+    if (writeoffReason.trim().length < 10) {
+      toast.error("Reason must be at least 10 characters");
+      return;
+    }
+    try {
+      const { zeroedRupees } = await writeoff.mutateAsync({
+        ownerId: row.userId,
+        accountType,
+        reason: writeoffReason.trim(),
+      });
+      toast.success(
+        `Wrote off ${formatINR(zeroedRupees)} from ${row.userName}'s balance`,
+      );
+      handleOpenChange(false);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Couldn't write off";
+      toast.error(message);
     }
   }
 
@@ -311,6 +339,59 @@ function RecordPaymentDialog({
                 <Banknote className="mr-2 size-4" />
                 {push.isPending ? "Recording…" : "Mark as paid"}
               </Button>
+            </div>
+
+            {/* Write-off path — hidden behind a "not a real sale" toggle
+                so it never competes visually with the primary
+                mark-as-paid action. Used for test/seed data cleanup. */}
+            <div className="border-t border-border pt-3">
+              {!showWriteoff ? (
+                <button
+                  type="button"
+                  onClick={() => setShowWriteoff(true)}
+                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-destructive"
+                >
+                  This isn&rsquo;t a real sale — write it off
+                </button>
+              ) : (
+                <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
+                  <p className="text-xs font-medium text-destructive">
+                    Write off {formatINR(row.balanceRupees)} — non-reversible
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Posts a balanced compensating entry so the ledger stays
+                    consistent. Shows in the audit log with your reason.
+                  </p>
+                  <Input
+                    placeholder="Reason (e.g. test data from November seed)"
+                    value={writeoffReason}
+                    onChange={(e) => setWriteoffReason(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setShowWriteoff(false);
+                        setWriteoffReason("");
+                      }}
+                    >
+                      Back
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={handleWriteoff}
+                      disabled={
+                        writeoff.isPending || writeoffReason.trim().length < 10
+                      }
+                    >
+                      {writeoff.isPending ? "Writing off…" : "Confirm write-off"}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

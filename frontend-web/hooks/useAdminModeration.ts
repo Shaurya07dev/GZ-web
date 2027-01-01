@@ -217,6 +217,23 @@ export function useAdminPayableBalanceTransactions(
   });
 }
 
+/** Zero a test/seed balance via compensating ledger entry. Reason
+ *  required; lands in the audit log. */
+export function useWriteOffPayableBalanceMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      ownerId: string;
+      accountType: PayableAccountType;
+      reason: string;
+    }) => adminService.writeOffPayableBalance(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-payable-balances"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-payable-balance-txns"] });
+    },
+  });
+}
+
 export function usePushPayoutMutation() {
   const queryClient = useQueryClient();
   return useMutation({

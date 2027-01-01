@@ -3,7 +3,7 @@
 // implementation here rather than importing that one, since this module
 // intentionally has no other dependency on withdrawals.ts).
 
-import type { Firestore, Query, Transaction } from "firebase-admin/firestore";
+import { FieldValue, type Firestore, type Query, type Transaction } from "firebase-admin/firestore";
 import {
   Collections,
   userProfileCol,
@@ -14,6 +14,7 @@ import {
   type UserRole,
   type WithdrawalRequestDoc,
 } from "./collections.ts";
+import { DbError } from "./errors.ts";
 
 export type WalletAccountType =
   | "artist_payable"
@@ -164,6 +165,104 @@ export async function listPositivePayableBalances(
   }
   positive.sort((a, b) => b.balancePaise - a.balancePaise);
   return positive;
+}
+
+/**
+ * Zero out a user's payable balance by posting a balanced
+ * compensating entry. Purpose: wipe test/seed data that showed up on
+ * the admin Artist-balances page as "owed" but never represented a
+ * real sale (client 1 Jan 2027 flagged seven such rows).
+ *
+ * Accounting: we add an entry that cancels the net credit on the
+ * user's payable account, and an offsetting entry to platform_revenue
+ * for the same amount. So:
+ *   - user's payable balance → 0 (they drop off the Artist balances
+ *     page, nothing more is owed)
+ *   - platform_revenue picks up the amount as a write-off credit —
+ *     the reporting side can filter by reason "admin_writeoff_*" to
+ *     separate real revenue from write-offs, but the ledger stays
+ *     balanced without needing a new account type.
+ *
+ * Audit trail: every write-off writes an audit log entry with the
+ * admin's uid and their typed reason, so "why was ANUSH's ₹200 zeroed
+ * two months ago" is answerable from the admin console later. Same
+ * withPayoutLock the payout path uses — a concurrent push + writeoff
+ * on the same account serialize.
+ */
+export class PayableWriteOffError extends DbError {}
+
+export async function writeOffPayableBalance(
+  db: Firestore,
+  {
+    userId,
+    accountType,
+    adminId,
+    reason,
+  }: {
+    userId: string;
+    accountType: WalletAccountType;
+    adminId: string;
+    reason: string;
+  },
+): Promise<{ transactionId: string; zeroedPaise: number }> {
+  if (!reason.trim()) {
+    throw new PayableWriteOffError("A reason is required — it lands in the audit log.");
+  }
+  // Import lazily — pulling the whole ledger-repository into wallets.ts
+  // would reintroduce a cycle (wallets was kept dependency-free so the
+  // balance helpers don't pull in the posting machinery).
+  const { postLedgerEntriesInTx } = await import("./ledger-repository.ts");
+
+  const lockRef = db.collection(Collections.withdrawalLocks).doc(`${accountType}_${userId}`);
+  let zeroedPaise = 0;
+  const { transactionId } = await db
+    .runTransaction(async (tx) => {
+      await tx.get(lockRef);
+      const { balancePaise } = await getWalletBalance(db, accountType, userId, tx);
+      if (balancePaise <= 0) {
+        throw new PayableWriteOffError(
+          "This user's balance is already zero or negative — nothing to write off.",
+        );
+      }
+      zeroedPaise = balancePaise;
+      const postings = [
+        // Sign-flip matches the rest of settlement.ts: a credit to a
+        // payable account is a NEGATIVE amount. Writing it off means
+        // adding a POSITIVE amount to cancel the debt.
+        { accountType, ownerId: userId, amountPaise: balancePaise, reason: "admin_writeoff_balance" },
+        { accountType: "platform_revenue" as const, amountPaise: -balancePaise, reason: "admin_writeoff_offset" },
+      ];
+      const result = await postLedgerEntriesInTx(db, tx, {
+        postings,
+        idempotencyPrefix: `writeoff:${userId}:${Date.now()}`,
+        alsoInTransaction: (innerTx) => {
+          const auditRef = db.collection(Collections.auditLog).doc();
+          innerTx.create(auditRef, {
+            adminId,
+            action: "payable.writeoff",
+            entityType: "user",
+            entityId: userId,
+            entityLabel: null,
+            detail: { accountType, amountPaise: balancePaise, reason },
+            createdAt: new Date(),
+          });
+        },
+      });
+      tx.set(lockRef, { updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      return result;
+    })
+    .catch((error: unknown) => {
+      // Wrap Firestore contention in the same message style as
+      // withPayoutLock so the admin UI can surface a useful toast.
+      if (error instanceof Error && /CONTENTION|contention|ABORTED/i.test(error.message)) {
+        throw new PayableWriteOffError(
+          "Another admin is touching this balance right now. Try again in a moment.",
+        );
+      }
+      throw error;
+    });
+
+  return { transactionId, zeroedPaise };
 }
 
 /**

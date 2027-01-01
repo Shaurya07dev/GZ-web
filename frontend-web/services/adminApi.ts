@@ -498,6 +498,20 @@ export const adminApi = {
     }));
   },
 
+  async writeOffPayableBalance(input: {
+    ownerId: string;
+    accountType: PayableAccountType;
+    reason: string;
+  }): Promise<{ zeroedRupees: number }> {
+    return await http.post<{ zeroedRupees: number }>(
+      `/v1/admin/payable-balances/${encodeURIComponent(input.ownerId)}/writeoff`,
+      {
+        accountType: input.accountType,
+        reason: input.reason,
+      },
+    );
+  },
+
   async pushPayout(input: {
     userId: string;
     accountType: PayableAccountType;

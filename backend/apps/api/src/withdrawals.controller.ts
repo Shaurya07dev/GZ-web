@@ -14,6 +14,8 @@ import {
   getBankDetailsForPayout,
   listPayableAccountTransactionsForAdmin,
   listPositivePayableBalances,
+  PayableWriteOffError,
+  writeOffPayableBalance,
   markWithdrawalFailed,
   markWithdrawalProcessing,
   pushWithdrawalAsAdmin,
@@ -317,6 +319,17 @@ export class AdminWithdrawalsController {
 // ("admin pushes payouts") and the UI actually letting them do that
 // (client flag 31 Dec 2026: marketplace artists had ₹100 invisible to
 // admin because nobody created a withdrawalRequest doc).
+
+const balanceAccountTypesForAdmin = ["artist_payable", "aggregator_payable", "oeuvre_artist_payable"] as const;
+
+const writeoffSchemaEarly = z
+  .object({
+    accountType: z.enum(balanceAccountTypesForAdmin),
+    reason: z.string().trim().min(10, "Reason must be at least 10 characters").max(500),
+  })
+  .strict();
+type WriteoffBodyEarly = z.infer<typeof writeoffSchemaEarly>;
+
 @Controller("v1/admin/payable-balances")
 export class AdminPayableBalancesController {
   constructor(
@@ -330,6 +343,40 @@ export class AdminPayableBalancesController {
     const accountType = parseBalanceAccountType(accountTypeRaw);
     const balances = await listPositivePayableBalances(this.db, accountType);
     return { balances };
+  }
+
+  /** Zero a user's payable balance with a balanced compensating
+   *  posting. Reason REQUIRED + audit-logged (client 1 Jan 2027:
+   *  cleaning seven rows of test/seed data off the Artist balances
+   *  page). Amount to write off is computed server-side from the
+   *  current ledger balance — the client has no say in it, so admin
+   *  can't underpay by accident and leave residue. */
+  @Roles("admin")
+  @Post(":ownerId/writeoff")
+  async writeoff(
+    @Req() req: AuthenticatedRequest,
+    @Param("ownerId") ownerId: string,
+    @Body(new ZodValidationPipe(writeoffSchemaEarly)) body: WriteoffBodyEarly,
+  ): Promise<{ zeroedRupees: number }> {
+    try {
+      const { zeroedPaise } = await writeOffPayableBalance(this.db, {
+        userId: ownerId,
+        accountType: body.accountType,
+        adminId: req.authUser.uid,
+        reason: body.reason,
+      });
+      return { zeroedRupees: zeroedPaise / 100 };
+    } catch (error) {
+      if (error instanceof PayableWriteOffError) {
+        throw new ConflictException({
+          type: "about:blank",
+          title: error.message,
+          status: 409,
+          code: "writeoff_rejected",
+        });
+      }
+      throw error;
+    }
   }
 
   /** The ledger entries that add up to a user's balance on the given

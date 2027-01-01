@@ -274,6 +274,13 @@ export const adminService = {
   ): Promise<PayableBalanceTransaction[]> =>
     adminApi.listPayableBalanceTransactions(accountType, ownerId),
 
+  writeOffPayableBalance: (input: {
+    ownerId: string;
+    accountType: PayableAccountType;
+    reason: string;
+  }): Promise<{ zeroedRupees: number }> =>
+    adminApi.writeOffPayableBalance(input),
+
   pushPayout: (input: {
     userId: string;
     accountType: PayableAccountType;
