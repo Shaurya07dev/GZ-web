@@ -13,6 +13,7 @@ import '../validators.dart';
 import '../widgets/auth_widgets.dart';
 import 'forgot_password_screen.dart';
 import 'register_screen.dart';
+import 'role_picker_screen.dart';
 
 /// Port of `features/auth/components/login-form.tsx`.
 class LoginScreen extends ConsumerStatefulWidget {
@@ -83,6 +84,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .signIn(role, rememberMe: _rememberMe);
       ref.invalidate(accountProvider);
       if (!mounted) return;
+      // Multi-role accounts get a picker so an artist-on-.in who also has
+      // Oeuvre on .art can choose which hat to wear (client flag 31 Dec
+      // 2026). Single-role accounts skip it — the picker would add a
+      // pointless tap for the 99% case.
+      if (ack.availableRoles.length > 1) {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => RolePickerScreen(
+              roles: ack.availableRoles,
+              primary: role,
+              next: widget.next,
+              name: ack.name,
+            ),
+          ),
+        );
+        return;
+      }
       context.go(landingAfterLogin(role, next: widget.next));
     } catch (error) {
       if (!mounted) return;

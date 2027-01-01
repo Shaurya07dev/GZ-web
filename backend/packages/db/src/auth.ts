@@ -199,6 +199,14 @@ export async function registerUser(
 export interface CurrentUser {
   uid: string;
   role: UserRole;
+  /** Every role the user holds, including the primary one. A user who
+   *  signed up on .in as an artist and then opted into Oeuvre sees
+   *  `roles: ["artist", "oeuvre"]` here; one who only did .in sees
+   *  `["artist"]`. Mobile reads this to decide whether to show a role
+   *  picker on sign-in (31 Dec 2026 client flag: Oeuvre-only users
+   *  were landing on the collector portal). Falls back to `[role]`
+   *  for pre-Oeuvre docs where the roles[] field was never written. */
+  roles: UserRole[];
   status: UserDoc["status"];
   name: string;
   email: string;
@@ -229,6 +237,7 @@ export async function getCurrentUser(db: Firestore, uid: string, { touchLogin = 
   return {
     uid,
     role: user.role,
+    roles: user.roles ?? [user.role],
     status: user.status,
     name: user.name,
     email: user.email,

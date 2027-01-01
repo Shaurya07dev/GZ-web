@@ -12,6 +12,7 @@ import '../../../data/models/auth.dart';
 import '../../shell/brand_mark.dart';
 import '../providers/auth_providers.dart';
 import '../role_options.dart';
+import '../screens/role_picker_screen.dart';
 import '../validators.dart';
 
 /// Shared pieces of the five Auth screens, ported from
@@ -565,6 +566,22 @@ class _SocialAuthRowState extends ConsumerState<SocialAuthRow> {
       await ref.read(sessionProvider.notifier).signIn(role);
       ref.invalidate(accountProvider);
       if (!mounted) return;
+      // Same multi-role check as the email sign-in flow — see
+      // login_screen.dart. A Google signer who carries both an .in
+      // marketplace role AND oeuvre gets to pick per session.
+      if (ack.availableRoles.length > 1) {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => RolePickerScreen(
+              roles: ack.availableRoles,
+              primary: role,
+              next: widget.next,
+              name: ack.name,
+            ),
+          ),
+        );
+        return;
+      }
       context.go(landingAfterLogin(role, next: widget.next));
     } catch (error) {
       if (!mounted) return;

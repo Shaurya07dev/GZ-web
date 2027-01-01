@@ -95,6 +95,7 @@ class _Auth implements AuthRepository {
 CurrentUser _user(String role) => CurrentUser(
   uid: 'u1',
   roleId: role,
+  roleIds: [role],
   status: 'active',
   name: 'Aarav Shah',
   email: 'a@b.co',

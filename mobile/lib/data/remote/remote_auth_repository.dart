@@ -48,9 +48,24 @@ class RemoteAuthRepository implements AuthRepository {
 
   Future<CurrentUser> _me() async {
     final json = await api.getMap('/v1/auth/me');
+    final primaryRole = json['role'] as String? ?? '';
+    // `roles` was added 31 Dec 2026 — fall back to [role] for older server
+    // builds so a deploy-skew between API and app doesn't empty the array
+    // and accidentally strip portal access.
+    final rawRoles = json['roles'];
+    final roles = <String>[];
+    if (rawRoles is List) {
+      for (final r in rawRoles) {
+        if (r is String) roles.add(r);
+      }
+    }
+    if (roles.isEmpty && primaryRole.isNotEmpty) {
+      roles.add(primaryRole);
+    }
     return CurrentUser(
       uid: json['uid'] as String? ?? '',
-      roleId: json['role'] as String? ?? '',
+      roleId: primaryRole,
+      roleIds: roles,
       status: json['status'] as String? ?? 'active',
       name: json['name'] as String? ?? '',
       email: json['email'] as String? ?? '',
@@ -98,6 +113,7 @@ class RemoteAuthRepository implements AuthRepository {
       email: user.email.isEmpty ? email : user.email,
       role: role,
       name: user.name,
+      availableRoles: user.portalRoles,
     );
   }
 
@@ -168,6 +184,7 @@ class RemoteAuthRepository implements AuthRepository {
       email: user.email.isEmpty ? (account.email) : user.email,
       role: role,
       name: user.name,
+      availableRoles: user.portalRoles,
     );
   }
 

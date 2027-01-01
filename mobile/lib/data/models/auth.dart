@@ -70,10 +70,23 @@ class ResetPasswordInput {
 /// account's own record). The offline mock can't know, so it leaves it null
 /// and the form falls back to the "sign in as" choice.
 class AuthAck {
-  const AuthAck({required this.email, this.role, this.name});
+  const AuthAck({
+    required this.email,
+    this.role,
+    this.name,
+    this.availableRoles = const [],
+  });
   final String email;
+  /// Primary role — the server's preferred default. Null in the offline mock
+  /// or when a client needs to fall back to a picker.
   final Role? role;
   final String? name;
+  /// Every portal role the account carries. When length > 1, the login
+  /// screen shows a chooser — otherwise it routes straight to [role].
+  /// 31 Dec 2026: added so a user who's both an .in artist and an .art
+  /// Oeuvre collector can pick which hat to wear per session, instead of
+  /// being forced into the primary one.
+  final List<Role> availableRoles;
 }
 
 /// `resetPassword`/`verifyEmail` resolve this on success.
