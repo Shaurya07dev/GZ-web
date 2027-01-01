@@ -1368,6 +1368,16 @@ strong.accent {
   font-size: 0.78rem;
   color: var(--muted-foreground);
 }
+.step-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--gold-bright);
+  text-decoration: none;
+}
+.step-link:hover {
+  text-decoration: underline;
+}
 
 /* --- Code chip (tag UID, passport id etc.). --- */
 .code-chip {

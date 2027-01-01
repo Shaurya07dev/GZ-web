@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SiteHeader } from "../../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
 import { useAuthState } from "@/lib/use-auth";
-import { ApiError } from "@/lib/api";
+import { API_URL, ApiError } from "@/lib/api";
 import { openRazorpayCheckout } from "@/lib/razorpay-checkout";
 import {
   oeuvrePhotoUrl,
@@ -285,7 +285,7 @@ function DraftBanner({
       </p>
 
       <div className="steps-strip">
-        <FeeStep paid={feePaid} />
+        <FeeStep paid={feePaid} artworkId={artwork.id} />
         <InfoStep ok={infoComplete} missing={missing} />
       </div>
 
@@ -321,7 +321,8 @@ function DraftBanner({
   );
 }
 
-function FeeStep({ paid }: { paid: boolean }) {
+function FeeStep({ paid, artworkId }: { paid: boolean; artworkId: string }) {
+  const invoiceUrl = `${API_URL}/v2/oeuvre/artworks/${encodeURIComponent(artworkId)}/fee-invoice.pdf`;
   return (
     <div className="step-row">
       <span className={`step-marker ${paid ? "step-marker--done" : ""}`}>
@@ -332,6 +333,16 @@ function FeeStep({ paid }: { paid: boolean }) {
         <p className="step-sub">
           ₹100 + 18% GST in India · $5 for RoW · one-time, per piece
         </p>
+        {paid && (
+          <a
+            href={invoiceUrl}
+            className="step-link"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Download tax invoice →
+          </a>
+        )}
       </div>
     </div>
   );

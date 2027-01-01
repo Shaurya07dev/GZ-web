@@ -21,7 +21,8 @@
 //   POST   /v2/oeuvre/transfers/:id/cancel                 oeuvre (sender) — cancel
 //   GET    /v1/verify/oeuvre/:passportId                   public — the scan-to-view passport
 
-import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, Logger, NotFoundException, Param, Patch, Post, Req } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Header, HttpCode, Inject, Logger, NotFoundException, Param, Patch, Post, Req, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { z } from "zod";
 import { loadActiveRates } from "@galleryzone/config";
 import { IllegalTransitionError } from "@galleryzone/domain";
@@ -43,8 +44,10 @@ import {
   FirestoreRateConfigStore,
   getWalletBalance,
   listWithdrawalRequests,
+  getOrCreateOeuvreRegistrationInvoice,
   markOeuvreFeePaid,
   markOeuvreTransferFeePaid,
+  OeuvreInvoiceError,
   oeuvreArtFormValues,
   readOeuvrePassport,
   recordOeuvreFeeOrder,
@@ -62,7 +65,9 @@ import {
 } from "@galleryzone/db";
 import { Public, Roles } from "./auth/roles.decorator.ts";
 import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
-import { DB } from "./db.module.ts";
+import { DB, ENV } from "./db.module.ts";
+import type { AppEnv } from "@galleryzone/config";
+import { renderOeuvreRegistrationInvoicePdf } from "./oeuvre-registration-invoice-pdf.ts";
 import { Emails } from "./mail/emails.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { Storage } from "./storage.ts";
@@ -207,6 +212,7 @@ export class OeuvreController {
 
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(ENV) private readonly env: AppEnv,
     private readonly storage: Storage,
     private readonly emails: Emails,
     private readonly razorpay: Razorpay,
@@ -463,6 +469,87 @@ export class OeuvreController {
     }
     const fresh = (await this.db.collection(Collections.oeuvreArtworks).doc(id).get()).data() as OeuvreArtworkDoc;
     return { paid: true, feePaidAt: fresh.feePaidAt?.toDate().toISOString() ?? new Date().toISOString() };
+  }
+
+  /** Tax invoice PDF for a paid registration fee. Stamped on first
+   *  download (idempotent — every subsequent download re-renders the
+   *  same snapshot). Only the piece's owner or an admin can download.
+   *  404 if no fee has been paid (avoids confirming the artwork's
+   *  existence to strangers). */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @Get("v2/oeuvre/artworks/:id/fee-invoice.pdf")
+  @Header("Content-Type", "application/pdf")
+  async downloadFeeInvoice(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const snap = await this.db.collection(Collections.oeuvreArtworks).doc(id).get();
+    if (!snap.exists) {
+      throw new NotFoundException({ type: "about:blank", title: "Not found", status: 404, code: "not_found" });
+    }
+    const art = snap.data() as OeuvreArtworkDoc;
+    const isAdmin = req.authUser.grants.includes("platform_admin");
+    if (!isAdmin && art.ownerId !== req.authUser.uid) {
+      // 404, not 403 — same owner-boundary reasoning as the marketplace
+      // invoice endpoint.
+      throw new NotFoundException({ type: "about:blank", title: "Not found", status: 404, code: "not_found" });
+    }
+    if (art.feeStatus !== "paid") {
+      throw new ConflictException({
+        type: "about:blank",
+        title: "Registration fee hasn't been paid yet",
+        status: 409,
+        code: "fee_unpaid",
+      });
+    }
+
+    try {
+      const invoice = await getOrCreateOeuvreRegistrationInvoice(this.db, {
+        artworkId: id,
+        seller: {
+          ...this.env.invoiceSeller,
+          cin: this.env.invoiceSeller.cin ?? null,
+        },
+      });
+      // Same overlay pattern as the marketplace invoice download: the
+      // seller identity is re-read from env at render time so a corrected
+      // GSTIN / address propagates to already-stamped invoices on next
+      // download. Everything else about the snapshot stays frozen.
+      const forRender = {
+        ...invoice,
+        seller: {
+          ...invoice.seller,
+          legalName: this.env.invoiceSeller.legalName,
+          addressLine1: this.env.invoiceSeller.addressLine1,
+          addressLine2: this.env.invoiceSeller.addressLine2,
+          city: this.env.invoiceSeller.city,
+          state: this.env.invoiceSeller.state,
+          pincode: this.env.invoiceSeller.pincode,
+          gstin: this.env.invoiceSeller.gstin,
+          stateCode: this.env.invoiceSeller.stateCode,
+          cin: this.env.invoiceSeller.cin ?? invoice.seller.cin,
+        },
+      };
+
+      const pdf = await renderOeuvreRegistrationInvoicePdf(forRender);
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="oeuvre-registration-${invoice.number}.pdf"`,
+      );
+      res.setHeader("Content-Length", String(pdf.byteLength));
+      res.end(pdf);
+    } catch (error) {
+      if (error instanceof OeuvreInvoiceError) {
+        throw new ConflictException({
+          type: "about:blank",
+          title: error.message,
+          status: 409,
+          code: "invoice_unavailable",
+        });
+      }
+      throw error;
+    }
   }
 
   /** Owner submits a draft (or rejected) piece for admin review.

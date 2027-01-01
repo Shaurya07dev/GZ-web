@@ -129,6 +129,14 @@ export const Collections = {
   reservationIntents: "reservationIntents",
   /** Monotonic invoice-number counters, one doc per fiscal year (`FY2026-27`). */
   invoiceCounters: "invoiceCounters",
+  /** Monotonic counter for Oeuvre registration-fee invoice numbers
+   *  (`GZO-R-26-27-000001`). One doc per fiscal year. Separate from
+   *  invoiceCounters because Oeuvre registration fees are a distinct
+   *  service invoice series from the marketplace product invoices —
+   *  keeping them in their own counter means the sequence stays clean
+   *  per product and a marketplace-volume surge can't skip numbers
+   *  in the Oeuvre series or vice versa. Added 1 Jan 2027. */
+  oeuvreRegistrationInvoiceCounters: "oeuvreRegistrationInvoiceCounters",
   /** Monotonic delivery-challan counter, one doc per fiscal year.
    *  Separate from invoiceCounters because Rule 55 challans have their
    *  own numbering series ("GZ/DC/26-27/000001") distinct from the GST
@@ -2337,8 +2345,97 @@ export interface OeuvreArtworkDoc {
   feeAmountPaise: number | null;
   feeCurrency: "INR" | "USD" | null;
   feePaidAt: FirebaseFirestore.Timestamp | null;
+  /** Tax invoice stamped the first time the owner downloads the fee
+   *  invoice. Immutable once written — the number, seller + buyer
+   *  snapshot, and tax split are frozen at stamp time so a later
+   *  profile edit (e.g. owner updates their GSTIN) doesn't change an
+   *  already-issued invoice. Added 1 Jan 2027 with registration-fee
+   *  enforcement. */
+  registrationInvoice?: OeuvreRegistrationInvoiceSnapshot;
   createdAt: FirebaseFirestore.Timestamp;
   updatedAt: FirebaseFirestore.Timestamp;
+}
+
+/**
+ * Tax invoice stamped against an Oeuvre artwork registration fee.
+ * Self-contained snapshot — every field we need to render the PDF.
+ * Intentionally narrower than the marketplace InvoiceSnapshot (orders
+ * have shipping, multiple lines, courier pass-through; a service
+ * invoice is just one line). Series is separate from the marketplace
+ * counter so fiscal-year numbering isn't muddled between products.
+ */
+export interface OeuvreRegistrationInvoiceSnapshot {
+  /** e.g. "GZO-R-26-27-000001" — see formatOeuvreRegistrationInvoiceNumber. */
+  number: string;
+  /** "FY2026-27" — matches the marketplace invoice's fiscalYear format. */
+  fiscalYear: string;
+  /** Snapshot of INVOICE_SELLER_* env at stamp time. */
+  seller: {
+    legalName: string;
+    addressLine1: string;
+    addressLine2: string | null;
+    city: string;
+    state: string;
+    pincode: string;
+    gstin: string | null;
+    stateCode: string;
+    cin: string | null;
+  };
+  /** Snapshot of the owner at stamp time. Address may be partial — an
+   *  Oeuvre collector isn't required to have a pickup address like a
+   *  marketplace artist. Best-effort: print what we have. */
+  buyer: {
+    name: string;
+    email: string;
+    addressLine1: string | null;
+    addressLine2: string | null;
+    city: string | null;
+    state: string | null;
+    pincode: string | null;
+    country: string;
+    gstin: string | null;
+  };
+  /** Foreign key back to the artwork so the PDF can show a "Registered:
+   *  <title>" line. Also used as the idempotency token. */
+  artworkId: string;
+  artworkTitle: string;
+  /** "999799" (Other miscellaneous services) placeholder — owner may
+   *  want this swapped to something more specific in a later decision.
+   *  Stored on the snapshot so a later code change doesn't retroactively
+   *  alter printed invoices. */
+  sac: string;
+  /** Tax breakdown. Pre-GST amount + cgst/sgst OR igst depending on
+   *  intra-state test (buyer state vs seller state). UTGST rendering is
+   *  a display-time decision from the buyer's state, same convention as
+   *  the marketplace invoice. */
+  preTaxPaise: number;
+  /** 18% of preTaxPaise. */
+  gstPaise: number;
+  /** Intra-state split. */
+  cgstPaise: number;
+  sgstPaise: number;
+  /** Inter-state. One of (cgst+sgst) or igst is zero. */
+  igstPaise: number;
+  /** cgst+sgst+igst = gstPaise. preTax + gst = grand total the owner paid. */
+  totalPaise: number;
+  /** INR or USD; USD is billed in INR at stamp time, but we keep both
+   *  for non-India owners' reference. */
+  currency: "INR" | "USD";
+  /** Razorpay payment id (from art.feeRazorpayPaymentId). Printed in
+   *  the footer so the owner can match it on their bank statement. */
+  paymentRef: string | null;
+  issuedAt: FirebaseFirestore.Timestamp;
+}
+
+/**
+ * Per-fiscal-year counter for Oeuvre registration invoice numbers.
+ * Separate document per fiscal year keeps the nextSeq growth linear +
+ * the collection small + resets cleanly on 1 Apr each year. Separate
+ * from invoiceCounters so marketplace sequence stays untouched.
+ */
+export interface OeuvreRegistrationInvoiceCounterDoc {
+  fiscalYear: string;
+  nextSeq: number;
 }
 
 /**

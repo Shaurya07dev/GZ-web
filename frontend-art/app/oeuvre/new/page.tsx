@@ -107,7 +107,13 @@ export default function NewArtworkPage() {
     mutationFn: (input: CreateOeuvreArtworkInput) => oeuvreService.createArtwork(input),
     onSuccess: ({ artworkId }) => {
       qc.invalidateQueries({ queryKey: ["oeuvre-artworks"] });
-      router.push(`/oeuvre/${encodeURIComponent(artworkId)}`);
+      // 1 Jan 2027: every new piece now carries a registration fee
+      // (owner decision went live). Route to the pay-fee screen
+      // first — the piece can't be submitted for review until the
+      // fee clears (server gate at submitOeuvreArtworkForReview).
+      // After payment, that screen offers "View piece" + invoice
+      // download.
+      router.push(`/oeuvre/${encodeURIComponent(artworkId)}/pay-fee`);
     },
     onError: async (err: Error) => {
       if (err.message.toLowerCase().includes("enable oeuvre")) {
