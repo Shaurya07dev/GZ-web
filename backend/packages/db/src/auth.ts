@@ -104,6 +104,12 @@ export async function createUserProfile(
   const userDoc: UserDoc = {
     firebaseUid: uid,
     role,
+    // Always stamp roles[] too. Historically created blank and populated
+    // only when oeuvre.enable() appended to it; result was that
+    // .art-first signups (role="oeuvre") had no roles[] field, so the
+    // admin's "Oeuvre users" page (which queries roles array-contains
+    // "oeuvre") missed all of them. Client flag 1 Jan 2027.
+    roles: [role],
     status: "pending",
     name,
     email,

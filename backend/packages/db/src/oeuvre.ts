@@ -1316,17 +1316,29 @@ export interface AdminOeuvreUserView {
 }
 
 /** Everyone who's opted into Oeuvre, newest first.
- *  Admin surface — not exposed to users. */
+ *  Admin surface — not exposed to users.
+ *
+ *  Why two queries + dedupe: ".art-first" signups (my 933b284 bootstrap
+ *  sets role="oeuvre") end up with role="oeuvre" and NO roles[] array,
+ *  because createUserProfile writes only the singular role field and
+ *  enable() short-circuits when the role is already oeuvre. The
+ *  array-contains query alone missed all of them, so the admin's
+ *  "Oeuvre users" page showed empty despite the same users being
+ *  visible on the Artist-balances page (client flag 1 Jan 2027).
+ *  Firestore can't OR across two fields natively, so we run both
+ *  queries and union by doc id. User population is tiny for a soft
+ *  launch — the double-query cost is negligible. */
 export async function listOeuvreUsersForAdmin(db: Firestore): Promise<AdminOeuvreUserView[]> {
-  // Firestore doesn't support array-contains on `roles` AND an orderBy
-  // without a composite index; the user population is tiny for a soft
-  // launch so filtering in memory is fine.
-  const userSnap = await db
-    .collection(Collections.users)
-    .where("roles", "array-contains", "oeuvre")
-    .get();
+  const usersCol = db.collection(Collections.users);
+  const [arraySnap, primarySnap] = await Promise.all([
+    usersCol.where("roles", "array-contains", "oeuvre").get(),
+    usersCol.where("role", "==", "oeuvre").get(),
+  ]);
+  const byId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  for (const d of arraySnap.docs) byId.set(d.id, d);
+  for (const d of primarySnap.docs) byId.set(d.id, d);
   const rows = await Promise.all(
-    userSnap.docs.map(async (d) => {
+    Array.from(byId.values()).map(async (d) => {
       const u = d.data() as UserDoc;
       const [artSnap, pendingSnap] = await Promise.all([
         db.collection(Collections.oeuvreArtworks).where("ownerId", "==", d.id).get(),

@@ -236,6 +236,13 @@ export class OeuvreController {
 
   // --- Opt-in ----------------------------------------------------------
 
+  // Owner directive 1 Jan 2027: "Oeuvre is only for artists". Collectors
+  // and aggregators may still RECEIVE pieces via ownership transfer
+  // (that's how a buyer's portfolio gets populated), but they can't
+  // register their own pieces / tag NFC / initiate from the Oeuvre
+  // portal. The gate lives here on enable() — a non-artist call to
+  // opt-in is refused with a 403, and downstream create/tag/transfer
+  // endpoints continue to gate on "oeuvre" being present in roles[].
   @Roles("customer", "artist", "aggregator", "admin")
   @HttpCode(200)
   @Post("v2/oeuvre/enable")
@@ -245,6 +252,14 @@ export class OeuvreController {
       const snap = await tx.get(ref);
       const user = snap.data() as UserDoc | undefined;
       if (!user) throw new Error(`enable: user ${req.authUser.uid} has no Firestore profile`);
+      // Admin can enable on their own account for testing; everyone
+      // else must be an artist. Aggregators and customers are
+      // explicitly refused (client 1 Jan 2027).
+      if (user.role !== "artist" && user.role !== "admin" && user.role !== "oeuvre") {
+        throw new OeuvreError(
+          "Oeuvre is for artists only. Ask your artist account to register pieces — transfers will land in your portfolio automatically.",
+        );
+      }
       const existing = user.roles ?? [user.role];
       if (existing.includes("oeuvre")) {
         return { roles: existing, alreadyEnabled: true };

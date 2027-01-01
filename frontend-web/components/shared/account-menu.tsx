@@ -66,7 +66,13 @@ export function AccountMenu({
             )}
           </div>
         )}
-        {me?.roles?.includes("oeuvre") && <OeuvreJumpLink onClick={() => setOpen(false)} />}
+        {/* Oeuvre is artist-only per owner directive 1 Jan 2027 —
+            collectors and aggregators no longer see this entry even
+            if they happen to have the oeuvre role in roles[]. Show
+            only for users whose primary role is "artist". */}
+        {me?.role === "artist" && me?.roles?.includes("oeuvre") && (
+          <OeuvreJumpLink onClick={() => setOpen(false)} />
+        )}
         <div className="mt-1 border-t border-border pt-1">
           <button
             type="button"

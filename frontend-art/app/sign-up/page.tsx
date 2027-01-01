@@ -59,10 +59,13 @@ export default function SignUpPage() {
       <SiteHeader />
       <main className="container-narrow">
         <div className="page-intro">
-          <p className="eyebrow">Start your archive</p>
+          <p className="eyebrow">For artists</p>
           <h1 className="wordmark">Create an account</h1>
           <p className="page-intro-sub">
-            Free. One account works on both galleryzone.in and here.
+            Oeuvre is where artists register their own pieces, link NFC tags,
+            and track provenance. Buyers don&rsquo;t need an account here —
+            pieces transferred to them land in their collector portfolio
+            automatically.
           </p>
         </div>
 

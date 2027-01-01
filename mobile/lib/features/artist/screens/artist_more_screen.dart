@@ -6,7 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/adaptive.dart';
 import '../../../data/models/auth.dart';
 import '../../auth/providers/auth_providers.dart';
+import '../../auth/role_options.dart';
 import '../../auth/screens/login_screen.dart';
+import '../../oeuvre/providers/oeuvre_providers.dart';
 import '../../shell/portal_menu.dart';
 import '../providers/artist_providers.dart';
 
@@ -95,6 +97,13 @@ class ArtistMoreScreen extends ConsumerWidget {
             ),
             for (final item in section.items) _MoreRow(item: item),
           ],
+          // Cross-portal jump to Oeuvre — artist-only per owner
+          // directive 1 Jan 2027 ("Oeuvre is only for artists").
+          // Collectors/aggregators don't see this entry; they get
+          // owned pieces through transfers, not through their own
+          // Oeuvre portal.
+          const Divider(height: 25),
+          _OpenOeuvreRow(),
           const Divider(height: 25),
           ListTile(
             leading: Icon(
@@ -135,5 +144,75 @@ class _MoreRow extends StatelessWidget {
       trailing: const Icon(Icons.chevron_right, size: 18),
       onTap: () => item.open(context),
     );
+  }
+}
+
+/// "Open Oeuvre" entry — only shown on the artist portal (per owner
+/// directive 1 Jan 2027, Oeuvre is artist-only). Tapping enables the
+/// oeuvre role if the artist hasn't opted in yet (idempotent on the
+/// server) and jumps the session over to the Oeuvre portal.
+class _OpenOeuvreRow extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_OpenOeuvreRow> createState() => _OpenOeuvreRowState();
+}
+
+class _OpenOeuvreRowState extends ConsumerState<_OpenOeuvreRow> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      leading: Icon(
+        LucideIcons.scanLine,
+        size: 20,
+        color: theme.colorScheme.tertiary,
+      ),
+      title: Text(
+        'Open Oeuvre',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.tertiary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: Text(
+        'Register pieces, link NFC tags, transfer ownership',
+        style: theme.textTheme.labelSmall,
+      ),
+      trailing: _busy
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.chevron_right, size: 18),
+      onTap: _busy ? null : _openOeuvre,
+    );
+  }
+
+  Future<void> _openOeuvre() async {
+    setState(() => _busy = true);
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(oeuvreRepositoryProvider).enable();
+      await ref
+          .read(sessionProvider.notifier)
+          .signIn(Role.oeuvre, rememberMe: true);
+      ref.invalidate(accountProvider);
+      if (!mounted) return;
+      router.go(Role.oeuvre.home);
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Could not open Oeuvre: ${error is Exception ? error.toString().replaceAll("Exception: ", "") : error}',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 }

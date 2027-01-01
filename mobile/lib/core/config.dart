@@ -47,7 +47,7 @@ class AppConfig {
   static const authEmulatorHost = String.fromEnvironment('GZ_AUTH_EMULATOR');
 
   /// Sent with bug reports. A test keeps it equal to `version:` in pubspec.yaml.
-  static const appVersion = '1.0.0+5';
+  static const appVersion = '1.0.0+6';
 
   /// Where the force-update screen sends people. The App Store page needs the
   /// numeric id App Store Connect assigns, so until a build passes
