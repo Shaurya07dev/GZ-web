@@ -4,7 +4,16 @@
 // intentionally has no other dependency on withdrawals.ts).
 
 import type { Firestore, Query, Transaction } from "firebase-admin/firestore";
-import { Collections, type LedgerEntryDoc } from "./collections.ts";
+import {
+  Collections,
+  userProfileCol,
+  type LedgerAccountDoc,
+  type LedgerEntryDoc,
+  type ProfileDoc,
+  type UserDoc,
+  type UserRole,
+  type WithdrawalRequestDoc,
+} from "./collections.ts";
 
 export type WalletAccountType =
   | "artist_payable"
@@ -37,6 +46,104 @@ export interface WalletTransaction {
   /** The reservation this entry belongs to, when it does. */
   relatedHoldingId: string | null;
   createdAt: Date;
+}
+
+/**
+ * Every user with a positive balance on the given payable account type —
+ * the list the admin "Push payout" page reads.
+ *
+ * Why this exists: the 18 Oct 2026 owner decision said artists don't
+ * request payouts (`wallet-overview.tsx:27-31`), admin pushes them. But
+ * `listWithdrawalsForAdmin` only returns docs from `withdrawalRequests`,
+ * and nothing creates those for marketplace artists (the UI deliberately
+ * hides the request button). So admin's withdrawals queue was always
+ * empty and money sat in escrow forever. Client flagged this 31 Dec 2026
+ * ("artist has ₹100 payout not shown to admin"). This helper scans the
+ * ledger directly so admin can see what's owed without needing the
+ * artist to file a request.
+ *
+ * `pendingRequestedPaise` is subtracted from the displayed balance's
+ * "available" number so admin doesn't try to push money the artist has
+ * already filed a request for (would fail at the approve check anyway).
+ *
+ * N+1 reads per account are acceptable at this dashboard's scale (admin
+ * tool, expected dozens–hundreds of artists). If that ever changes, the
+ * per-account reads parallelise cleanly via Promise.all.
+ */
+export interface PositivePayableBalance {
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  balancePaise: number;
+  pendingRequestedPaise: number;
+  availablePaise: number;
+  hasBankOnFile: boolean;
+  bankAccountMasked: string | null;
+}
+
+export async function listPositivePayableBalances(
+  db: Firestore,
+  accountType: WalletAccountType,
+): Promise<PositivePayableBalance[]> {
+  const accountSnap = await db
+    .collection(Collections.ledgerAccounts)
+    .where("type", "==", accountType)
+    .get();
+
+  const rows = await Promise.all(
+    accountSnap.docs.map(async (accountDoc) => {
+      const account = accountDoc.data() as LedgerAccountDoc;
+      const ownerId = account.ownerId;
+      if (!ownerId) return null;
+
+      const [entriesSnap, pendingSnap, userSnap, profileSnap] =
+        await Promise.all([
+          db.collection(Collections.ledgerEntries).where("accountId", "==", accountDoc.id).get(),
+          db
+            .collection(Collections.withdrawalRequests)
+            .where("userId", "==", ownerId)
+            .where("status", "==", "pending")
+            .get(),
+          db.collection(Collections.users).doc(ownerId).get(),
+          db.collection(userProfileCol(ownerId)).doc("data").get(),
+        ]);
+
+      const balancePaise = -entriesSnap.docs.reduce(
+        (total, doc) => total + (doc.data() as LedgerEntryDoc).amountPaise,
+        0,
+      );
+      if (balancePaise <= 0) return null;
+
+      // Scope pending by accountType the same way pendingRequested in
+      // withdrawals.ts does — an Oeuvre pending request doesn't eat
+      // into a marketplace artist_payable balance.
+      const pendingRequestedPaise = pendingSnap.docs
+        .map((d) => d.data() as WithdrawalRequestDoc)
+        .filter((w) => (w.accountType ?? "artist_payable") === accountType)
+        .reduce((total, w) => total + w.amountPaise, 0);
+
+      const user = userSnap.data() as UserDoc | undefined;
+      const profile = profileSnap.data() as Partial<ProfileDoc> | undefined;
+
+      return {
+        userId: ownerId,
+        userName: user?.name ?? ownerId,
+        userRole: user?.role ?? "artist",
+        balancePaise,
+        pendingRequestedPaise,
+        availablePaise: balancePaise - pendingRequestedPaise,
+        hasBankOnFile: !!profile?.bankAccountMasked && !!profile?.ifsc,
+        bankAccountMasked: profile?.bankAccountMasked ?? null,
+      };
+    }),
+  );
+
+  const positive: PositivePayableBalance[] = [];
+  for (const row of rows) {
+    if (row !== null) positive.push(row);
+  }
+  positive.sort((a, b) => b.balancePaise - a.balancePaise);
+  return positive;
 }
 
 export async function listWalletTransactions(db: Firestore, accountType: WalletAccountType, ownerId: string): Promise<WalletTransaction[]> {

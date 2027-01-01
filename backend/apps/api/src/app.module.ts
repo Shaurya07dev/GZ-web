@@ -20,7 +20,7 @@ import { ModerationController } from "./moderation.controller.ts";
 import { ArtistArtworksController } from "./artist-artworks.controller.ts";
 import { ArtistFulfilmentController } from "./artist-fulfilment.controller.ts";
 import { CouponsController } from "./coupons.controller.ts";
-import { WithdrawalsController, AdminWithdrawalsController } from "./withdrawals.controller.ts";
+import { WithdrawalsController, AdminWithdrawalsController, AdminPayableBalancesController, AdminPushPayoutController } from "./withdrawals.controller.ts";
 import { ArtistWalletController, AggregatorWalletController } from "./wallets.controller.ts";
 import { AdminController } from "./admin.controller.ts";
 import { OeuvreController } from "./oeuvre.controller.ts";
@@ -126,6 +126,8 @@ import { DbModule } from "./db.module.ts";
     CouponsController,
     WithdrawalsController,
     AdminWithdrawalsController,
+    AdminPayableBalancesController,
+    AdminPushPayoutController,
     ArtistWalletController,
     AggregatorWalletController,
     AdminController,

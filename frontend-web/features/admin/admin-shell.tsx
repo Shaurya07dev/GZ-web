@@ -142,6 +142,18 @@ const NAV_GROUPS: AdminNavGroup[] = [
         badge: "withdrawals",
       },
       {
+        // Positive balances in the escrow ledger — lets admin push
+        // payouts directly without waiting for a user to file a
+        // request. Fills the gap the 18 Oct 2026 "admin pushes
+        // payouts" decision left open (client flag 31 Dec 2026:
+        // artists had money owed but nothing in the Withdrawals
+        // queue). No badge — list is driven by ledger state, not a
+        // queue count.
+        label: "Artist balances",
+        href: "/admin/moderation/artist-balances",
+        icon: Wallet,
+      },
+      {
         // No badge yet — kpis don't carry pending blog count. Admin notices
         // via a quick glance at this tab.
         label: "Blog review",

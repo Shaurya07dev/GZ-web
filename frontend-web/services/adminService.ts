@@ -26,7 +26,7 @@ import type {
 } from "@/types/admin";
 import type { Address } from "@/types/customer";
 import type { AggregatorHolding, HoldingExtensionRequest } from "@/types/aggregator";
-import { adminApi } from "@/services/adminApi";
+import { adminApi, type PayableAccountType, type PayableBalance } from "@/services/adminApi";
 import { artistService } from "@/services/artworkService";
 import { http, isApiError } from "@/lib/api";
 import { paiseToRupees, toArtworkSummary, type ArtworkDto } from "@/lib/api-mappers";
@@ -264,6 +264,16 @@ export const adminService = {
 
   retryWithdrawal: (id: string): Promise<{ id: string; status: "pending" }> =>
     adminApi.retryWithdrawal(id),
+
+  listPayableBalances: (accountType?: PayableAccountType): Promise<PayableBalance[]> =>
+    adminApi.listPayableBalances(accountType),
+
+  pushPayout: (input: {
+    userId: string;
+    accountType: PayableAccountType;
+    amountRupees: number;
+    reference?: string;
+  }): Promise<{ withdrawalId: string }> => adminApi.pushPayout(input),
 
   listExternalSaleFees: async (): Promise<ExternalSalePenalty[]> => {
     const rows = await http.get<PenaltyDto[] | { fees: PenaltyDto[] }>("/v1/admin/external-fees");

@@ -3,7 +3,7 @@
 // payout postings) — verified directly in withdrawals.check.ts against
 // real Postgres.
 
-import { Body, ConflictException, Controller, Inject, Logger, NotFoundException, Param, Post, Req } from "@nestjs/common";
+import { Body, ConflictException, Controller, Get, Inject, Logger, NotFoundException, Param, Post, Query, Req } from "@nestjs/common";
 import { z } from "zod";
 import {
   Collections,
@@ -12,14 +12,17 @@ import {
   attachPayoutId,
   cacheRazorpayxIds,
   getBankDetailsForPayout,
+  listPositivePayableBalances,
   markWithdrawalFailed,
   markWithdrawalProcessing,
+  pushWithdrawalAsAdmin,
   rejectWithdrawal,
   retryFailedWithdrawal,
   withdrawalAccountType,
   FirestoreRateConfigStore,
   WithdrawalError,
   type Db,
+  type PositivePayableBalance,
   type WithdrawalRequestDoc,
 } from "@galleryzone/db";
 import { IllegalTransitionError } from "@galleryzone/domain";
@@ -303,5 +306,117 @@ export class AdminWithdrawalsController {
   private async withdrawalOf(id: string): Promise<WithdrawalRequestDoc | null> {
     const snap = await this.db.collection(Collections.withdrawalRequests).doc(id).get();
     return (snap.data() as WithdrawalRequestDoc | undefined) ?? null;
+  }
+}
+
+// Admin "Push payout" flow — lists every user with a positive payable
+// balance and lets admin push a payout without waiting for the user to
+// file a request. Fills the gap between the 18 Oct 2026 owner decision
+// ("admin pushes payouts") and the UI actually letting them do that
+// (client flag 31 Dec 2026: marketplace artists had ₹100 invisible to
+// admin because nobody created a withdrawalRequest doc).
+@Controller("v1/admin/payable-balances")
+export class AdminPayableBalancesController {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly emails: Emails,
+  ) {}
+
+  @Roles("admin")
+  @Get()
+  async list(@Query("accountType") accountTypeRaw?: string): Promise<{ balances: PositivePayableBalance[] }> {
+    const accountType = parseBalanceAccountType(accountTypeRaw);
+    const balances = await listPositivePayableBalances(this.db, accountType);
+    return { balances };
+  }
+}
+
+const balanceAccountTypes = ["artist_payable", "aggregator_payable", "oeuvre_artist_payable"] as const;
+type BalanceAccountType = (typeof balanceAccountTypes)[number];
+
+function parseBalanceAccountType(raw: string | undefined): BalanceAccountType {
+  const value = raw ?? "artist_payable";
+  if (!balanceAccountTypes.includes(value as BalanceAccountType)) {
+    throw new ConflictException({
+      type: "about:blank",
+      title: `accountType must be one of ${balanceAccountTypes.join(", ")}`,
+      status: 400,
+      code: "invalid_account_type",
+    });
+  }
+  return value as BalanceAccountType;
+}
+
+const pushPayoutSchema = z
+  .object({
+    userId: z.string().min(1),
+    accountType: z.enum(balanceAccountTypes),
+    amountPaise: z.number().int().positive(),
+    reference: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+type PushPayoutBody = z.infer<typeof pushPayoutSchema>;
+
+@Controller("v1/admin/payouts")
+export class AdminPushPayoutController {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly emails: Emails,
+  ) {}
+
+  /**
+   * Admin pushes a payout for the named user + account. One atomic
+   * step — the ledger discharges and the withdrawal row lands in
+   * `completed` in the same transaction, no separate request/approve
+   * dance. The NEFT/IMPS reference the admin typed (after doing the
+   * bank transfer manually) is recorded in providerUtr so the
+   * completion email includes it.
+   *
+   * Min-withdrawal rate does NOT apply here — admin is exercising
+   * discretion (year-end cleanup, small-balance sweep). KYC and
+   * balance checks still run.
+   */
+  @Roles("admin")
+  @Post("push")
+  async push(
+    @Req() req: AuthenticatedRequest,
+    @Body(new ZodValidationPipe(pushPayoutSchema)) body: PushPayoutBody,
+  ): Promise<{ withdrawalId: string; transactionId: string }> {
+    let result: { withdrawalId: string; transactionId: string };
+    try {
+      result = await pushWithdrawalAsAdmin(this.db, {
+        userId: body.userId,
+        accountType: body.accountType,
+        amountPaise: body.amountPaise,
+        adminId: req.authUser.uid,
+        reference: body.reference ?? null,
+      });
+    } catch (error) {
+      rethrow(error);
+    }
+    // Completion email — same template as the approve path, best-effort,
+    // never blocks the response. NEFT reference is stored on the doc
+    // (providerUtr) but not yet rendered in the mail template; that's a
+    // follow-up once the "push" volume justifies it.
+    if (body.accountType === "oeuvre_artist_payable") {
+      void this.emails
+        .oeuvreWithdrawalDecided({
+          withdrawalId: result.withdrawalId,
+          userId: body.userId,
+          amountPaise: body.amountPaise,
+          approved: true,
+        })
+        .catch(this.emails.swallow("oeuvre withdrawal mail"));
+    } else {
+      void this.emails
+        .withdrawalDecided({
+          withdrawalId: result.withdrawalId,
+          userId: body.userId,
+          amountPaise: body.amountPaise,
+          approved: true,
+        })
+        .catch(this.emails.swallow("withdrawal mail"));
+    }
+    return result;
   }
 }

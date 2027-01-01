@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminService } from "@/services/adminService";
+import type { PayableAccountType } from "@/services/adminApi";
 import type { QueueView } from "@/types/admin";
 import type { ArtworkRarity } from "@/types/artwork";
 
@@ -189,6 +190,33 @@ export function useAdminWithdrawals() {
   return useQuery({
     queryKey: ["admin-withdrawals"],
     queryFn: () => adminService.listWithdrawals(),
+  });
+}
+
+// Positive balances that admin can push without waiting for the user to
+// file a request. Separate cache key from admin-withdrawals so a push
+// invalidates both and the lists stay consistent.
+export function useAdminPayableBalances(accountType: PayableAccountType = "artist_payable") {
+  return useQuery({
+    queryKey: ["admin-payable-balances", accountType],
+    queryFn: () => adminService.listPayableBalances(accountType),
+  });
+}
+
+export function usePushPayoutMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      userId: string;
+      accountType: PayableAccountType;
+      amountRupees: number;
+      reference?: string;
+    }) => adminService.pushPayout(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-payable-balances"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-withdrawals"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-kpis"] });
+    },
   });
 }
 

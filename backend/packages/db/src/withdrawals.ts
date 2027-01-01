@@ -157,6 +157,97 @@ export async function listWithdrawalRequests(
     .sort((a, b) => b.requestedAt.getTime() - a.requestedAt.getTime());
 }
 
+/**
+ * Admin-pushed payout: skips the "pending request from the user" step
+ * and does request + approve atomically. Used by the admin "Push payout"
+ * button (client flag 31 Dec 2026: marketplace artists had no UI to
+ * request and the withdrawals queue was always empty).
+ *
+ * Differences vs the normal request→approve flow:
+ *   - No `meetsMinWithdrawal` gate. The ₹1,000 minimum exists to keep
+ *     self-serve payouts operationally sane; an admin pushing by hand
+ *     can exercise discretion (e.g. ₹100 year-end cleanup, paying a
+ *     tiny creator). Matches the 18 Oct 2026 owner decision
+ *     ("admin pushes payouts").
+ *   - KYC check still runs — tax compliance isn't discretionary.
+ *   - Balance check still runs inside the same lock as a normal approval.
+ *   - The row lands in `completed` immediately. `processedBy` is the
+ *     admin; `providerUtr` carries the NEFT/IMPS reference they typed.
+ *     `providerPayoutId` stays null — that's what distinguishes a
+ *     manually-pushed payout from a RazorpayX automated one.
+ *
+ * Idempotency: `idempotencyPrefix: withdrawal:<newId>` means a retry
+ * with a fresh doc ref writes a fresh payout — callers responsible for
+ * not clicking the button twice on the same balance. (The PENDING check
+ * inside the tx would catch a simultaneous second push, but back-to-back
+ * pushes on the same account need UI-side debouncing.)
+ */
+export async function pushWithdrawalAsAdmin(
+  db: Firestore,
+  {
+    userId,
+    accountType,
+    amountPaise,
+    adminId,
+    reference,
+  }: {
+    userId: string;
+    accountType: WithdrawableAccountType;
+    amountPaise: number;
+    adminId: string;
+    /** NEFT / IMPS / RTGS / UTR number from the manual bank transfer the
+     *  admin just completed. Stored in providerUtr so the completion
+     *  email can surface it and the row matches the shape of
+     *  RazorpayX-processed rows. Optional — admin may push then fill
+     *  the reference later via a separate edit. */
+    reference?: string | null;
+  },
+): Promise<{ withdrawalId: string; transactionId: string }> {
+  if (amountPaise <= 0) {
+    throw new WithdrawalError("Amount must be positive.");
+  }
+  await assertKycForPayout(db, accountType, userId);
+
+  const ref = db.collection(Collections.withdrawalRequests).doc();
+  const { transactionId } = await withPayoutLock(db, accountType, userId, async (tx) => {
+    const [{ balancePaise }, pending] = await Promise.all([
+      getWalletBalance(db, accountType, userId, tx),
+      pendingRequested(db, userId, accountType, tx),
+    ]);
+    const available = balancePaise - pending;
+    if (amountPaise > available) {
+      throw new WithdrawalError(
+        `Amount (₹${amountPaise / 100}) exceeds available balance (₹${available / 100}).`,
+      );
+    }
+
+    const doc: WithdrawalRequestDoc = {
+      userId,
+      amountPaise,
+      status: "pending",
+      requestedAt: FieldValue.serverTimestamp() as unknown as FirebaseFirestore.Timestamp,
+      processedAt: null,
+      accountType,
+    };
+    tx.create(ref, doc);
+
+    const postings = withdrawalPayoutPostings({ accountType, ownerId: userId, amountPaise });
+    return postLedgerEntriesInTx(db, tx, {
+      postings,
+      idempotencyPrefix: `withdrawal:${ref.id}`,
+      alsoInTransaction: () =>
+        tx.update(ref, {
+          status: "completed",
+          processedAt: FieldValue.serverTimestamp(),
+          processedBy: adminId,
+          providerUtr: reference ?? null,
+        }),
+    });
+  });
+
+  return { withdrawalId: ref.id, transactionId };
+}
+
 export async function approveWithdrawal(
   db: Firestore,
   withdrawalId: string,

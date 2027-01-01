@@ -106,6 +106,38 @@ interface AdminWithdrawalDto {
   providerStatusUpdatedAt?: string | null;
 }
 
+// --- Push-payout flow (new 31 Dec 2026) ----------------------------------
+
+export type PayableAccountType =
+  | "artist_payable"
+  | "aggregator_payable"
+  | "oeuvre_artist_payable";
+
+interface PayableBalanceDto {
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  balancePaise: number;
+  pendingRequestedPaise: number;
+  availablePaise: number;
+  hasBankOnFile: boolean;
+  bankAccountMasked: string | null;
+}
+
+export interface PayableBalance {
+  userId: string;
+  userName: string;
+  userRole: UserRole;
+  /** Total owed, in rupees (not paise — every other admin UI value is rupees). */
+  balanceRupees: number;
+  /** Already requested by the user but not yet paid out. Subtract from balance
+   *  to get the amount admin can actually push without overdrawing. */
+  pendingRequestedRupees: number;
+  availableRupees: number;
+  hasBankOnFile: boolean;
+  bankAccountMasked: string | null;
+}
+
 interface AdminKpiDto {
   totalUsers: number;
   totalArtworks: number;
@@ -407,6 +439,44 @@ export const adminApi = {
   async retryWithdrawal(id: string): Promise<{ id: string; status: "pending" }> {
     await http.post(`/v1/admin/withdrawals/${encodeURIComponent(id)}/retry`);
     return { id, status: "pending" };
+  },
+
+  // Admin "Push payout" flow — see backend/apps/api/src/withdrawals.controller.ts
+  // (AdminPayableBalancesController + AdminPushPayoutController). What the
+  // existing listWithdrawals() CAN'T show — users with money owed who
+  // never filed a request.
+  async listPayableBalances(accountType: PayableAccountType = "artist_payable"): Promise<PayableBalance[]> {
+    const { balances } = await http.get<{ balances: PayableBalanceDto[] }>(
+      `/v1/admin/payable-balances?accountType=${encodeURIComponent(accountType)}`,
+    );
+    return balances.map((b) => ({
+      userId: b.userId,
+      userName: b.userName,
+      userRole: b.userRole as UserRole,
+      balanceRupees: paiseToRupees(b.balancePaise),
+      pendingRequestedRupees: paiseToRupees(b.pendingRequestedPaise),
+      availableRupees: paiseToRupees(b.availablePaise),
+      hasBankOnFile: b.hasBankOnFile,
+      bankAccountMasked: b.bankAccountMasked,
+    }));
+  },
+
+  async pushPayout(input: {
+    userId: string;
+    accountType: PayableAccountType;
+    amountRupees: number;
+    reference?: string;
+  }): Promise<{ withdrawalId: string }> {
+    const { withdrawalId } = await http.post<{ withdrawalId: string; transactionId: string }>(
+      "/v1/admin/payouts/push",
+      {
+        userId: input.userId,
+        accountType: input.accountType,
+        amountPaise: Math.round(input.amountRupees * 100),
+        ...(input.reference ? { reference: input.reference } : {}),
+      },
+    );
+    return { withdrawalId };
   },
 
   async listOrders(): Promise<Order[]> {
