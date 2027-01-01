@@ -170,6 +170,8 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
         </div>
       </section>
 
+      <GetTheAppCta />
+
       <footer className="passport-foot">
         Registered on Oeuvre, by{" "}
         <a href="https://galleryzone.in" target="_blank" rel="noreferrer">
@@ -178,6 +180,57 @@ function PassportView({ passport }: { passport: OeuvrePassport }) {
         .
       </footer>
     </article>
+  );
+}
+
+// Client 31 Dec 2026: NFC scans land on this page, but there was no
+// prompt to install the mobile app. Now the passport view ends with a
+// "Get the app" block: Play Store for when the Store listing is live,
+// and a direct APK link for side-loading until then.
+//
+// The two URLs are driven by env vars so ops can swap them (moving the
+// APK to a new Drive link, switching to Play Store only once the
+// listing goes live) without a code change. Missing APK URL hides the
+// side-load button entirely — we'd rather show nothing than a broken
+// link.
+function GetTheAppCta() {
+  const playStoreUrl =
+    process.env.NEXT_PUBLIC_PLAY_STORE_URL ??
+    "https://play.google.com/store/apps/details?id=com.galleryzone.app";
+  const apkUrl = process.env.NEXT_PUBLIC_APK_URL ?? "";
+
+  return (
+    <section className="get-the-app">
+      <div className="card card-highlight">
+        <p className="eyebrow">Get the GalleryZone app</p>
+        <h3 className="card-h2">Scan, transfer and manage your pieces on your phone</h3>
+        <p className="card-highlight-sub">
+          The app pairs NFC tags with one tap, keeps the passport chain
+          synced offline, and handles secure transfers between owners.
+        </p>
+        <div className="get-the-app-actions">
+          <a
+            href={playStoreUrl}
+            className="btn btn-primary"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Google Play
+          </a>
+          {apkUrl && (
+            <a
+              href={apkUrl}
+              className="btn btn-ghost"
+              // Direct APK download — Android will show "Install from
+              // unknown sources" the first time. Expected UX for our
+              // beta period, not a bug.
+            >
+              Download APK
+            </a>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 

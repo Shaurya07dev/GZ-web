@@ -1,15 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Check, Gem, Loader2, Sparkles, Star, Unlink, X } from "lucide-react";
+import { Check, Gem, ImageOff, Loader2, Sparkles, Star, Unlink, X } from "lucide-react";
 import { AdminPageHeader } from "@/features/admin/admin-page-header";
 import {
   AdminDataTable,
   type AdminDataTableColumn,
 } from "@/features/admin/admin-data-table";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { RejectReasonDialog } from "@/features/admin/reject-reason-dialog";
 import {
   useAdminOeuvreApproveMutation,
@@ -21,6 +28,17 @@ import {
 import type { AdminOeuvreArtwork, AdminOeuvreReviewStatus } from "@/services/adminOeuvreService";
 import { cn } from "@/lib/utils";
 
+const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
+
+// Mirrors frontend-art/lib/oeuvre-service.ts#oeuvrePhotoUrl so admin sees
+// the same photos an owner uploaded. Same guarded v1/images/oeuvre route
+// on the backend — admin's RolesGuard lets admins through.
+function oeuvrePhotoUrl(gcsPath: string): string {
+  const parts = gcsPath.replace(/^oeuvre\//, "").split("/");
+  if (parts.length !== 2 || !API_URL) return "";
+  return `${API_URL}/v1/images/oeuvre/${encodeURIComponent(parts[0]!)}/${encodeURIComponent(parts[1]!)}`;
+}
+
 const PUBLIC_ART_URL = (process.env.NEXT_PUBLIC_OEUVRE_SITE_URL ?? "https://galleryzone.art").replace(/\/$/, "");
 
 export default function AdminOeuvreArtworksPage() {
@@ -29,6 +47,12 @@ export default function AdminOeuvreArtworksPage() {
 
   const [unlinkTarget, setUnlinkTarget] = useState<AdminOeuvreArtwork | null>(null);
   const [rejectTarget, setRejectTarget] = useState<AdminOeuvreArtwork | null>(null);
+  // Client 31 Dec 2026: "Can't see the image or about artwork while
+  // reviewing". Row click now opens a dialog with photos + every
+  // provenance field the owner entered, with Approve/Reject inside it.
+  // The inline action buttons stay for already-reviewed pieces (unlink
+  // NFC, flip commission flag) since those are one-click operations.
+  const [reviewTarget, setReviewTarget] = useState<AdminOeuvreArtwork | null>(null);
   const unlinkMutation = useAdminOeuvreUnlinkNfcMutation();
   const approveMutation = useAdminOeuvreApproveMutation();
   const rejectMutation = useAdminOeuvreRejectMutation();
@@ -207,6 +231,8 @@ export default function AdminOeuvreArtworksPage() {
         columns={columns}
         isLoading={isPending}
         getRowKey={(r) => r.id}
+        onRowClick={(row) => setReviewTarget(row)}
+        getRowLabel={(row) => `Review ${row.title}`}
         searchPlaceholder="Search by title, artist, or owner"
         searchValue={(r) => `${r.title} ${r.artistName} ${r.ownerDisplayName} ${r.ownerEmail}`}
         filters={[
@@ -261,6 +287,31 @@ export default function AdminOeuvreArtworksPage() {
             toast.error(err instanceof Error ? err.message : "Couldn't unlink");
           }
         }}
+      />
+
+      <OeuvreReviewDialog
+        artwork={reviewTarget}
+        onClose={() => setReviewTarget(null)}
+        onApprove={async () => {
+          if (!reviewTarget) return;
+          try {
+            await approveMutation.mutateAsync(reviewTarget.id);
+            toast.success(`Approved "${reviewTarget.title}"`);
+            setReviewTarget(null);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Couldn't approve");
+          }
+        }}
+        onReject={() => {
+          // Close the review and open the reject-reason dialog on the
+          // same artwork — avoids a nested dialog which Radix handles
+          // poorly.
+          if (reviewTarget) {
+            setRejectTarget(reviewTarget);
+            setReviewTarget(null);
+          }
+        }}
+        isApproving={approveMutation.isPending}
       />
 
       <RejectReasonDialog
@@ -339,4 +390,148 @@ function formatDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function OeuvreReviewDialog({
+  artwork,
+  onClose,
+  onApprove,
+  onReject,
+  isApproving,
+}: {
+  artwork: AdminOeuvreArtwork | null;
+  onClose: () => void;
+  onApprove: () => Promise<void>;
+  onReject: () => void;
+  isApproving: boolean;
+}) {
+  const open = artwork !== null;
+  const canDecide = artwork?.reviewStatus === "submitted";
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Gem className="size-4 text-gold-bright" />
+            {artwork?.title ?? "Review piece"}
+          </DialogTitle>
+        </DialogHeader>
+        {artwork && (
+          <div className="space-y-4">
+            {artwork.photoPaths.length === 0 ? (
+              <div className="flex items-center justify-center rounded-md border border-dashed border-border bg-muted/20 py-8 text-sm text-muted-foreground">
+                <ImageOff className="mr-2 size-4" />
+                No photos uploaded yet
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {artwork.photoPaths.map((p, i) => {
+                  const url = oeuvrePhotoUrl(p);
+                  if (!url) return null;
+                  return (
+                    <div
+                      key={p}
+                      className="relative aspect-square overflow-hidden rounded-md border border-border bg-muted/20"
+                    >
+                      <Image
+                        src={url}
+                        alt={`${artwork.title} photo ${i + 1}`}
+                        fill
+                        sizes="(max-width: 640px) 45vw, 180px"
+                        className="object-cover"
+                        unoptimized
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+              <DetailRow label="Artist" value={artwork.artistName || "—"} />
+              <DetailRow label="Art form" value={capitalize(artwork.artForm.replace("_", " "))} />
+              <DetailRow label="Medium" value={artwork.medium || "—"} />
+              <DetailRow label="Dimensions" value={artwork.dimensions || "—"} />
+              <DetailRow
+                label="Year"
+                value={artwork.yearCreated ? String(artwork.yearCreated) : "—"}
+              />
+              <DetailRow label="Passport ID" value={artwork.passportId} mono />
+              <DetailRow label="Owner" value={`${artwork.ownerDisplayName} (${artwork.ownerEmail})`} span={2} />
+              {artwork.acquiredNote && (
+                <DetailRow label="Acquired" value={artwork.acquiredNote} span={2} />
+              )}
+            </dl>
+
+            {artwork.description && (
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">
+                  About this piece
+                </p>
+                <p className="whitespace-pre-wrap rounded-md border border-border bg-muted/20 p-3 text-sm text-foreground">
+                  {artwork.description}
+                </p>
+              </div>
+            )}
+
+            {artwork.reviewStatus === "rejected" && artwork.rejectReason && (
+              <div className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
+                <p className="font-medium text-red-300">Previously rejected</p>
+                <p className="mt-1 text-red-200">{artwork.rejectReason}</p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+              <Button variant="ghost" onClick={onClose}>
+                Close
+              </Button>
+              {canDecide && (
+                <>
+                  <Button variant="outline" onClick={onReject}>
+                    <X className="mr-1 size-3.5" />
+                    Reject
+                  </Button>
+                  <Button onClick={onApprove} disabled={isApproving}>
+                    {isApproving ? (
+                      <Loader2 className="mr-1 size-3.5 animate-spin" />
+                    ) : (
+                      <Check className="mr-1 size-3.5" />
+                    )}
+                    Approve
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DetailRow({
+  label,
+  value,
+  mono,
+  span,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  span?: 2;
+}) {
+  return (
+    <div className={span === 2 ? "col-span-2" : undefined}>
+      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dd
+        className={cn(
+          "mt-0.5 text-sm text-foreground",
+          mono && "font-mono text-xs",
+        )}
+      >
+        {value}
+      </dd>
+    </div>
+  );
 }

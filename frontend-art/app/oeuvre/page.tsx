@@ -15,10 +15,13 @@ import {
   type OeuvreTransfer,
 } from "@/lib/oeuvre-service";
 
+type ArtworkSort = "newest" | "oldest" | "passport" | "title";
+
 export default function OeuvreDashboardPage() {
   const { ready } = useRequireAuth();
   const { user } = useAuthState();
   const qc = useQueryClient();
+  const [sortBy, setSortBy] = useState<ArtworkSort>("newest");
 
   const enableMutation = useMutation({
     mutationFn: () => oeuvreService.enable(),
@@ -82,7 +85,14 @@ export default function OeuvreDashboardPage() {
     );
   }
 
-  const artworks = artworksQuery.data?.artworks ?? [];
+  const allArtworks = artworksQuery.data?.artworks ?? [];
+  // Client asked 31 Dec 2026: show the passport ID on every card (it's
+  // the one thing that tells two similar pieces apart) AND let them
+  // sort by it. Default stays "newest" — most owners scan for what they
+  // added recently — but "ID" is useful when looking for a specific
+  // piece from a handover list. Sort in render so switching is instant
+  // with no query refetch.
+  const artworks = sortArtworks(allArtworks, sortBy);
   const transfers = transfersQuery.data?.transfers ?? [];
   const incomingPending = transfers.filter(
     (t) => t.status === "pending" && t.toUserId != null && !isSentByMe(t, artworks),
@@ -200,11 +210,29 @@ export default function OeuvreDashboardPage() {
             </Link>
           </div>
         ) : (
-          <div className="grid-cards">
-            {artworks.map((a) => (
-              <ArtworkCard key={a.id} artwork={a} />
-            ))}
-          </div>
+          <>
+            <div className="oeuvre-sortbar">
+              <label htmlFor="oeuvre-sort" className="oeuvre-sort-label">
+                Sort by
+              </label>
+              <select
+                id="oeuvre-sort"
+                className="oeuvre-sort-select"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as ArtworkSort)}
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="passport">Passport ID (A → Z)</option>
+                <option value="title">Title (A → Z)</option>
+              </select>
+            </div>
+            <div className="grid-cards">
+              {artworks.map((a) => (
+                <ArtworkCard key={a.id} artwork={a} />
+              ))}
+            </div>
+          </>
         )}
       </main>
     </>
@@ -236,9 +264,46 @@ function ArtworkCard({ artwork }: { artwork: OeuvreArtwork }) {
           {capitalize(artwork.artForm.replace("_", " "))}
           {artwork.medium ? ` · ${artwork.medium}` : ""}
         </p>
+        {/* Client 31 Dec 2026: "No artwork ID in oeuvre — sort karo bhi".
+            Passport ID is the one stable handle owners use when handing a
+            piece over or checking a COA — surfacing it here cuts the
+            "which one is this" question. Same font the passport page
+            uses, so the string the owner reads matches what a buyer
+            would scan. */}
+        <code className="tile-passport">{artwork.passportId}</code>
       </div>
     </Link>
   );
+}
+
+function sortArtworks(
+  rows: OeuvreArtwork[],
+  by: ArtworkSort,
+): OeuvreArtwork[] {
+  const copy = [...rows];
+  switch (by) {
+    case "newest":
+      return copy.sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+    case "oldest":
+      return copy.sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+      );
+    case "passport":
+      // localeCompare with numeric: true so GZO-10 sorts after GZO-2,
+      // not before — passport IDs carry an incrementing number, and
+      // lexical sort would scramble that.
+      return copy.sort((a, b) =>
+        a.passportId.localeCompare(b.passportId, undefined, { numeric: true }),
+      );
+    case "title":
+      return copy.sort((a, b) =>
+        a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
+      );
+  }
 }
 
 function capitalize(s: string): string {

@@ -718,6 +718,44 @@ button:disabled { cursor: not-allowed; }
   color: var(--muted-foreground);
   font-size: 0.82rem;
 }
+/* Passport ID pill on every artwork tile (client 31 Dec 2026).
+   Mono + slightly lower contrast — it's an identifier, not the primary
+   read. Matches the passport-id-inline style used on the COA/NFC page
+   so the same string looks the same wherever it appears. */
+.tile-passport {
+  display: inline-block;
+  margin: 6px 0 0;
+  padding: 2px 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--foreground) 5%, transparent);
+  border-radius: 4px;
+}
+
+/* Sort dropdown above the artwork grid (client 31 Dec 2026). Right-
+   aligned so the eye lands on "new piece" (top-left of the grid) first
+   and the control disappears into the margin when you don't need it. */
+.oeuvre-sortbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+}
+.oeuvre-sort-label {
+  font-size: 0.82rem;
+  color: var(--muted-foreground);
+}
+.oeuvre-sort-select {
+  padding: 4px 8px;
+  font-size: 0.82rem;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  border-radius: 4px;
+}
 
 /* --- Hero band --- */
 
@@ -1512,6 +1550,19 @@ strong.accent {
 }
 .passport-foot a:hover {
   text-decoration: underline;
+}
+
+/* "Get the app" CTA under the passport view (client 31 Dec 2026).
+   Sits above .passport-foot with its own margin so it reads as a CTA,
+   not part of the footer. */
+.get-the-app {
+  margin: var(--sp-8) 0 0;
+}
+.get-the-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
 }
 
 /* --- Payee block with gold eyebrow on earnings/profile pages. --- */

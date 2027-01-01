@@ -23,6 +23,11 @@ export interface AdminOeuvreArtwork {
   ownerDisplayName: string;
   ownerEmail: string;
   title: string;
+  /** Owner's long-form "About this piece" — the text the client was looking
+   *  for 31 Dec 2026 when they said they couldn't see "about the artwork"
+   *  on the admin review page. Was present on the server payload but missing
+   *  from this interface, so the UI never rendered it. */
+  description: string;
   artForm: string;
   medium: string;
   dimensions: string;
