@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
 import { useState } from "react";
 import { useAuthActions, useAuthState } from "@/lib/use-auth";
 import { ThemeToggle } from "./theme-toggle";
@@ -20,19 +19,12 @@ export function SiteHeader() {
     <header className="header">
       <div className="header-inner">
         <Link href={user ? "/oeuvre" : "/"} className="brand">
-          {/* Cream badge around the mark so the real brand (black G +
-              India map carving + gold Z) renders with its intended
-              colours against the .art dark theme. Client 2 Jan 2027:
-              "Logo color wrong white G in black BG". */}
-          <span className="brand-badge">
-            <Image
-              src="/brand/gz-logo-mark.png"
-              alt="GalleryZone"
-              width={42}
-              height={28}
-              priority
-            />
-          </span>
+          {/* Wordmark only — the cream-pilled brand mark I tried
+              before looked like a band-aid at header scale (the
+              India-carving detail in the mark isn't readable at
+              42x28). Client flagged it 2 Jan 2027. Kept the
+              cream-pill treatment on the display card where the
+              mark is rendered large enough to earn its space. */}
           <span className="brand-name">Oeuvre</span>
         </Link>
 

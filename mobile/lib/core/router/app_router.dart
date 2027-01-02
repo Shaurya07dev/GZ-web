@@ -123,7 +123,17 @@ String? redirectFor(Role? role, String location) {
   if (role == null) {
     return Uri(path: '/login', queryParameters: {'next': location}).toString();
   }
-  if (prefix != null && !role.home.startsWith(prefix)) return role.home;
+  // /oeuvre is shared surface — an artist-primary user who has also
+  // opted into Oeuvre can visit it, and any signed-in user can view
+  // (they'd need the oeuvre role for write actions, which the
+  // backend gates separately). Keeping the strict role.home match
+  // for the other sections (/dashboard, /aggregator, /account) so
+  // artists can't wander into the aggregator console. Client video
+  // 2 Jan 2027: primary-artist users tapping "Open Oeuvre" were
+  // bounced straight back to /dashboard.
+  if (prefix != null && prefix != '/oeuvre' && !role.home.startsWith(prefix)) {
+    return role.home;
+  }
   return null;
 }
 
