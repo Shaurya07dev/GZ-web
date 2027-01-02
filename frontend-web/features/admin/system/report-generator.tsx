@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -100,17 +100,27 @@ export function ReportGenerator() {
     }
   }
 
+  // Compute the default date window ONCE, memoised with no deps so
+  // the same values flow into useForm on every render. Calling
+  // `new Date()` inline in `defaultValues` makes this component
+  // impure — the lint rule refuses it (and React would reset the
+  // form every render). Client-side "today" is fine here: the form
+  // runs in the admin's browser, and the worst a clock-skew bug
+  // does is nudge the default by a few hours.
+  const defaultDates = useMemo(() => {
+    const now = new Date();
+    return {
+      from: isoDate(new Date(now.getTime() - 30 * 86_400_000)),
+      to: isoDate(now),
+    };
+  }, []);
+
   const { control, handleSubmit } = useForm<ReportInput>({
     resolver: zodResolver(reportSchema),
-    // Default to the last 30 days ending today. The previous
-    // hardcoded window (Jul–Aug 2026) is before any real order in
-    // prod, so clicking Generate-then-Download produced an empty
-    // sheet — client flagged this 2 Jan 2027 as "reports are empty
-    // when we are downloading".
     defaultValues: {
       type: "sales",
-      from: isoDate(new Date(Date.now() - 30 * 86_400_000)),
-      to: isoDate(new Date()),
+      from: defaultDates.from,
+      to: defaultDates.to,
     },
   });
 
