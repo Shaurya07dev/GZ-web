@@ -379,6 +379,48 @@ export class AdminPayableBalancesController {
     }
   }
 
+  /** Admin-only — full bank details for a specific user so admin can
+   *  actually do the NEFT/IMPS transfer. Profile exposes only the
+   *  masked account number everywhere else. Audit-logged as PII
+   *  access. Returns null on every field if the user has no bank
+   *  details saved. Client flag 2 Jan 2027: "How should I do payment
+   *  when I can't see the bank account number or IFSC info?" */
+  @Roles("admin")
+  @Get(":ownerId/bank-details")
+  async bankDetails(
+    @Req() req: AuthenticatedRequest,
+    @Param("ownerId") ownerId: string,
+  ): Promise<{
+    accountNumber: string | null;
+    ifsc: string | null;
+    holderName: string | null;
+  }> {
+    const details = await getBankDetailsForPayout(this.db, ownerId);
+    // Audit log the PII access so "who looked up whose bank details"
+    // is answerable forever. Non-blocking — the lookup still returns
+    // even if audit write fails.
+    void this.db
+      .collection("auditLog")
+      .add({
+        adminId: req.authUser.uid,
+        action: "bank_details.revealed",
+        entityType: "user",
+        entityId: ownerId,
+        entityLabel: null,
+        detail: { hasDetails: details !== null },
+        createdAt: new Date(),
+      })
+      .catch(() => {});
+    if (!details) {
+      return { accountNumber: null, ifsc: null, holderName: null };
+    }
+    return {
+      accountNumber: details.accountNumber,
+      ifsc: details.ifsc,
+      holderName: details.holderName,
+    };
+  }
+
   /** The ledger entries that add up to a user's balance on the given
    *  account — the "where did this money come from" drawer. Client
    *  flag 1 Jan 2027: admin saw ₹1,12,320 owed to a user and

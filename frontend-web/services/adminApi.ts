@@ -481,6 +481,14 @@ export const adminApi = {
     }));
   },
 
+  async getPayableBalanceBankDetails(
+    ownerId: string,
+  ): Promise<{ accountNumber: string | null; ifsc: string | null; holderName: string | null }> {
+    return await http.get(
+      `/v1/admin/payable-balances/${encodeURIComponent(ownerId)}/bank-details`,
+    );
+  },
+
   async listPayableBalanceTransactions(
     accountType: PayableAccountType,
     ownerId: string,

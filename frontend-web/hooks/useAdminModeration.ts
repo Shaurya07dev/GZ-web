@@ -203,6 +203,20 @@ export function useAdminPayableBalances(accountType: PayableAccountType = "artis
   });
 }
 
+/** Full bank details for a specific payable user — PII reveal,
+ *  audit-logged server-side. Only fetched when the record-payment
+ *  dialog is open. */
+export function useAdminPayableBalanceBankDetails(ownerId: string | null) {
+  return useQuery({
+    queryKey: ["admin-payable-balance-bank", ownerId],
+    queryFn: () => adminService.getPayableBalanceBankDetails(ownerId!),
+    enabled: !!ownerId,
+    // Sensitive data — don't cache between dialog opens.
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 /** Ledger entries that add up to one user's balance — the breakdown
  *  admin opens from a row to see which sales contributed. */
 export function useAdminPayableBalanceTransactions(

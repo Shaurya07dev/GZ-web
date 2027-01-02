@@ -274,6 +274,11 @@ export const adminService = {
   ): Promise<PayableBalanceTransaction[]> =>
     adminApi.listPayableBalanceTransactions(accountType, ownerId),
 
+  getPayableBalanceBankDetails: (
+    ownerId: string,
+  ): Promise<{ accountNumber: string | null; ifsc: string | null; holderName: string | null }> =>
+    adminApi.getPayableBalanceBankDetails(ownerId),
+
   writeOffPayableBalance: (input: {
     ownerId: string;
     accountType: PayableAccountType;

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Banknote, Send, TriangleAlert, Wallet } from "lucide-react";
+import { Banknote, Check, Copy, Send, TriangleAlert, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,6 +17,7 @@ import {
 } from "@/features/admin/admin-data-table";
 import {
   useAdminPayableBalances,
+  useAdminPayableBalanceBankDetails,
   useAdminPayableBalanceTransactions,
   usePushPayoutMutation,
   useWriteOffPayableBalanceMutation,
@@ -301,18 +302,12 @@ function RecordPaymentDialog({
                   {formatINR(available)}
                 </span>
               </p>
-              {row.hasBankOnFile ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Bank: {row.bankAccountMasked}
-                </p>
-              ) : (
-                <p className="mt-1 inline-flex items-center gap-1 text-xs text-destructive">
-                  <TriangleAlert className="size-3" />
-                  No bank details yet — can&rsquo;t record a payment until the
-                  artist adds them.
-                </p>
-              )}
             </div>
+
+            <BankDetailsPanel
+              ownerId={row.userId}
+              hasBankOnFile={row.hasBankOnFile}
+            />
 
             <BalanceBreakdown ownerId={row.userId} accountType={accountType} />
 
@@ -510,4 +505,138 @@ function formatShortDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+// Reveals full bank details (account number, IFSC, holder name) so
+// admin can actually do the NEFT. Client 2 Jan 2027 screenshot showed
+// the dialog only had a masked "••8770" — impossible to transfer with
+// that. Each field has a Copy button so admin can paste directly into
+// their banking app. PII access is logged server-side.
+function BankDetailsPanel({
+  ownerId,
+  hasBankOnFile,
+}: {
+  ownerId: string;
+  hasBankOnFile: boolean;
+}) {
+  const { data, isPending, isError, error } =
+    useAdminPayableBalanceBankDetails(ownerId);
+
+  if (!hasBankOnFile && !data) {
+    return (
+      <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+        <div>
+          <p className="font-medium">Bank details missing</p>
+          <p className="mt-0.5 opacity-90">
+            This user hasn&rsquo;t added bank details yet. They need to fill
+            them in on their profile before you can record a payment.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isPending) {
+    return (
+      <div className="rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+        Loading bank details…
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+        <div>
+          <p className="font-medium">Couldn&rsquo;t load bank details</p>
+          <p className="mt-0.5 opacity-90">
+            {error instanceof Error ? error.message : "Try again."}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const account = data?.accountNumber ?? null;
+  const ifsc = data?.ifsc ?? null;
+  const holder = data?.holderName ?? null;
+  if (!account && !ifsc && !holder) {
+    return (
+      <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+        <div>
+          <p className="font-medium">Bank details incomplete</p>
+          <p className="mt-0.5 opacity-90">
+            Account number, IFSC, and holder name must all be present. Ask
+            the artist to finish their payout profile.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-md border border-gold/40 bg-gold/5 p-3">
+      <p className="text-xs font-medium text-foreground">
+        Bank details — transfer to this account
+      </p>
+      <div className="mt-2 space-y-1.5">
+        <BankField label="Account number" value={account} />
+        <BankField label="IFSC" value={ifsc} />
+        <BankField label="Account holder" value={holder} />
+      </div>
+      <p className="mt-2 text-[10px] text-muted-foreground">
+        Access logged to audit trail. Copy fields into your banking app.
+      </p>
+    </div>
+  );
+}
+
+function BankField({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null;
+}) {
+  const [copied, setCopied] = useState(false);
+  const canCopy = !!value;
+  async function copy() {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // older browsers: fall back silently
+    }
+  }
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+          {label}
+        </p>
+        <p className="truncate font-mono text-sm tabular-nums text-foreground">
+          {value ?? "—"}
+        </p>
+      </div>
+      {canCopy && (
+        <button
+          type="button"
+          onClick={copy}
+          className="shrink-0 rounded-md border border-border bg-background p-1.5 text-muted-foreground transition-colors hover:border-gold hover:text-foreground"
+          aria-label={`Copy ${label}`}
+        >
+          {copied ? (
+            <Check className="size-3.5 text-emerald-500" />
+          ) : (
+            <Copy className="size-3.5" />
+          )}
+        </button>
+      )}
+    </div>
+  );
 }

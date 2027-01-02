@@ -109,7 +109,13 @@ function FitDescription({ text }: { text: string }) {
   );
 }
 
-const ROW_H = 5.3;
+// Row height trimmed from 5.3 → 4.6 on 2 Jan 2027 after the Price row
+// was added between Title and Description (per owner directive). With
+// the old ROW_H the 7th row (Artwork ID) + the artist-name footer
+// spilled outside the card bounds — client flagged this with a
+// screenshot. The tighter row height keeps every field inside the
+// 16:10 frame without shrinking type further.
+const ROW_H = 4.6;
 const LABEL_W = 18.4;
 
 function Row({ icon, children, height = ROW_H }: { icon: ReactNode; children: ReactNode; height?: number }) {
@@ -201,7 +207,7 @@ export function DisplayCard({ input, qr }: { input: DisplayCardInput; qr: string
           label="Price"
           value={formatDisplayPrice(input.priceRupees)}
         />
-        <Row icon={<FileText style={icon} />} height={7.9}>
+        <Row icon={<FileText style={icon} />} height={6.9}>
           <FitDescription text={input.description} />
         </Row>
         <FieldRow icon={<Flower2 style={icon} />} label="Art form" value={input.artForm} />
