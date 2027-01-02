@@ -69,6 +69,10 @@ const reportSchema = z
 
 type ReportInput = z.infer<typeof reportSchema>;
 
+function isoDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
 export function ReportGenerator() {
   const { data: reports, isPending } = useAdminReports();
   const generateMutation = useGenerateReportMutation();
@@ -98,7 +102,16 @@ export function ReportGenerator() {
 
   const { control, handleSubmit } = useForm<ReportInput>({
     resolver: zodResolver(reportSchema),
-    defaultValues: { type: "sales", from: "2026-07-01", to: "2026-08-11" },
+    // Default to the last 30 days ending today. The previous
+    // hardcoded window (Jul–Aug 2026) is before any real order in
+    // prod, so clicking Generate-then-Download produced an empty
+    // sheet — client flagged this 2 Jan 2027 as "reports are empty
+    // when we are downloading".
+    defaultValues: {
+      type: "sales",
+      from: isoDate(new Date(Date.now() - 30 * 86_400_000)),
+      to: isoDate(new Date()),
+    },
   });
 
   async function onSubmit(values: ReportInput) {

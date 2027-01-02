@@ -367,7 +367,7 @@ export default function NewArtworkPage() {
           </div>
 
           <div className="field">
-            <label className="label" htmlFor="description">Notes</label>
+            <label className="label" htmlFor="description">Description</label>
             <textarea
               id="description"
               maxLength={2000}

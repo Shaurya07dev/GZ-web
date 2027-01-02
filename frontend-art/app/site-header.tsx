@@ -20,19 +20,19 @@ export function SiteHeader() {
     <header className="header">
       <div className="header-inner">
         <Link href={user ? "/oeuvre" : "/"} className="brand">
-          <Image
-            src="/brand/gz-logo-mark.png"
-            alt="GalleryZone"
-            // Source PNG is 3777×2536 (aspect 1.489:1) — a horizontal
-            // wordmark lockup, NOT a square icon. Forcing 28×28 the way
-            // this component did until 26 Dec 2026 squashed the
-            // letterforms, which the client flagged as "logo looks
-            // squeezed". 42×28 holds the true aspect; the CSS
-            // intrinsic-size takes it from there.
-            width={42}
-            height={28}
-            priority
-          />
+          {/* Cream badge around the mark so the real brand (black G +
+              India map carving + gold Z) renders with its intended
+              colours against the .art dark theme. Client 2 Jan 2027:
+              "Logo color wrong white G in black BG". */}
+          <span className="brand-badge">
+            <Image
+              src="/brand/gz-logo-mark.png"
+              alt="GalleryZone"
+              width={42}
+              height={28}
+              priority
+            />
+          </span>
           <span className="brand-name">Oeuvre</span>
         </Link>
 

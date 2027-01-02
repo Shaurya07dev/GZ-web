@@ -90,6 +90,23 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
           )}
         </div>
 
+        {artwork.data && !artwork.data.hasNfc && (
+          <div className="card card-nudge">
+            <p className="eyebrow">NFC chip required</p>
+            <p>
+              Link and lock an NTAG 213 chip on this piece before transferring
+              ownership. The chip is the physical anchor of the passport chain
+              — without it, a transfer can&rsquo;t be verified offline.
+            </p>
+            <Link
+              href={`/oeuvre/${encodeURIComponent(artworkId)}/link-nfc`}
+              className="btn btn-primary mt-3"
+            >
+              Link NFC chip
+            </Link>
+          </div>
+        )}
+
         <div className="card">
           <p className="payee-hint">
             The recipient gets an email or SMS with a link to accept. If they
@@ -166,9 +183,13 @@ export default function InitiateTransferPage(props: { params: Promise<{ artworkI
             <button
               type="submit"
               className="btn btn-primary btn-block btn-lg mt-4"
-              disabled={mutation.isPending}
+              disabled={mutation.isPending || !artwork.data?.hasNfc}
             >
-              {mutation.isPending ? "Sending…" : "Continue to fee payment"}
+              {mutation.isPending
+                ? "Sending…"
+                : !artwork.data?.hasNfc
+                ? "Link NFC chip first"
+                : "Continue to fee payment"}
             </button>
           </form>
         </div>

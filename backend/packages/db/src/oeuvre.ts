@@ -258,9 +258,11 @@ export interface CreateOeuvreArtworkInput {
  * zod schema; both exist as belt-and-braces (a direct DB call would
  * bypass the controller).
  */
-/** Monotonic Oeuvre productCode counter — "GZO000001", "GZO000002"…
- *  Separate from the marketplace `_counters/artworks` doc so the two
- *  series don't share numbering and one can't skip the other. Same
+/** Monotonic Oeuvre productCode counter — "GZTR000001" (TR = "transfer"
+ *  / traditional-art — the prefix the client picked on 2 Jan 2027 to
+ *  keep the Oeuvre series distinct from .in's marketplace GZ series).
+ *  Separate counter doc from the marketplace one so the two series
+ *  don't share numbering and neither can skip the other. Same
  *  not-perfectly-gapless race tradeoff documented on nextProductCode
  *  in artist-artworks.ts: two concurrent submissions reading before
  *  either commits could compute the same next value, which the wider
@@ -273,7 +275,7 @@ async function nextOeuvreProductCode(db: Firestore): Promise<string> {
     tx.set(counterRef, { value: n }, { merge: true });
     return n;
   });
-  return `GZO${String(next).padStart(6, "0")}`;
+  return `GZTR${String(next).padStart(6, "0")}`;
 }
 
 export async function createOeuvreArtwork(
@@ -757,6 +759,17 @@ export async function initiateOeuvreTransfer(
   const art = artSnap.data() as OeuvreArtworkDoc;
   if (art.ownerId !== input.fromUserId) {
     throw new OeuvreError("You don't own this artwork");
+  }
+  // Owner directive 2 Jan 2027: "transfer ownership (without nfc
+  // linking transfer ownership is happening) not completed". The NFC
+  // chip is the physical anchor of the chain of custody — handing
+  // ownership over before the current owner has linked and locked a
+  // chip would break the provenance promise the passport makes.
+  // Refuse until a chip is linked.
+  if (!art.hasNfc) {
+    throw new OeuvreError(
+      "Link an NFC chip to this piece before transferring ownership. The chip is the physical proof the passport chain depends on.",
+    );
   }
 
   // Refuse if there's already a pending transfer — one at a time.

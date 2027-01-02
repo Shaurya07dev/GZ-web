@@ -45,9 +45,11 @@ import {
   getWalletBalance,
   listWithdrawalRequests,
   getOrCreateOeuvreRegistrationInvoice,
+  getOrCreateOeuvreTransferFeeInvoice,
   markOeuvreFeePaid,
   markOeuvreTransferFeePaid,
   OeuvreInvoiceError,
+  OeuvreTransferInvoiceError,
   oeuvreArtFormValues,
   readOeuvrePassport,
   recordOeuvreFeeOrder,
@@ -68,6 +70,7 @@ import type { AuthenticatedRequest } from "./auth/roles.guard.ts";
 import { DB, ENV } from "./db.module.ts";
 import type { AppEnv } from "@galleryzone/config";
 import { renderOeuvreRegistrationInvoicePdf } from "./oeuvre-registration-invoice-pdf.ts";
+import { renderOeuvreTransferFeeInvoicePdf } from "./oeuvre-transfer-fee-invoice-pdf.ts";
 import { Emails } from "./mail/emails.ts";
 import { Razorpay } from "./payments/razorpay.ts";
 import { Storage } from "./storage.ts";
@@ -565,6 +568,75 @@ export class OeuvreController {
       res.end(pdf);
     } catch (error) {
       if (error instanceof OeuvreInvoiceError) {
+        throw new ConflictException({
+          type: "about:blank",
+          title: error.message,
+          status: 409,
+          code: "invoice_unavailable",
+        });
+      }
+      throw error;
+    }
+  }
+
+  /** Resale transfer-fee tax invoice PDF. Same stamp-on-first-download
+   *  + immutable snapshot pattern as the registration-fee invoice.
+   *  Only the sender (the user who paid) or admin can download. */
+  @Roles("customer", "artist", "aggregator", "oeuvre", "admin")
+  @Get("v2/oeuvre/transfers/:id/fee-invoice.pdf")
+  @Header("Content-Type", "application/pdf")
+  async downloadTransferFeeInvoice(
+    @Req() req: AuthenticatedRequest,
+    @Param("id") id: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const snap = await this.db.collection(Collections.oeuvreTransfers).doc(id).get();
+    if (!snap.exists) {
+      throw new NotFoundException({ type: "about:blank", title: "Not found", status: 404, code: "not_found" });
+    }
+    const transfer = snap.data() as OeuvreTransferDoc;
+    const isAdmin = req.authUser.grants.includes("platform_admin");
+    if (!isAdmin && transfer.fromUserId !== req.authUser.uid) {
+      // 404 not 403 — don't confirm the id belongs to someone else.
+      throw new NotFoundException({ type: "about:blank", title: "Not found", status: 404, code: "not_found" });
+    }
+    if (transfer.feeStatus !== "paid") {
+      throw new ConflictException({
+        type: "about:blank",
+        title: "Transfer fee hasn't been paid yet",
+        status: 409,
+        code: "fee_unpaid",
+      });
+    }
+    try {
+      const invoice = await getOrCreateOeuvreTransferFeeInvoice(this.db, {
+        transferId: id,
+        seller: { ...this.env.invoiceSeller, cin: this.env.invoiceSeller.cin ?? null },
+      });
+      const forRender = {
+        ...invoice,
+        seller: {
+          ...invoice.seller,
+          legalName: this.env.invoiceSeller.legalName,
+          addressLine1: this.env.invoiceSeller.addressLine1,
+          addressLine2: this.env.invoiceSeller.addressLine2,
+          city: this.env.invoiceSeller.city,
+          state: this.env.invoiceSeller.state,
+          pincode: this.env.invoiceSeller.pincode,
+          gstin: this.env.invoiceSeller.gstin,
+          stateCode: this.env.invoiceSeller.stateCode,
+          cin: this.env.invoiceSeller.cin ?? invoice.seller.cin,
+        },
+      };
+      const pdf = await renderOeuvreTransferFeeInvoicePdf(forRender);
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="oeuvre-transfer-${invoice.number}.pdf"`,
+      );
+      res.setHeader("Content-Length", String(pdf.byteLength));
+      res.end(pdf);
+    } catch (error) {
+      if (error instanceof OeuvreTransferInvoiceError) {
         throw new ConflictException({
           type: "about:blank",
           title: error.message,

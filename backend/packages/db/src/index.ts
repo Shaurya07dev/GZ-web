@@ -82,3 +82,4 @@ export * from "./whatsapp-outbox.ts";
 export * from "./reminders.ts";
 export * from "./oeuvre.ts";
 export * from "./oeuvre-registration-invoice.ts";
+export * from "./oeuvre-transfer-fee-invoice.ts";

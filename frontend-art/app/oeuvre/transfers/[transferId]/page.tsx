@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SiteHeader } from "../../../site-header";
 import { useRequireAuth } from "@/lib/require-auth";
 import { useAuthState } from "@/lib/use-auth";
+import { API_URL } from "@/lib/api";
 import { oeuvreService } from "@/lib/oeuvre-service";
 
 export default function TransferDetailPage(props: { params: Promise<{ transferId: string }> }) {
@@ -207,6 +208,20 @@ export default function TransferDetailPage(props: { params: Promise<{ transferId
                     : "Something went wrong"}
                 </p>
               )}
+            </>
+          )}
+
+          {transfer.feeStatus === "paid" && isSender && (
+            <>
+              <div className="rule" />
+              <a
+                href={`${API_URL}/v2/oeuvre/transfers/${encodeURIComponent(transferId)}/fee-invoice.pdf`}
+                className="btn btn-block"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download tax invoice (5% resale fee)
+              </a>
             </>
           )}
 

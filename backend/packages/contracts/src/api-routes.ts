@@ -306,6 +306,7 @@ export const apiRoutes: readonly RouteSpec[] = [
   { method: "GET", path: "/v2/oeuvre/earnings", authRole: "customer", summary: "Oeuvre artist-royalty balance + withdrawal history", replaces: "n/a — new" },
   { method: "POST", path: "/v2/oeuvre/withdrawals", authRole: "customer", summary: "Request a payout from the Oeuvre artist-royalty balance", replaces: "n/a — new" },
   { method: "GET", path: "/v2/oeuvre/artworks/:id/fee-invoice.pdf", authRole: "customer", summary: "GST tax invoice PDF for a paid Oeuvre artwork registration fee (series GZO-R-<fy>-<seq>; stamped on first download, immutable after)", replaces: "n/a — new" },
+  { method: "GET", path: "/v2/oeuvre/transfers/:id/fee-invoice.pdf", authRole: "customer", summary: "GST tax invoice PDF for a paid Oeuvre resale transfer fee (series GZO-T-<fy>-<seq>; stamped on first download, immutable after). Only the sender (payer) or admin can download.", replaces: "n/a — new" },
   { method: "GET", path: "/v1/verify/oeuvre/:passportId", authRole: "public", summary: "Public passport page — NFC/QR scan target", replaces: "n/a — new" },
   { method: "GET", path: "/v1/images/oeuvre/:uid/:file", authRole: "public", summary: "Serve an Oeuvre photo from the private bucket (unguessable key)", replaces: "n/a — new" },
 

@@ -137,6 +137,11 @@ export const Collections = {
    *  per product and a marketplace-volume surge can't skip numbers
    *  in the Oeuvre series or vice versa. Added 1 Jan 2027. */
   oeuvreRegistrationInvoiceCounters: "oeuvreRegistrationInvoiceCounters",
+  /** Monotonic counter for Oeuvre transfer-fee invoice numbers
+   *  (`GZO-T-26-27-000001`). Separate doc from the registration
+   *  counter so the two Oeuvre service-invoice series don't share
+   *  numbering. Added 2 Jan 2027. */
+  oeuvreTransferFeeInvoiceCounters: "oeuvreTransferFeeInvoiceCounters",
   /** Monotonic delivery-challan counter, one doc per fiscal year.
    *  Separate from invoiceCounters because Rule 55 challans have their
    *  own numbering series ("GZ/DC/26-27/000001") distinct from the GST
@@ -2557,6 +2562,74 @@ export interface OeuvreTransferDoc {
   /** Razorpay payment id once captured. Webhook-safe. */
   feeRazorpayPaymentId: string | null;
   feePaidAt: FirebaseFirestore.Timestamp | null;
+  /** Tax invoice stamped on first download of the resale-fee invoice.
+   *  Same immutable-snapshot pattern as OeuvreArtworkDoc.registrationInvoice
+   *  — the number, seller + buyer snapshot and tax split freeze at stamp
+   *  time so later profile edits don't retroactively change an issued
+   *  invoice. Added 2 Jan 2027 per owner directive: "5% fees and
+   *  registration fees required invoice applicable to both websites". */
+  transferFeeInvoice?: OeuvreTransferFeeInvoiceSnapshot;
+}
+
+/**
+ * Tax invoice stamped against an Oeuvre resale transfer fee (5% of
+ * the giving price). Charged to the SENDER. Mirrors the artwork
+ * registration invoice snapshot — same SAC 999799, 18% GST split,
+ * its own numbering series so the two product lines don't share
+ * counters.
+ */
+export interface OeuvreTransferFeeInvoiceSnapshot {
+  /** e.g. "GZO-T-26-27-000001" — Oeuvre (O), Transfer (T), 2-digit
+   *  short FY pair, zero-padded 6-digit sequence. */
+  number: string;
+  fiscalYear: string;
+  seller: {
+    legalName: string;
+    addressLine1: string;
+    addressLine2: string | null;
+    city: string;
+    state: string;
+    pincode: string;
+    gstin: string | null;
+    stateCode: string;
+    cin: string | null;
+  };
+  /** Sender = the current owner paying the fee. */
+  buyer: {
+    name: string;
+    email: string;
+    addressLine1: string | null;
+    addressLine2: string | null;
+    city: string | null;
+    state: string | null;
+    pincode: string | null;
+    country: string;
+    gstin: string | null;
+  };
+  transferId: string;
+  artworkId: string;
+  artworkTitle: string;
+  sac: string;
+  /** Pre-tax portion of the 5% fee. */
+  preTaxPaise: number;
+  gstPaise: number;
+  cgstPaise: number;
+  sgstPaise: number;
+  igstPaise: number;
+  /** = feeAmountPaise on the transfer doc. */
+  totalPaise: number;
+  paymentRef: string | null;
+  issuedAt: FirebaseFirestore.Timestamp;
+}
+
+/**
+ * Counter for Oeuvre transfer-fee invoice numbers. Separate doc per
+ * fiscal year. Distinct from the registration-fee counter so the
+ * two Oeuvre series don't collide.
+ */
+export interface OeuvreTransferFeeInvoiceCounterDoc {
+  fiscalYear: string;
+  nextSeq: number;
 }
 
 // --- Oeuvre resale settlement ---------------------------------------------

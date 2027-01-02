@@ -181,7 +181,12 @@ export function DisplayCard(props: DisplayCardProps) {
         <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
           <div>
             {/* Brand lockup — logo mark + wordmark. Client 1 Jan 2027:
-                "logo is missing in the passport". */}
+                "logo is missing in the passport". Revised 2 Jan 2027
+                ("Logo color wrong white G in black BG"): the brand
+                mark is a BLACK G with an India map carving + gold Z.
+                On the dark card, we surround it with a cream pill so
+                the black-G version renders with its intended colours
+                instead of disappearing into the background. */}
             <div
               style={{
                 display: "flex",
@@ -190,17 +195,31 @@ export function DisplayCard(props: DisplayCardProps) {
                 marginBottom: "1.2cqw",
               }}
             >
-              <Image
-                src="/brand/gz-logo-mark.png"
-                alt="GalleryZone"
-                width={44}
-                height={44}
+              <span
                 style={{
-                  width: "3.2cqw",
-                  height: "3.2cqw",
-                  objectFit: "contain",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "4cqw",
+                  height: "4cqw",
+                  borderRadius: "50%",
+                  background: "#f5efe6",
+                  border: `1px solid ${GOLD}`,
+                  padding: "0.4cqw",
                 }}
-              />
+              >
+                <Image
+                  src="/brand/gz-logo-mark.png"
+                  alt="GalleryZone"
+                  width={44}
+                  height={44}
+                  style={{
+                    width: "3cqw",
+                    height: "3cqw",
+                    objectFit: "contain",
+                  }}
+                />
+              </span>
               <p
                 style={{
                   margin: 0,

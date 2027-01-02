@@ -217,7 +217,7 @@ class _OeuvreAddArtworkScreenState
               ),
               _field(
                 controller: _description,
-                label: 'About',
+                label: 'Description',
                 hint: 'A short description of the piece',
                 maxLines: 3,
               ),
