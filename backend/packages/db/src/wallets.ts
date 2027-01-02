@@ -28,6 +28,61 @@ export interface WalletBalance {
   balancePaise: number;
 }
 
+/** Subset of a payable balance that is SAFE to pay out. See the
+ *  `deliverablePaise` field on PositivePayableBalance for the full
+ *  story. Marketplace sales only count once their order status is
+ *  "delivered"; non-order entries (commission, royalty, writeoffs,
+ *  payouts) count immediately. */
+export async function getDeliverableBalance(
+  db: Firestore,
+  accountType: WalletAccountType,
+  ownerId: string,
+  tx?: Transaction,
+): Promise<{ balancePaise: number; deliverablePaise: number }> {
+  const read = (query: Query) => (tx ? tx.get(query) : query.get());
+  const accountSnap = await read(
+    db
+      .collection(Collections.ledgerAccounts)
+      .where("type", "==", accountType)
+      .where("ownerId", "==", ownerId)
+      .limit(1),
+  );
+  if (accountSnap.empty) return { balancePaise: 0, deliverablePaise: 0 };
+  const accountId = accountSnap.docs[0]!.id;
+  const entriesSnap = await read(
+    db.collection(Collections.ledgerEntries).where("accountId", "==", accountId),
+  );
+  const entries = entriesSnap.docs.map((d) => d.data() as LedgerEntryDoc);
+  const balancePaise = -entries.reduce((total, e) => total + e.amountPaise, 0);
+
+  const orderIds = Array.from(
+    new Set(
+      entries
+        .map((e) => e.relatedOrderId)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  );
+  const deliveredOrderIds = new Set<string>();
+  if (orderIds.length > 0) {
+    const orderSnaps = await Promise.all(
+      orderIds.map((id) => {
+        const ref = db.collection(Collections.orders).doc(id);
+        return tx ? tx.get(ref) : ref.get();
+      }),
+    );
+    for (const snap of orderSnaps) {
+      const data = snap.data() as { status?: string } | undefined;
+      if (data?.status === "delivered") deliveredOrderIds.add(snap.id);
+    }
+  }
+  const deliverablePaise = -entries.reduce((total, e) => {
+    if (!e.relatedOrderId) return total + e.amountPaise;
+    if (deliveredOrderIds.has(e.relatedOrderId)) return total + e.amountPaise;
+    return total;
+  }, 0);
+  return { balancePaise, deliverablePaise };
+}
+
 /** Pass `tx` to read inside a transaction, so a decision made on the balance and the write that follows see the same money. */
 export async function getWalletBalance(db: Firestore, accountType: WalletAccountType, ownerId: string, tx?: Transaction): Promise<WalletBalance> {
   const read = (query: Query) => (tx ? tx.get(query) : query.get());
@@ -75,9 +130,22 @@ export interface PositivePayableBalance {
   userId: string;
   userName: string;
   userRole: UserRole;
+  /** Total credit sitting in the ledger — includes both delivered
+   *  order earnings and undelivered-but-captured ones. Displayed as
+   *  "Total owed" on the admin page. */
   balancePaise: number;
   pendingRequestedPaise: number;
   availablePaise: number;
+  /** Subset of `balancePaise` that is SAFE to pay out. Marketplace
+   *  sales only count here once their order status is "delivered";
+   *  non-order entries (aggregator commission, Oeuvre royalty,
+   *  manual write-offs, admin-push payouts) count immediately since
+   *  delivery doesn't apply to them. Owner directive 2 Jan 2027:
+   *  "order is yet to be delivered… still your name is on the list
+   *  from now itself" — admin should not see an artist as payable
+   *  until their order has actually reached the buyer. Also used as
+   *  the upper bound in the push-payout check. */
+  deliverablePaise: number;
   hasBankOnFile: boolean;
   bankAccountMasked: string | null;
 }
@@ -110,20 +178,55 @@ export async function listPositivePayableBalances(
   const rows = await Promise.all(
     Array.from(accountsByOwner.entries()).map(async ([ownerId, accountIds]) => {
       // Sum entries across every account this user holds of the type.
-      // Firestore where-in supports up to 30 values; payable accounts
-      // per user are 1-2 in practice, so this is safe.
       const entriesSnaps = await Promise.all(
         accountIds.map((accountId) =>
           db.collection(Collections.ledgerEntries).where("accountId", "==", accountId).get(),
         ),
       );
-      const balancePaise = -entriesSnaps.reduce(
-        (total, snap) =>
-          total +
-          snap.docs.reduce((sum, doc) => sum + (doc.data() as LedgerEntryDoc).amountPaise, 0),
-        0,
-      );
+      const allEntries: LedgerEntryDoc[] = [];
+      for (const snap of entriesSnaps) {
+        for (const doc of snap.docs) allEntries.push(doc.data() as LedgerEntryDoc);
+      }
+      const balancePaise = -allEntries.reduce((total, e) => total + e.amountPaise, 0);
       if (balancePaise <= 0) return null;
+
+      // --- Delivery gate ------------------------------------------
+      // Marketplace entries carry a relatedOrderId — they can only
+      // be paid out once that order is "delivered". Non-order
+      // entries (aggregator commission via relatedHoldingId, Oeuvre
+      // royalty, manual admin writeoffs/payouts) have no delivery
+      // concept and count immediately. Owner directive 2 Jan 2027.
+      const orderIds = Array.from(
+        new Set(
+          allEntries
+            .map((e) => e.relatedOrderId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0),
+        ),
+      );
+      const deliveredOrderIds = new Set<string>();
+      if (orderIds.length > 0) {
+        // Batched parallel reads — Firestore has no efficient
+        // where-in > 30, and per-doc get is cheap at this scale.
+        const orderSnaps = await Promise.all(
+          orderIds.map((id) => db.collection(Collections.orders).doc(id).get()),
+        );
+        for (const snap of orderSnaps) {
+          const data = snap.data() as { status?: string } | undefined;
+          if (data?.status === "delivered") deliveredOrderIds.add(snap.id);
+        }
+      }
+      const deliverablePaise = -allEntries.reduce((total, e) => {
+        // Entries without a relatedOrderId → include (non-marketplace).
+        // Entries WITH a relatedOrderId → include only when that
+        // order's status is delivered.
+        if (!e.relatedOrderId) return total + e.amountPaise;
+        if (deliveredOrderIds.has(e.relatedOrderId)) return total + e.amountPaise;
+        return total;
+      }, 0);
+      // Hide rows where there's nothing safe to pay yet. Owner
+      // directive: don't show the artist at all until they're
+      // payable.
+      if (deliverablePaise <= 0) return null;
 
       const [pendingSnap, userSnap, profileSnap] = await Promise.all([
         db
@@ -135,9 +238,6 @@ export async function listPositivePayableBalances(
         db.collection(userProfileCol(ownerId)).doc("data").get(),
       ]);
 
-      // Scope pending by accountType the same way pendingRequested in
-      // withdrawals.ts does — an Oeuvre pending request doesn't eat
-      // into a marketplace artist_payable balance.
       const pendingRequestedPaise = pendingSnap.docs
         .map((d) => d.data() as WithdrawalRequestDoc)
         .filter((w) => (w.accountType ?? "artist_payable") === accountType)
@@ -153,6 +253,7 @@ export async function listPositivePayableBalances(
         balancePaise,
         pendingRequestedPaise,
         availablePaise: balancePaise - pendingRequestedPaise,
+        deliverablePaise,
         hasBankOnFile: !!profile?.bankAccountMasked && !!profile?.ifsc,
         bankAccountMasked: profile?.bankAccountMasked ?? null,
       };

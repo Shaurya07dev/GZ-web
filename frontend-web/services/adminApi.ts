@@ -120,6 +120,7 @@ interface PayableBalanceDto {
   balancePaise: number;
   pendingRequestedPaise: number;
   availablePaise: number;
+  deliverablePaise: number;
   hasBankOnFile: boolean;
   bankAccountMasked: string | null;
 }
@@ -154,6 +155,10 @@ export interface PayableBalance {
    *  to get the amount admin can actually push without overdrawing. */
   pendingRequestedRupees: number;
   availableRupees: number;
+  /** Rupees that are SAFE to pay now — only earnings from delivered
+   *  orders. Non-order entries (commission, royalty, writeoffs)
+   *  count immediately. Admin can't push more than this. */
+  deliverableRupees: number;
   hasBankOnFile: boolean;
   bankAccountMasked: string | null;
 }
@@ -476,6 +481,7 @@ export const adminApi = {
       balanceRupees: paiseToRupees(b.balancePaise),
       pendingRequestedRupees: paiseToRupees(b.pendingRequestedPaise),
       availableRupees: paiseToRupees(b.availablePaise),
+      deliverableRupees: paiseToRupees(b.deliverablePaise ?? b.availablePaise),
       hasBankOnFile: b.hasBankOnFile,
       bankAccountMasked: b.bankAccountMasked,
     }));

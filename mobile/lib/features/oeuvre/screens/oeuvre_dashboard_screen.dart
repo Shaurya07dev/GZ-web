@@ -283,12 +283,24 @@ class _ArtworkCard extends StatelessWidget {
 /// Serves an Oeuvre photo over the API's own passthrough. The public
 /// endpoint is unguarded (unguessable 64-byte key as the file name) so
 /// a thumbnail renders without a token.
+///
+/// photoPath is the GCS key the server stores: `oeuvre/{uid}/{nonce}.{ext}`.
+/// The real image route is `/v1/images/oeuvre/:uid/:file` (matches
+/// frontend-art's oeuvrePhotoUrl helper). Before 2 Jan 2027 we were
+/// concatenating the key straight onto the API base — server returned
+/// 404, and the thumb silently fell back to the imageOff icon. Client
+/// flagged it as "artwork is not coming properly".
 String oeuvrePhotoUrl(String photoPath) {
   if (photoPath.isEmpty) return '';
   if (photoPath.startsWith('http://') || photoPath.startsWith('https://')) {
     return photoPath;
   }
-  return '${AppConfig.apiBaseUrl}$photoPath';
+  final stripped = photoPath.startsWith('oeuvre/')
+      ? photoPath.substring('oeuvre/'.length)
+      : photoPath;
+  final parts = stripped.split('/');
+  if (parts.length != 2) return '';
+  return '${AppConfig.apiBaseUrl}/v1/images/oeuvre/${Uri.encodeComponent(parts[0])}/${Uri.encodeComponent(parts[1])}';
 }
 
 class _ArtworkThumb extends StatelessWidget {

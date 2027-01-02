@@ -258,24 +258,21 @@ export interface CreateOeuvreArtworkInput {
  * zod schema; both exist as belt-and-braces (a direct DB call would
  * bypass the controller).
  */
-/** Monotonic Oeuvre productCode counter — "GZTR000001" (TR = "transfer"
- *  / traditional-art — the prefix the client picked on 2 Jan 2027 to
- *  keep the Oeuvre series distinct from .in's marketplace GZ series).
- *  Separate counter doc from the marketplace one so the two series
- *  don't share numbering and neither can skip the other. Same
- *  not-perfectly-gapless race tradeoff documented on nextProductCode
- *  in artist-artworks.ts: two concurrent submissions reading before
- *  either commits could compute the same next value, which the wider
- *  app treats as acceptable. */
+/** Monotonic Oeuvre productCode counter — "GZTR0001" (4-digit
+ *  zero-pad, client directive 2 Jan 2027: "number sahi kardo .art
+ *  .in Mei confusing hoga jaise kaha hai waise start karo"). Uses a
+ *  SEPARATE counter doc from the v1 6-digit series so the old
+ *  skipped-number-1 GZTR000002 assignment doesn't affect the fresh
+ *  series starting at GZTR0001. */
 async function nextOeuvreProductCode(db: Firestore): Promise<string> {
-  const counterRef = db.collection("_counters").doc("oeuvreArtworks");
+  const counterRef = db.collection("_counters").doc("oeuvreArtworksV2");
   const next = await db.runTransaction(async (tx) => {
     const snap = await tx.get(counterRef);
     const n = ((snap.data()?.value as number) ?? 0) + 1;
     tx.set(counterRef, { value: n }, { merge: true });
     return n;
   });
-  return `GZTR${String(next).padStart(6, "0")}`;
+  return `GZTR${String(next).padStart(4, "0")}`;
 }
 
 export async function createOeuvreArtwork(

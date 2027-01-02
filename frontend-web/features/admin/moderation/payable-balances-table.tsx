@@ -89,30 +89,40 @@ export function PayableBalancesTable() {
       key: "available",
       header: "Amount to pay",
       render: (row) => {
-        // When the user also has a pending self-request in flight, the
-        // admin can't pay the FULL balance — the request has already
-        // earmarked some of it. Show the net amount so admin doesn't
-        // record more than the ledger allows.
-        if (row.availableRupees === row.balanceRupees) {
-          return (
-            <span className="text-sm tabular-nums text-foreground">
-              {formatINR(row.availableRupees)}
-            </span>
-          );
-        }
+        // "Amount to pay" = deliverable earnings minus any pending
+        // self-requests. Owner directive 2 Jan 2027: only earnings
+        // from delivered orders may be paid out. The user stays
+        // visible in the list only because deliverableRupees > 0;
+        // a held-until-delivery portion is called out underneath so
+        // admin knows more is coming once fulfilment completes.
+        const payable = Math.max(
+          0,
+          row.deliverableRupees - row.pendingRequestedRupees,
+        );
+        const heldUntilDelivery = Math.max(
+          0,
+          row.balanceRupees - row.deliverableRupees,
+        );
         return (
           <div>
             <p className="text-sm font-medium tabular-nums text-foreground">
-              {formatINR(row.availableRupees)}
+              {formatINR(payable)}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {formatINR(row.pendingRequestedRupees)} pending request
-            </p>
+            {heldUntilDelivery > 0 && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                {formatINR(heldUntilDelivery)} held until delivery
+              </p>
+            )}
+            {row.pendingRequestedRupees > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {formatINR(row.pendingRequestedRupees)} pending request
+              </p>
+            )}
           </div>
         );
       },
       sortable: true,
-      sortValue: (row) => row.availableRupees,
+      sortValue: (row) => row.deliverableRupees,
     },
     {
       key: "bank",
@@ -201,10 +211,17 @@ function RecordPaymentDialog({
   const push = usePushPayoutMutation();
   const writeoff = useWriteOffPayableBalanceMutation();
 
-  // Default to the full available every time the dialog opens — most
-  // of the time admin is clearing the whole balance, not a partial.
+  // Default to the deliverable (pay-safe) balance every time the
+  // dialog opens. Owner 2 Jan 2027: don't let admin push money for
+  // undelivered orders — the ledger check at
+  // pushWithdrawalAsAdmin enforces the same cap server-side.
   const open = row !== null;
-  const available = row?.availableRupees ?? 0;
+  const deliverable = row?.deliverableRupees ?? 0;
+  const pending = row?.pendingRequestedRupees ?? 0;
+  const available = Math.max(0, deliverable - pending);
+  const heldUntilDelivery = row
+    ? Math.max(0, row.balanceRupees - row.deliverableRupees)
+    : 0;
 
   function handleOpenChange(next: boolean) {
     if (!next) {
@@ -297,11 +314,18 @@ function RecordPaymentDialog({
                 {row.userRole} · {ACCOUNT_LABELS[accountType]}
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
-                Owed:{" "}
+                Ready to pay:{" "}
                 <span className="font-medium tabular-nums text-foreground">
                   {formatINR(available)}
                 </span>
               </p>
+              {heldUntilDelivery > 0 && (
+                <p className="mt-0.5 text-xs text-amber-600 dark:text-amber-400">
+                  {formatINR(heldUntilDelivery)} held until the order is
+                  delivered — will release automatically once delivery is
+                  confirmed.
+                </p>
+              )}
             </div>
 
             <BankDetailsPanel

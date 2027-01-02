@@ -10,7 +10,7 @@ export default function AdminArtistBalancesPage() {
     <div className="space-y-6">
       <AdminPageHeader
         title="Artist balances"
-        description="Every user with money owed. Transfer the amount from your bank, then mark it as paid here — the ledger updates automatically and the artist gets a confirmation email."
+        description="Only artists whose orders have been delivered appear here. Transfer the money from your bank, then mark it as paid — the ledger updates automatically and the artist gets a confirmation email. Undelivered sales stay held until the buyer receives the piece."
       />
       <PayableBalancesTable />
     </div>

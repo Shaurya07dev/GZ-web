@@ -10,7 +10,7 @@ import { postLedgerEntriesInTx } from "./ledger-repository.ts";
 import { Collections, type LedgerAccountDoc, type WithdrawalRequestDoc } from "./collections.ts";
 import { DbError, isContentionError } from "./errors.ts";
 import { hasApprovedKyc, hasOeuvreBankAccount } from "./profiles.ts";
-import { getWalletBalance } from "./wallets.ts";
+import { getDeliverableBalance, getWalletBalance } from "./wallets.ts";
 
 export class WithdrawalError extends DbError {}
 
@@ -216,12 +216,23 @@ export async function pushWithdrawalAsAdmin(
     // happen only inside alsoInTransaction so they run AFTER every
     // read — same pattern approveWithdrawal uses and the reason this
     // function worked in settlement but 500'd here before this fix.
-    const [{ balancePaise }, pending] = await Promise.all([
-      getWalletBalance(db, accountType, userId, tx),
+    const [{ balancePaise, deliverablePaise }, pending] = await Promise.all([
+      getDeliverableBalance(db, accountType, userId, tx),
       pendingRequested(db, userId, accountType, tx),
     ]);
-    const available = balancePaise - pending;
+    // Deliverable balance = what can actually be paid out right now.
+    // Everything the artist earned up to this moment, MINUS money
+    // sitting in orders that haven't reached the buyer yet. Owner
+    // directive 2 Jan 2027: don't show (and don't let admin send) an
+    // artist's payout before delivery. Also subtract any in-flight
+    // pending self-request (rare) so we don't double-count.
+    const available = deliverablePaise - pending;
     if (amountPaise > available) {
+      if (deliverablePaise < balancePaise) {
+        throw new WithdrawalError(
+          `Amount (₹${amountPaise / 100}) exceeds deliverable balance (₹${available / 100}). Some earnings are still held until the order is marked delivered — the rest (₹${(balancePaise - deliverablePaise) / 100}) will release once those orders land.`,
+        );
+      }
       throw new WithdrawalError(
         `Amount (₹${amountPaise / 100}) exceeds available balance (₹${available / 100}).`,
       );
