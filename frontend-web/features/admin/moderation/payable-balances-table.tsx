@@ -514,28 +514,19 @@ function formatShortDate(iso: string): string {
 // their banking app. PII access is logged server-side.
 function BankDetailsPanel({
   ownerId,
-  hasBankOnFile,
+  hasBankOnFile: _hasBankOnFile,
 }: {
   ownerId: string;
+  // Kept for API parity with the row's "Bank on file" column but no
+  // longer gates rendering — that column only reflects the masked
+  // account + IFSC pair and was driving false "missing" banners when
+  // the user had bank details saved but no bankHolderName. Client
+  // flagged this 2 Jan 2027. The endpoint response is now the single
+  // source of truth; this prop is ignored.
   hasBankOnFile: boolean;
 }) {
   const { data, isPending, isError, error } =
     useAdminPayableBalanceBankDetails(ownerId);
-
-  if (!hasBankOnFile && !data) {
-    return (
-      <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
-        <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-        <div>
-          <p className="font-medium">Bank details missing</p>
-          <p className="mt-0.5 opacity-90">
-            This user hasn&rsquo;t added bank details yet. They need to fill
-            them in on their profile before you can record a payment.
-          </p>
-        </div>
-      </div>
-    );
-  }
 
   if (isPending) {
     return (
@@ -562,20 +553,32 @@ function BankDetailsPanel({
   const account = data?.accountNumber ?? null;
   const ifsc = data?.ifsc ?? null;
   const holder = data?.holderName ?? null;
+  // Block ONLY when every field is empty — that's the "user has never
+  // added bank details" case. If even one field is present (common:
+  // artist saved account+IFSC but skipped holder name), show what we
+  // have — admin can still do the NEFT by looking up the holder name
+  // from KYC if needed. Client 2 Jan 2027 hit this exact case with
+  // Sai Mudhiraj's approved payout account.
   if (!account && !ifsc && !holder) {
     return (
       <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
         <div>
-          <p className="font-medium">Bank details incomplete</p>
+          <p className="font-medium">No bank details on file</p>
           <p className="mt-0.5 opacity-90">
-            Account number, IFSC, and holder name must all be present. Ask
-            the artist to finish their payout profile.
+            Ask the artist to add their account number, IFSC, and holder
+            name on their profile before you can pay them out.
           </p>
         </div>
       </div>
     );
   }
+
+  const missing = [
+    !account && "account number",
+    !ifsc && "IFSC",
+    !holder && "holder name",
+  ].filter(Boolean) as string[];
 
   return (
     <div className="rounded-md border border-gold/40 bg-gold/5 p-3">
@@ -587,7 +590,13 @@ function BankDetailsPanel({
         <BankField label="IFSC" value={ifsc} />
         <BankField label="Account holder" value={holder} />
       </div>
-      <p className="mt-2 text-[10px] text-muted-foreground">
+      {missing.length > 0 && (
+        <p className="mt-2 text-[10px] text-amber-600 dark:text-amber-400">
+          Missing on profile: {missing.join(", ")}. Check the artist&rsquo;s
+          KYC if you need to fill a gap.
+        </p>
+      )}
+      <p className="mt-1 text-[10px] text-muted-foreground">
         Access logged to audit trail. Copy fields into your banking app.
       </p>
     </div>

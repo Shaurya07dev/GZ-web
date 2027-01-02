@@ -11,6 +11,7 @@ import {
   approveWithdrawal,
   attachPayoutId,
   cacheRazorpayxIds,
+  decryptField,
   getBankDetailsForPayout,
   listPayableAccountTransactionsForAdmin,
   listPositivePayableBalances,
@@ -395,10 +396,43 @@ export class AdminPayableBalancesController {
     ifsc: string | null;
     holderName: string | null;
   }> {
-    const details = await getBankDetailsForPayout(this.db, ownerId);
-    // Audit log the PII access so "who looked up whose bank details"
-    // is answerable forever. Non-blocking — the lookup still returns
-    // even if audit write fails.
+    // Read each field INDEPENDENTLY. getBankDetailsForPayout returns
+    // null if ANY one is missing (it's built for RazorpayX which
+    // needs all three) — which meant a user who saved account+IFSC
+    // but not holder-name showed up as "incomplete" in the admin
+    // dialog. For an admin doing a manual NEFT, partial details are
+    // still useful. Client 2 Jan 2027: Sai Mudhiraj had a saved
+    // payout account (approved) with account ••••7921 + IFSC
+    // FDRL0007777 but no holder name, and the dialog refused to
+    // show anything.
+    const [profileSnap, financialSnap] = await Promise.all([
+      this.db.doc(`users/${ownerId}/profile/data`).get(),
+      this.db.doc(`users/${ownerId}/financial/data`).get(),
+    ]);
+    const profile = profileSnap.data() as
+      | {
+          ifsc?: string | null;
+          bankHolderName?: string | null;
+          aadhaarVerification?: { verifiedName?: string | null } | null;
+        }
+      | undefined;
+    const financial = financialSnap.data() as
+      | { bankAccountEncrypted?: string | null }
+      | undefined;
+    const ifsc = profile?.ifsc?.trim() || null;
+    // Prefer the explicitly-saved bankHolderName (user typed it against
+    // their bank account); fall back to the Aadhaar-verified name so
+    // admin still sees a trustworthy name to match the transfer receipt
+    // against. The user row's display name is a weaker fallback
+    // (anyone can type anything there), so only use it if neither of
+    // the first two is present.
+    const holderName =
+      profile?.bankHolderName?.trim() ||
+      profile?.aadhaarVerification?.verifiedName?.trim() ||
+      null;
+    const encrypted = financial?.bankAccountEncrypted ?? null;
+    const accountNumber = encrypted ? decryptField(encrypted) : null;
+
     void this.db
       .collection("auditLog")
       .add({
@@ -407,18 +441,16 @@ export class AdminPayableBalancesController {
         entityType: "user",
         entityId: ownerId,
         entityLabel: null,
-        detail: { hasDetails: details !== null },
+        detail: {
+          hasAccount: !!accountNumber,
+          hasIfsc: !!ifsc,
+          hasHolder: !!holderName,
+        },
         createdAt: new Date(),
       })
       .catch(() => {});
-    if (!details) {
-      return { accountNumber: null, ifsc: null, holderName: null };
-    }
-    return {
-      accountNumber: details.accountNumber,
-      ifsc: details.ifsc,
-      holderName: details.holderName,
-    };
+
+    return { accountNumber, ifsc, holderName };
   }
 
   /** The ledger entries that add up to a user's balance on the given
